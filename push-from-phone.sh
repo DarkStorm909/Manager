@@ -24,7 +24,7 @@ fi
 [ -n "$REPO" ] || die "No repo URL given."
 
 case "$REPO" in
-  https://*.git|git@*.git|https://*|git@*) ;;
+  *://*|git@*|*/*) ;;   # https, ssh, file:// and local paths all pass
   *) die "That doesn't look like a git URL. It should look like
    https://github.com/yourname/kestrel.git" ;;
 esac
