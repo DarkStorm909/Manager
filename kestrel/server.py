@@ -476,6 +476,27 @@ async def index(request: Request) -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/manifest.webmanifest", include_in_schema=False)
+async def manifest(request: Request) -> FileResponse:
+    """Lets Android (and desktop Chrome) install Kestrel as a standalone app."""
+    if not _host_allowed(request.headers.get("host")):
+        raise HTTPException(status_code=421, detail="Host not allowed.")
+    return FileResponse(
+        STATIC_DIR / "manifest.webmanifest",
+        media_type="application/manifest+json",
+    )
+
+
+@app.get("/icon-{size}.png", include_in_schema=False)
+async def app_icon(request: Request, size: int) -> FileResponse:
+    if not _host_allowed(request.headers.get("host")):
+        raise HTTPException(status_code=421, detail="Host not allowed.")
+    path = STATIC_DIR / f"icon-{size}.png"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="No such icon.")
+    return FileResponse(path, media_type="image/png")
+
+
 @app.exception_handler(HTTPException)
 async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
     return JSONResponse(
@@ -487,6 +508,32 @@ async def http_error(_: Request, exc: HTTPException) -> JSONResponse:
 
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def _lan_urls(port: int) -> list[str]:
+    """Best-effort list of addresses other devices on the LAN can reach."""
+    import socket
+
+    found: list[str] = []
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(0.4)
+        # No packet is sent; this only asks the OS which interface it would use.
+        sock.connect(("192.0.2.1", 9))
+        candidates = [sock.getsockname()[0]]
+        sock.close()
+    except OSError:
+        candidates = []
+    try:
+        candidates += socket.gethostbyname_ex(socket.gethostname())[2]
+        candidates += socket.gethostbyname_ex(f"{socket.gethostname()}.local")[2]
+    except OSError:
+        pass
+    for ip in candidates:
+        if ip.startswith(("127.", "169.254.")) or ip in found:
+            continue
+        found.append(ip)
+    return [f"http://{ip}:{port}" for ip in found[:2]]
 
 
 def main() -> None:
@@ -507,7 +554,12 @@ def main() -> None:
     if missing:
         log.warning("missing tools: %s — related features are disabled", ", ".join(missing))
     log.info("downloads → %s", settings.download_dir)
-    log.info("open http://%s:%s", "127.0.0.1", settings.port)
+    if settings.allow_remote:
+        for url in _lan_urls(settings.port):
+            log.info("open on your phone → %s", url)
+        log.info("open on this machine → http://127.0.0.1:%s", settings.port)
+    else:
+        log.info("open http://127.0.0.1:%s", settings.port)
     uvicorn.run(app, host=host, port=settings.port, log_level="warning")
 
 

@@ -379,3 +379,31 @@ def test_settings_roundtrip(client):
 def test_unwritable_download_dir_rejected(client):
     response = client.patch("/api/settings", json={"download_dir": "/proc/nope/denied"})
     assert response.status_code == 422
+
+
+def test_manifest_is_served(client):
+    """Android/desktop install prompts need a valid manifest with icons."""
+    r = client.get("/manifest.webmanifest")
+    assert r.status_code == 200
+    assert "manifest" in r.headers["content-type"]
+    body = r.json()
+    assert body["display"] == "standalone"
+    assert body["start_url"] == "/"
+    sizes = {i["sizes"] for i in body["icons"]}
+    assert {"192x192", "512x512"} <= sizes
+
+
+def test_icons_exist_and_are_png(client):
+    for size in (192, 512):
+        r = client.get(f"/icon-{size}.png")
+        assert r.status_code == 200
+        assert r.headers["content-type"] == "image/png"
+        assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
+    assert client.get("/icon-999.png").status_code == 404
+
+
+def test_index_advertises_manifest(client):
+    html = client.get("/").text
+    assert 'rel="manifest"' in html
+    assert "apple-touch-icon" in html
+    assert "theme-color" in html

@@ -50,9 +50,17 @@ git clone <your-fork> kestrel && cd kestrel
 run.bat           # Windows
 ```
 
-Open **http://127.0.0.1:8777** and paste a link.
+Open **http://127.0.0.1:8777** and paste a link. Kestrel is an installable
+web app — use your browser's "Install" / "Add to Home screen" to get a proper
+icon and a chrome-free window.
 
-`run.sh` handles the virtualenv on first run. If you prefer to do it by hand:
+**On your phone:** run `./mobile.sh` and open the printed address on a device on
+the same Wi-Fi. See [ANDROID.md](ANDROID.md) for the two Android options
+(installable web app, or fully on-device with Termux).
+
+`run.sh` handles the virtualenv on first run. Use `./mobile.sh` to make it
+reachable from your phone, and `./mobile-setup.sh` on Termux to install the
+Android-side dependencies. If you prefer to do it by hand:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -108,6 +116,9 @@ server-side request forgery engine. So:
 - A strict CSP is sent with every page.
 
 There is **no authentication**. Do not expose it to a network you do not trust.
+Running `./mobile.sh` sets `KESTREL_ALLOW_REMOTE=1`, which makes the API visible
+to every device on your Wi-Fi — fine on your home network, reckless on public
+Wi-Fi. Stop Kestrel when you're done.
 
 ## Architecture
 
