@@ -39,9 +39,18 @@ if [ ! -d .git ]; then
   git commit -q -m "Kestrel — a fast, universal downloader"
 fi
 
-BRANCH="$(git branch --show-current 2>/dev/null || echo main)"
-[ -n "$BRANCH" ] || BRANCH=main
-git branch -M "$BRANCH" 2>/dev/null || true
+# GitHub's default branch is "main"; a fresh git init may say "master".
+BRANCH="${KESTREL_BRANCH:-main}"
+if ! git rev-parse --verify --quiet "refs/heads/$BRANCH" >/dev/null; then
+  # Rename whatever the current branch is. Must happen before touching HEAD:
+  # pointing HEAD at a not-yet-existing branch makes the rename fail.
+  git branch -M "$BRANCH" 2>/dev/null || true
+fi
+git symbolic-ref HEAD "refs/heads/$BRANCH" 2>/dev/null || true
+git rev-parse --verify --quiet "refs/heads/$BRANCH" >/dev/null || {
+  die "Could not find or create a '$BRANCH' branch. Run 'git log --oneline' to
+see what this repo contains, or set KESTREL_BRANCH=master if it uses that name."
+}
 
 # --- remote --------------------------------------------------------------
 if git remote get-url origin >/dev/null 2>&1; then

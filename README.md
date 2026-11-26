@@ -54,6 +54,9 @@ Open **http://127.0.0.1:8777** and paste a link. Kestrel is an installable
 web app — use your browser's "Install" / "Add to Home screen" to get a proper
 icon and a chrome-free window.
 
+**Pushing to GitHub from a phone:** see [PUSH-FROM-PHONE.md](PUSH-FROM-PHONE.md)
+— three routes, including one with no terminal at all.
+
 **On your phone:** run `./mobile.sh` and open the printed address on a device on
 the same Wi-Fi. See [ANDROID.md](ANDROID.md) for the two Android options
 (installable web app, or fully on-device with Termux).
