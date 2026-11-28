@@ -23,11 +23,9 @@ The repository includes a native Kotlin Android project in [`android/`](android/
 - **Native Downloads integration:** Saving any finished file from the **Files** tab downloads it into Android's `Downloads/Kestrel` folder via Android's `DownloadManager`.
 
 ### How to Download & Install the APK from GitHub
-1. Open your repository on GitHub → click the **Actions** tab.
-2. Select the latest **Build Android APK** workflow run.
-3. Scroll down to **Artifacts** and download **`Kestrel-Android-APK`** (unzip it to get `Kestrel-Android.apk`).
-4. Open `Kestrel-Android.apk` on your Android phone and tap **Install** (allow "Install unknown apps" if prompted).
-5. Launch **Kestrel**:
+1. Open your repository's [**Releases**](../../releases) page on GitHub (or directly open the **Kestrel for Android (Latest APK)** release) and tap **`Kestrel-Android.apk`** under **Assets** to download it directly to your phone. *(Alternatively, grab the `Kestrel-Android-APK` artifact from the **Actions** tab.)*
+2. Open `Kestrel-Android.apk` on your Android phone and tap **Install** (allow "Install unknown apps" if prompted).
+3. Launch **Kestrel**:
    - If running the engine **on your phone via Termux** (Section 3 below), leave the server set to `http://127.0.0.1:8777`.
    - If running the engine **on your computer**, run `./mobile.sh` on your PC and enter the printed `http://192.168.x.x:8777` address.
 
