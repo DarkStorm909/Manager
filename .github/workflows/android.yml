@@ -34,14 +34,28 @@ jobs:
         working-directory: android
         run: gradle assembleRelease --no-daemon
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk Kestrel-Android.apk
+      - name: Prepare Release APKs
+        run: |
+          mkdir -p dist-apk
+          if [ -f android/app/build/outputs/apk/release/app-arm64-v8a-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk dist-apk/Kestrel-Android.apk
+          else
+            cp android/app/build/outputs/apk/release/app-universal-release.apk dist-apk/Kestrel-Android.apk || \
+            cp android/app/build/outputs/apk/release/app-release.apk dist-apk/Kestrel-Android.apk
+          fi
+          if [ -f android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist-apk/Kestrel-Android-arm32.apk
+          fi
+          if [ -f android/app/build/outputs/apk/release/app-universal-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-universal-release.apk dist-apk/Kestrel-Android-universal.apk
+          fi
+          ls -lh dist-apk/
 
       - name: Upload Kestrel APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Kestrel-Android-APK
-          path: Kestrel-Android.apk
+          path: dist-apk/*.apk
           if-no-files-found: error
 
       - name: Publish APK to GitHub Releases
@@ -49,10 +63,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          NOTES="Standalone Android APK v2.0 with **built-in yt-dlp + FFmpeg + Aria2c** (no Termux or external server required!). Saves directly to \`/storage/emulated/0/Download/Kestrel\` with 8K/4K confirmation sheet, audio/video selector, and automatic title fetching. Tap **Kestrel-Android.apk** below to install on modern 64-bit Android phones (or \`Kestrel-Android-universal.apk\` for older 32-bit/x86 devices)."
           if gh release view latest-android >/dev/null 2>&1; then
-            gh release upload latest-android Kestrel-Android.apk --clobber
+            gh release edit latest-android --title "Kestrel for Android (Standalone APK)" --notes "$NOTES"
+            gh release upload latest-android dist-apk/*.apk --clobber
           else
-            gh release create latest-android Kestrel-Android.apk \
-              --title "Kestrel for Android (Latest APK)" \
-              --notes "Direct installable Android APK built automatically from \`main\`. Tap **Kestrel-Android.apk** under Assets below to download and install on Android 7.0+. See [ANDROID.md](https://github.com/${{ github.repository }}/blob/main/ANDROID.md) for setup."
+            gh release create latest-android dist-apk/*.apk \
+              --title "Kestrel for Android (Standalone APK)" \
+              --notes "$NOTES"
           fi

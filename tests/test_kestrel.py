@@ -207,7 +207,10 @@ def test_playlist_detection(url, expected):
         ("https://fb.watch/abc123def/", True),
         ("https://v.redd.it/abc123def", True),
         ("https://www.instagram.com/share/reel/BAAbc123/", True),
+        ("https://ig.me/1AbcDef", True),
+        ("https://instagr.am/p/C12345/", True),
         ("https://www.facebook.com/share/v/1AbcDef/", True),
+        ("https://fb.me/abc123", True),
         ("https://b23.tv/abc123", True),
         ("https://cdn.example.com/live/master.m3u8", True),
         ("https://cdn.example.com/dash/manifest.mpd", True),
@@ -838,6 +841,40 @@ def test_index_advertises_manifest(client):
     assert 'rel="manifest"' in html
     assert "apple-touch-icon" in html
     assert "theme-color" in html
+    assert 'id="confirmModal"' in html
+    assert 'data-q="4320"' in html
+    assert 'data-q="2160"' in html
+
+
+def test_probe_endpoint_returns_metadata_and_qualities(client):
+    resp = client.get("/api/probe", params={"target": "http://127.0.0.1:8777/sample_video.mp4"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["title"] == "sample_video.mp4"
+    assert "4320" in body["qualities"]
+    assert "2160" in body["qualities"]
+    assert body["download_dir"]
+
+
+def test_add_job_custom_title_and_download_dir(client, tmp_path):
+    custom_dir = tmp_path / "custom_save_dir"
+    resp = client.post(
+        "/api/jobs",
+        json={
+            "target": "https://www.instagram.com/reel/C123456/",
+            "quality": "2160",
+            "title": "My Instagram Reel",
+            "download_dir": str(custom_dir),
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    job = resp.json()
+    assert job["engine"] == "ytdlp"
+    assert job["quality"] == "2160"
+    assert job["title"] == "My Instagram Reel"
+    assert custom_dir.is_dir()
+    client.post(f"/api/jobs/{job['id']}/cancel")
+    client.post(f"/api/jobs/{job['id']}/forget")
 
 
 def test_torrent_base64_public_redaction():
