@@ -8,3 +8,8 @@ venv/
 tests/_tmp/
 *.egg-info/
 .DS_Store
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk

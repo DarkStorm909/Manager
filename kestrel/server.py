@@ -560,6 +560,17 @@ async def manifest(request: Request) -> FileResponse:
     )
 
 
+@app.get("/sw.js", include_in_schema=False)
+async def service_worker(request: Request) -> FileResponse:
+    """Root-scoped service worker for Android PWA installation & Share Target."""
+    if not _host_allowed(request.headers.get("host")):
+        raise HTTPException(status_code=421, detail="Host not allowed.")
+    return FileResponse(
+        STATIC_DIR / "sw.js",
+        media_type="application/javascript",
+    )
+
+
 @app.get("/icon-{variant}.png", include_in_schema=False)
 async def app_icon(request: Request, variant: str) -> FileResponse:
     if not _host_allowed(request.headers.get("host")):

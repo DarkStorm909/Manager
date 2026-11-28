@@ -813,6 +813,15 @@ def test_manifest_is_served(client):
     assert {"192x192", "512x512"} <= sizes
     maskable = [i for i in body["icons"] if i.get("purpose") == "maskable"]
     assert maskable and maskable[0]["src"] == "/icon-maskable.png"
+    assert "share_target" in body
+    assert body["share_target"]["action"] == "/"
+
+
+def test_service_worker_is_served(client):
+    r = client.get("/sw.js")
+    assert r.status_code == 200
+    assert "javascript" in r.headers["content-type"]
+    assert "kestrel-shell" in r.text
 
 
 def test_icons_exist_and_are_png(client):
