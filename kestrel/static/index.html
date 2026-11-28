@@ -612,10 +612,17 @@ code.inline {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h11M4 12h11M4 18h7M17 15v6M17 15l4-1v6"/></svg>
             <span class="label">Playlist</span>
           </button>
+          <button class="chip" type="button" id="mediaChip" aria-pressed="false" title="Force yt-dlp video extraction on any webpage">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="M16 10l6-3v10l-6-3z"/></svg>
+            <span class="label">Force video</span>
+          </button>
           <label class="chip select">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"/></svg>
             <select id="quality" aria-label="Video quality">
-              <option value="best">Best quality</option>
+              <option value="best">Best (up to 8K)</option>
+              <option value="4320">8K (4320p)</option>
+              <option value="2160">4K (2160p)</option>
+              <option value="1440">2K (1440p)</option>
               <option value="1080">1080p</option>
               <option value="720">720p</option>
               <option value="480">480p</option>
@@ -631,6 +638,10 @@ code.inline {
 
       <!-- Job list -->
       <div id="jobArea">
+        <div class="list-head" id="jobListHead" hidden>
+          <span id="jobListLabel">Queue</span>
+          <button type="button" id="clearFinished">Clear finished</button>
+        </div>
         <div class="empty" id="empty">
           <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" style="opacity:.5">
             <path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>
@@ -695,12 +706,16 @@ code.inline {
     <div class="field">
       <label for="setQuality">Default video quality</label>
       <select id="setQuality">
-        <option value="best">Best</option>
+        <option value="best">Best (up to 8K)</option>
+        <option value="4320">8K (4320p)</option>
+        <option value="2160">4K (2160p)</option>
+        <option value="1440">2K (1440p)</option>
         <option value="1080">1080p</option>
         <option value="720">720p</option>
         <option value="480">480p</option>
         <option value="360">360p</option>
       </select>
+      <div class="help">4K and 8K require <code class="inline">ffmpeg</code> to merge separate video and audio streams.</div>
     </div>
 
     <div class="field">
@@ -765,7 +780,9 @@ const state = {
   view: "all",
   audioOnly: false,
   playlist: false,
+  forceMedia: false,
   quality: "best",
+  qualityTouched: false,
   settings: {},
   speedHistory: new Array(34).fill(0),
   connected: false,
@@ -792,6 +809,29 @@ const KIND_BADGE = {
   torrent: ["TORRENT", "violet"],
   media: ["MEDIA", "mint"],
 };
+
+const QUALITY_BADGE = {
+  "4320": "8K",
+  "2160": "4K",
+  "1440": "2K",
+  "1080": "1080P",
+  "720": "720P",
+  "480": "480P",
+  "360": "360P",
+};
+
+function resBadge(job) {
+  if (job.engine !== "ytdlp" || job.audio_only) return "";
+  const h = job.extra && job.extra.height;
+  if (h) {
+    if (h >= 4320) return '<span class="badge amber">8K</span>';
+    if (h >= 2160) return '<span class="badge amber">4K</span>';
+    if (h >= 1440) return '<span class="badge">2K</span>';
+    return `<span class="badge">${esc(h)}P</span>`;
+  }
+  const q = QUALITY_BADGE[job.quality];
+  return q ? `<span class="badge">${q}</span>` : "";
+}
 
 const STATE_LABEL = {
   queued: "Queued", active: "Downloading", paused: "Paused", seeding: "Seeding",
@@ -886,9 +926,9 @@ function jobCard(job, animate = false) {
   if (["error", "complete", "paused", "removed"].includes(job.state)) {
     actions.push(`<button data-act="retry" title="Retry" aria-label="Retry">${ICON.retry}</button>`);
   }
-  if (job.state === "complete" && job.file_path) {
-    const name = job.file_path.split(/[\\/]/).pop();
-    actions.push(`<button data-act="open" data-file="${esc(name)}" title="Preview" aria-label="Preview">${ICON.eye}</button>`);
+  if (job.state === "complete" && (job.file_rel || job.file_path)) {
+    const rel = job.file_rel || job.file_path.split(/[\\/]/).pop();
+    actions.push(`<button data-act="open" data-file="${esc(rel)}" title="Preview" aria-label="Preview">${ICON.eye}</button>`);
   }
   actions.push(`<button data-act="cancel" data-danger title="${isActive ? "Cancel" : "Remove"}" aria-label="Cancel">${ICON.x}</button>`);
   if (["complete", "error", "removed"].includes(job.state)) {
@@ -920,6 +960,7 @@ function jobCard(job, animate = false) {
       <div class="job-line1">
         <span class="job-title" title="${esc(job.title)}">${esc(job.title)}</span>
         <span class="badge ${badgeClass}">${badgeText}</span>
+        ${resBadge(job)}
         ${job.playlist ? '<span class="badge">PLAYLIST</span>' : ""}
         ${job.audio_only ? '<span class="badge">AUDIO</span>' : ""}
       </div>
@@ -937,6 +978,8 @@ function renderJobs() {
   const jobs = visibleJobs();
   const list = $("list");
 
+  const hasFinished = state.jobs.some(j => ["complete", "error", "removed"].includes(j.state));
+  $("jobListHead").hidden = !hasFinished || jobs.length === 0;
   $("empty").hidden = !(state.view === "all" && jobs.length === 0);
 
   // Keyed update: reuse nodes so progress bars animate instead of restarting.
@@ -1036,7 +1079,16 @@ function applyState(snapshot) {
     text.textContent = snapshot.aria2_running ? "aria2 · engine ready" : "Engine ready";
   }
   renderJobs();
-  if (state.view === "files") refreshFiles();
+  const finishedSig = state.jobs
+    .filter(j => j.state === "complete")
+    .map(j => `${j.id}:${j.finished_at || 0}`)
+    .join("|");
+  if (state.view === "files" && finishedSig !== state._lastFinishedSig) {
+    state._lastFinishedSig = finishedSig;
+    refreshFiles();
+  } else {
+    state._lastFinishedSig = finishedSig;
+  }
 }
 
 function pushSpark(speed) {
@@ -1110,10 +1162,38 @@ async function addTarget(raw) {
         quality: state.quality,
         audio_only: state.audioOnly,
         playlist: state.playlist,
+        force_engine: state.forceMedia ? "ytdlp" : null,
       },
     });
     $("target").value = "";
     updateHint();
+    toast(`Added “${job.title}”`, "ok");
+    applyState(await api("/api/state"));
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function addTorrentFile(file) {
+  const button = $("addBtn");
+  button.disabled = true;
+  try {
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    }
+    const job = await api("/api/jobs", {
+      method: "POST",
+      body: {
+        target: file.name,
+        kind: "torrent",
+        torrent_b64: btoa(binary),
+      },
+    });
     toast(`Added “${job.title}”`, "ok");
     applyState(await api("/api/state"));
   } catch (err) {
@@ -1184,6 +1264,10 @@ function fillSettings() {
   if (document.activeElement !== $("setConcurrent")) $("setConcurrent").value = s.max_concurrent || 3;
   if (document.activeElement !== $("setSplit")) $("setSplit").value = s.split || 8;
   $("setQuality").value = s.quality || "best";
+  if (!state.qualityTouched && s.quality) {
+    state.quality = s.quality;
+    $("quality").value = s.quality;
+  }
   $("setContainer").value = s.container || "mp4";
 }
 
@@ -1219,17 +1303,34 @@ async function loadEnv() {
 /* ==========================================================================
    Paste-box hint
    ======================================================================= */
+let inspectTimer;
 function updateHint() {
   const value = $("target").value.trim();
   const hint = $("hintText");
+  clearTimeout(inspectTimer);
   if (!value) { hint.textContent = "Paste anything — Kestrel routes it automatically."; return; }
   if (/^magnet:\?/i.test(value)) { hint.textContent = "Magnet link → BitTorrent via aria2"; return; }
   if (value.startsWith("file://") || value.endsWith(".torrent")) { hint.textContent = "Torrent → BitTorrent via aria2"; return; }
   if (/^https?:\/\//i.test(value)) {
-    const playlist = /list=|\/playlist|\/@|\/channel\//i.test(value);
-    hint.textContent = playlist
-      ? "Looks like a playlist — turn on Playlist to grab all of it."
-      : "Link → media if it is a video page, otherwise a direct download.";
+    if (state.forceMedia) {
+      hint.textContent = "Force video → Media via yt-dlp";
+      return;
+    }
+    hint.textContent = "Checking link…";
+    inspectTimer = setTimeout(async () => {
+      if ($("target").value.trim() !== value) return;
+      try {
+        const info = await api(`/api/inspect?target=${encodeURIComponent(value)}`);
+        if ($("target").value.trim() !== value) return;
+        if (info.label === "Playlist / channel" && !state.playlist) {
+          hint.textContent = "Looks like a playlist/channel — turn on Playlist to grab all of it.";
+        } else {
+          hint.textContent = `${info.label} → ${info.engine}`;
+        }
+      } catch {
+        hint.textContent = "Link → media if it is a video page, otherwise a direct download.";
+      }
+    }, 120);
     return;
   }
   hint.textContent = "That does not look like a link.";
@@ -1252,8 +1353,17 @@ $("audioChip").addEventListener("click", () => {
 $("playlistChip").addEventListener("click", () => {
   state.playlist = !state.playlist;
   $("playlistChip").setAttribute("aria-pressed", String(state.playlist));
+  updateHint();
 });
-$("quality").addEventListener("change", event => { state.quality = event.target.value; });
+$("mediaChip").addEventListener("click", () => {
+  state.forceMedia = !state.forceMedia;
+  $("mediaChip").setAttribute("aria-pressed", String(state.forceMedia));
+  updateHint();
+});
+$("quality").addEventListener("change", event => {
+  state.quality = event.target.value;
+  state.qualityTouched = true;
+});
 
 $("list").addEventListener("click", event => {
   const button = event.target.closest("button[data-act]");
@@ -1262,8 +1372,9 @@ $("list").addEventListener("click", event => {
   const id = card && card.dataset.id;
   const action = button.dataset.act;
   if (action === "open") {
-    const name = button.dataset.file;
-    openPreview(name, `/api/files/raw?path=${encodeURIComponent(name)}`);
+    const rel = button.dataset.file;
+    const name = rel.split(/[\\/]/).pop();
+    openPreview(name, `/api/files/raw?path=${encodeURIComponent(rel)}`);
     return;
   }
   if (id) jobAction(id, action);
@@ -1276,11 +1387,11 @@ $("files").addEventListener("click", async event => {
   const rel = row.dataset.rel;
   const action = button.dataset.fact;
   const url = `/api/files/raw?path=${encodeURIComponent(rel)}`;
-  if (action === "preview") { openPreview(rel.split("/").pop(), url); return; }
+  if (action === "preview") { openPreview(rel.split(/[\\/]/).pop(), url); return; }
   if (action === "save") {
     const link = document.createElement("a");
     link.href = url;
-    link.download = rel.split("/").pop();
+    link.download = rel.split(/[\\/]/).pop();
     link.click();
     return;
   }
@@ -1302,6 +1413,16 @@ $("files").addEventListener("click", async event => {
 
 document.querySelectorAll("#nav button").forEach(button => {
   button.addEventListener("click", () => setView(button.dataset.view));
+});
+
+$("clearFinished").addEventListener("click", async () => {
+  try {
+    await api("/api/jobs/clear", { method: "POST" });
+    toast("Cleared finished downloads", "ok");
+    applyState(await api("/api/state"));
+  } catch (err) {
+    toast(err.message, "error");
+  }
 });
 
 $("openFolder").addEventListener("click", async () => {
@@ -1390,9 +1511,7 @@ window.addEventListener("drop", event => {
   if (!files || !files.length) return;
   const file = files[0];
   if (file.name.toLowerCase().endsWith(".torrent")) {
-    toast("Torrent file dropped — paste its path or use the magnet link instead.", "error");
-    $("target").value = file.name;
-    updateHint();
+    addTorrentFile(file);
   } else if (files.length === 1 && /^https?:\/\//i.test(event.dataTransfer.getData("text"))) {
     addTarget(event.dataTransfer.getData("text"));
   }

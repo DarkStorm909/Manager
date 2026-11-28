@@ -65,14 +65,16 @@ else
 fi
 
 # --- push ----------------------------------------------------------------
+ERR_FILE="$(mktemp "${TMPDIR:-/tmp}/kestrel-push.XXXXXX")"
+trap 'rm -f "$ERR_FILE"' EXIT
 say "Pushing '$BRANCH' and tags to $REPO …"
-if git push -u origin "$BRANCH" 2>/tmp/kestrel-push.err; then
+if git push -u origin "$BRANCH" 2>"$ERR_FILE"; then
   git push origin --tags 2>/dev/null || warn "Branch pushed; tags were rejected (already present?)."
   say "Done. Open $REPO in your browser."
   exit 0
 fi
 
-ERR="$(cat /tmp/kestrel-push.err || true)"
+ERR="$(cat "$ERR_FILE" || true)"
 
 case "$ERR" in
   *"Authentication failed"*|*"could not read Username"*|*"Password authentication"*|*"Invalid username or password"*)

@@ -17,4 +17,4 @@ if not exist .venv (
   .venv\Scripts\pip install --quiet -e .
 )
 
-.venv\Scripts\python -m kestrel
+.venv\Scripts\python -m kestrel %*

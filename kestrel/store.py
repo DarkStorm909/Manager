@@ -12,7 +12,7 @@ import threading
 import time
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover
     from .queue import Job
@@ -52,7 +52,7 @@ class Store:
             self._conn.close()
 
     # ---- jobs ---------------------------------------------------------
-    def save_job(self, job: "Job") -> None:
+    def save_job(self, job: Job) -> None:
         payload = json.dumps(asdict(job), default=str)
         with self._lock:
             self._conn.execute(
@@ -63,7 +63,7 @@ class Store:
             )
             self._conn.commit()
 
-    def load_jobs(self) -> list["Job"]:
+    def load_jobs(self) -> list[Job]:
         from .queue import Job
 
         with self._lock:
