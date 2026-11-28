@@ -241,7 +241,54 @@ a:hover { text-decoration:underline; }
   border:0; background:transparent; outline:0;
   font-size:11.5px; color:inherit; padding:0; cursor:pointer;
 }
+.chip select option, .field select option {
+  background:var(--panel-2); color:var(--text);
+}
 .chip.select { padding-right:5px; }
+
+/* Confirmation dialog */
+.confirm-card {
+  width:min(510px,100%); max-height:90vh; display:flex; flex-direction:column;
+  border:1px solid var(--line-strong); border-radius:var(--r-xl);
+  background:var(--panel); box-shadow:0 32px 80px -20px rgba(0,0,0,.92); overflow:hidden;
+}
+.confirm-body { padding:18px 20px; overflow-y:auto; display:grid; gap:14px; }
+.confirm-meta {
+  display:flex; gap:12px; align-items:center;
+  padding:11px; border-radius:var(--r-m);
+  background:var(--panel-2); border:1px solid var(--line);
+}
+.confirm-thumb {
+  width:72px; height:52px; border-radius:9px; overflow:hidden; flex-shrink:0;
+  background:var(--panel-3); display:grid; place-items:center; color:var(--text-3);
+}
+.confirm-thumb img { width:100%; height:100%; object-fit:cover; }
+.seg-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.seg-btn {
+  padding:9px 12px; border-radius:var(--r-m); border:1px solid var(--line-strong);
+  background:var(--panel-2); color:var(--text-2); font-weight:600; font-size:12.5px;
+  display:flex; align-items:center; justify-content:center; gap:7px;
+  transition:all .15s;
+}
+.seg-btn[aria-pressed="true"] {
+  border-color:var(--mint); background:color-mix(in srgb,var(--mint) 16%,var(--panel));
+  color:var(--text);
+}
+.q-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:7px; }
+.q-pill {
+  padding:8px 6px; border-radius:10px; border:1px solid var(--line);
+  background:var(--panel-2); color:var(--text-2); font-size:12px; font-weight:600;
+  text-align:center; transition:all .14s;
+}
+.q-pill:hover { border-color:var(--line-strong); color:var(--text); }
+.q-pill[aria-pressed="true"] {
+  border-color:var(--mint); background:color-mix(in srgb,var(--mint) 18%,var(--panel));
+  color:var(--mint);
+}
+.q-pill small { display:block; font-size:9.5px; font-weight:500; opacity:.72; margin-top:1px; }
+@media (max-width:480px) {
+  .q-grid { grid-template-columns:repeat(2,1fr); }
+}
 .hint-line {
   margin-left:auto; display:flex; align-items:center; gap:6px;
   font-size:11px; color:var(--text-3);
@@ -735,6 +782,66 @@ code.inline {
   </div>
 </div>
 
+<!-- ===================== Confirm Download Popup ===================== -->
+<div class="modal" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmHeadTitle">
+  <div class="confirm-card">
+    <div class="modal-head">
+      <span class="name" id="confirmHeadTitle">Confirm Download</span>
+      <button class="icon-btn" id="confirmClose" title="Close" aria-label="Close" style="margin-left:auto">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="confirm-body">
+      <div class="confirm-meta">
+        <div class="confirm-thumb" id="confirmThumb">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+        </div>
+        <div style="min-width:0;flex:1">
+          <div style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="confirmStatus">Fetching file info…</div>
+          <div style="font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="confirmSub">Checking resolution &amp; file name</div>
+        </div>
+      </div>
+
+      <div class="field" style="margin:0">
+        <label for="confirmTitle">Save file name as</label>
+        <input id="confirmTitle" type="text" spellcheck="false" placeholder="Fetched automatically from link…">
+      </div>
+
+      <div class="field" style="margin:0">
+        <label>Format mode</label>
+        <div class="seg-row">
+          <button type="button" class="seg-btn" id="modeVideo" aria-pressed="true">Video + Audio</button>
+          <button type="button" class="seg-btn" id="modeAudio" aria-pressed="false">Audio Only (MP3)</button>
+        </div>
+      </div>
+
+      <div class="field" id="confirmQualityField" style="margin:0">
+        <label>Video quality</label>
+        <div class="q-grid" id="confirmQualityGrid">
+          <button type="button" class="q-pill" data-q="best" aria-pressed="true">Best<small>Max / Auto</small></button>
+          <button type="button" class="q-pill" data-q="4320" aria-pressed="false">8K<small>4320p UHD</small></button>
+          <button type="button" class="q-pill" data-q="2160" aria-pressed="false">4K<small>2160p UHD</small></button>
+          <button type="button" class="q-pill" data-q="1440" aria-pressed="false">2K<small>1440p QHD</small></button>
+          <button type="button" class="q-pill" data-q="1080" aria-pressed="false">1080p<small>Full HD</small></button>
+          <button type="button" class="q-pill" data-q="720" aria-pressed="false">720p<small>HD</small></button>
+          <button type="button" class="q-pill" data-q="480" aria-pressed="false">480p<small>SD</small></button>
+          <button type="button" class="q-pill" data-q="360" aria-pressed="false">360p<small>Data saver</small></button>
+        </div>
+      </div>
+
+      <div class="field" style="margin:0">
+        <label for="confirmDir">Download directory</label>
+        <input id="confirmDir" type="text" spellcheck="false">
+      </div>
+
+      <div style="display:flex;gap:9px;margin-top:4px">
+        <button type="button" class="chip" id="confirmCancel" style="flex:1;justify-content:center;padding:10px">Cancel</button>
+        <button type="button" class="add-btn" id="confirmStart" style="flex:2;justify-content:center;padding:10px 16px">Start Download</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ===================== Preview ===================== -->
 <div class="modal" id="modal" role="dialog" aria-modal="true">
   <div class="modal-card">
@@ -1149,25 +1256,88 @@ function stopPolling() {
 /* ==========================================================================
    Actions
    ======================================================================= */
-async function addTarget(raw) {
+let pendingConfirmTarget = "";
+
+function setConfirmMode(audioOnly) {
+  $("modeVideo").setAttribute("aria-pressed", String(!audioOnly));
+  $("modeAudio").setAttribute("aria-pressed", String(audioOnly));
+  $("confirmQualityField").hidden = audioOnly;
+}
+
+function setConfirmQuality(q) {
+  document.querySelectorAll("#confirmQualityGrid .q-pill").forEach(btn => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.q === q));
+  });
+}
+
+function closeConfirm() {
+  $("confirmModal").classList.remove("show");
+  pendingConfirmTarget = "";
+}
+
+async function openConfirmDialog(raw) {
+  const target = String(raw || "").trim();
+  if (!target) { $("target").focus(); return; }
+  pendingConfirmTarget = target;
+  $("confirmTitle").value = "";
+  $("confirmDir").value = state.settings.download_dir || "";
+  $("confirmStatus").textContent = "Fetching file information…";
+  $("confirmSub").textContent = target;
+  $("confirmThumb").innerHTML = ICON.video;
+  setConfirmMode(state.audioOnly);
+  setConfirmQuality(state.quality || "best");
+  $("confirmModal").classList.add("show");
+
+  try {
+    const info = await api(`/api/probe?target=${encodeURIComponent(target)}`);
+    if (pendingConfirmTarget !== target) return;
+    if (info.title && !$("confirmTitle").value) {
+      $("confirmTitle").value = info.title;
+    }
+    if (info.download_dir && !$("confirmDir").value) {
+      $("confirmDir").value = info.download_dir;
+    }
+    $("confirmStatus").textContent = info.title || info.label || "Ready to download";
+    const metaParts = [info.engine];
+    if (info.uploader) metaParts.push(info.uploader);
+    if (info.size_h) metaParts.push(info.size_h);
+    if (info.available_heights && info.available_heights.length) {
+      metaParts.push(`Up to ${info.available_heights[0]}p`);
+    }
+    $("confirmSub").textContent = metaParts.filter(Boolean).join(" · ");
+    if (info.thumbnail) {
+      $("confirmThumb").innerHTML = `<img src="${esc(info.thumbnail)}" alt="" onerror="this.remove()">`;
+    }
+  } catch {
+    if (pendingConfirmTarget === target) {
+      $("confirmStatus").textContent = "Ready to download";
+      $("confirmSub").textContent = target;
+    }
+  }
+}
+
+async function addTarget(raw, overrides = null) {
   const target = String(raw || "").trim();
   if (!target) { $("target").focus(); return; }
   const button = $("addBtn");
   button.disabled = true;
   try {
-    const job = await api("/api/jobs", {
-      method: "POST",
-      body: {
-        target,
-        quality: state.quality,
-        audio_only: state.audioOnly,
-        playlist: state.playlist,
-        force_engine: state.forceMedia ? "ytdlp" : null,
-      },
-    });
+    const chosenQuality = (overrides && overrides.quality) || state.quality;
+    const chosenAudio = overrides && typeof overrides.audio_only === "boolean" ? overrides.audio_only : state.audioOnly;
+    const body = {
+      target,
+      quality: chosenQuality,
+      audio_only: chosenAudio,
+      playlist: state.playlist,
+      force_engine: state.forceMedia ? "ytdlp" : null,
+    };
+    if (overrides && overrides.title) body.title = overrides.title;
+    if (overrides && overrides.download_dir) body.download_dir = overrides.download_dir;
+    const job = await api("/api/jobs", { method: "POST", body });
     $("target").value = "";
     updateHint();
-    toast(`Added “${job.title}”`, "ok");
+    closeConfirm();
+    toast(`Downloading “${job.title}”`, "ok");
     applyState(await api("/api/state"));
   } catch (err) {
     toast(err.message, "error");
@@ -1341,7 +1511,33 @@ function updateHint() {
    ======================================================================= */
 $("drop").addEventListener("submit", event => {
   event.preventDefault();
-  addTarget($("target").value);
+  openConfirmDialog($("target").value);
+});
+$("confirmClose").addEventListener("click", closeConfirm);
+$("confirmCancel").addEventListener("click", closeConfirm);
+$("confirmModal").addEventListener("click", event => {
+  if (event.target === $("confirmModal")) closeConfirm();
+});
+$("modeVideo").addEventListener("click", () => setConfirmMode(false));
+$("modeAudio").addEventListener("click", () => setConfirmMode(true));
+$("confirmQualityGrid").addEventListener("click", event => {
+  const btn = event.target.closest(".q-pill");
+  if (!btn) return;
+  setConfirmQuality(btn.dataset.q);
+});
+$("confirmStart").addEventListener("click", () => {
+  if (!pendingConfirmTarget) return;
+  const activeQ = document.querySelector('#confirmQualityGrid .q-pill[aria-pressed="true"]');
+  const chosenQuality = (activeQ && activeQ.dataset.q) || state.quality || "best";
+  const chosenAudio = $("modeAudio").getAttribute("aria-pressed") === "true";
+  const chosenTitle = $("confirmTitle").value.trim();
+  const chosenDir = $("confirmDir").value.trim();
+  addTarget(pendingConfirmTarget, {
+    quality: chosenQuality,
+    audio_only: chosenAudio,
+    title: chosenTitle || undefined,
+    download_dir: chosenDir || undefined,
+  });
 });
 $("target").addEventListener("input", updateHint);
 $("target").addEventListener("paste", () => setTimeout(updateHint, 0));
@@ -1522,7 +1718,8 @@ document.addEventListener("keydown", event => {
   const meta = event.metaKey || event.ctrlKey;
   if (meta && event.key.toLowerCase() === "v" && document.activeElement !== $("target")) return;
   if (event.key === "Escape") {
-    if ($("modal").classList.contains("show")) closePreview();
+    if ($("confirmModal").classList.contains("show")) closeConfirm();
+    else if ($("modal").classList.contains("show")) closePreview();
     else if ($("settingsWrap").classList.contains("show")) $("settingsWrap").classList.remove("show");
     else if ($("sidebar").classList.contains("open")) closeSidebar();
   }
@@ -1562,9 +1759,9 @@ api("/api/state").then(applyState).catch(() => {
   const auto = params.get("auto") === "1";
   history.replaceState(null, "", location.pathname);
   if (auto) {
-    addTarget(extracted);
+    openConfirmDialog(extracted);
   } else {
-    toast("Shared link ready — tap Add or adjust quality first.", "ok");
+    openConfirmDialog(extracted);
   }
 })();
 

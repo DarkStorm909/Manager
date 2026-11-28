@@ -37,7 +37,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .config import Settings, missing_tools, settings
-from .queue import Queue, human_size, verdict
+from .queue import (
+    HTTP_URL_RE,
+    Queue,
+    _filename_from_disposition,
+    _sanitize_filename,
+    human_size,
+    is_media_url,
+    verdict,
+)
 from .store import Store
 
 log = logging.getLogger("kestrel")
@@ -63,6 +71,8 @@ class AddRequest(BaseModel):
     kind: str | None = None
     force_engine: str | None = None
     torrent_b64: str | None = Field(default=None, max_length=16_000_000)
+    title: str | None = Field(default=None, max_length=300)
+    download_dir: str | None = Field(default=None, max_length=1024)
 
 
 class SettingsRequest(BaseModel):
@@ -312,6 +322,98 @@ async def security_headers(request: Request, call_next: Any) -> Any:
     return response
 
 
+def _probe_metadata_sync(url: str) -> dict[str, Any]:
+    """Fetch title, thumbnail, uploader, and available heights for the confirmation dialog."""
+    info = verdict(url)
+    result: dict[str, Any] = {
+        **info,
+        "title": "",
+        "thumbnail": None,
+        "uploader": None,
+        "duration": None,
+        "size": None,
+        "size_h": None,
+        "qualities": ["best", "4320", "2160", "1440", "1080", "720", "480", "360"],
+        "download_dir": str(settings.download_dir),
+    }
+    if not HTTP_URL_RE.match(url.strip()):
+        result["title"] = queue._guess_title(url)
+        return result
+
+    parsed = urlparse(url.strip())
+    host = (parsed.hostname or "").lower().strip("[]")
+    if host in {"localhost", "127.0.0.1", "::1"}:
+        result["title"] = queue._guess_title(url)
+        return result
+
+    # Try fast HTTP HEAD for direct files first
+    if not is_media_url(url):
+        import httpx
+
+        try:
+            with httpx.Client(follow_redirects=True, timeout=4.0) as client:
+                resp = client.head(url)
+                ctype = (resp.headers.get("content-type") or "").lower()
+                final_url = str(resp.url)
+                if not is_media_url(final_url) and "text/html" not in ctype:
+                    disp = _filename_from_disposition(resp.headers.get("content-disposition"))
+                    clen = int(resp.headers.get("content-length") or 0)
+                    tail = Path(unquote(urlparse(final_url).path or "")).name
+                    result["title"] = disp or tail or queue._guess_title(final_url)
+                    if clen > 0:
+                        result["size"] = clen
+                        result["size_h"] = human_size(clen)
+                    return result
+        except Exception:  # noqa: BLE001
+            pass
+
+    # Extract rich video/media metadata via yt-dlp Python API (no binary spawn overhead!)
+    ydl_opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "noplaylist": True,
+        "extract_flat": "in_playlist",
+        "socket_timeout": 8,
+    }
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            meta = ydl.extract_info(url, download=False)
+        if isinstance(meta, dict):
+            if meta.get("entries"):
+                entries = [e for e in meta["entries"] if e]
+                first = entries[0] if entries else {}
+                title = meta.get("title") or first.get("title") or ""
+                thumb = meta.get("thumbnail") or first.get("thumbnail")
+            else:
+                title = meta.get("title") or ""
+                thumb = meta.get("thumbnail")
+            if title:
+                result["title"] = _sanitize_filename(str(title))
+            result["thumbnail"] = thumb
+            result["uploader"] = meta.get("uploader") or meta.get("channel")
+            result["duration"] = meta.get("duration")
+            result["label"] = "Media page"
+            result["engine"] = "Media via yt-dlp"
+            formats = meta.get("formats") or []
+            heights = sorted(
+                {int(f["height"]) for f in formats if isinstance(f.get("height"), int) and f["height"] > 0},
+                reverse=True,
+            )
+            if heights:
+                result["available_heights"] = heights
+            approx = meta.get("filesize") or meta.get("filesize_approx")
+            if approx:
+                result["size"] = int(approx)
+                result["size_h"] = human_size(int(approx))
+    except Exception:  # noqa: BLE001
+        pass
+
+    if not result["title"]:
+        result["title"] = queue._guess_title(url)
+    return result
+
+
 @app.get("/api/inspect")
 async def inspect(request: Request, target: str) -> dict[str, Any]:
     """Offline classification of a pasted link, for the UI hint."""
@@ -323,24 +425,50 @@ async def inspect(request: Request, target: str) -> dict[str, Any]:
     return info
 
 
+@app.get("/api/probe")
+async def probe_target(request: Request, target: str) -> dict[str, Any]:
+    """Fetch real title, thumbnail, size, and available resolutions before downloading."""
+    guard(request)
+    cleaned = target.strip()
+    if not cleaned:
+        raise HTTPException(status_code=422, detail="Paste a link first.")
+    return await asyncio.to_thread(_probe_metadata_sync, cleaned)
+
+
 @app.post("/api/jobs")
 async def add_job(request: Request, body: AddRequest) -> dict[str, Any]:
     guard(request)
     if not body.target.strip() and not body.torrent_b64:
         raise HTTPException(status_code=422, detail="Nothing to download.")
+    custom_dir: Path | None = None
+    if body.download_dir and body.download_dir.strip():
+        candidate = Path(body.download_dir.strip()).expanduser()
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise HTTPException(status_code=422, detail=f"Cannot use folder: {exc}") from exc
+        if not (candidate.is_dir() and _writable(candidate)):
+            raise HTTPException(status_code=422, detail="Selected download folder is not writable.")
+        custom_dir = candidate
+
+    forced = body.force_engine if body.force_engine in {"aria2", "ytdlp"} else None
+    if body.playlist and not forced:
+        forced = "ytdlp"
     try:
         job = await queue.add(
             body.target,
             kind=body.kind,
-            quality=body.quality,
+            quality=body.quality or settings.media_quality,
             audio_only=body.audio_only,
             playlist=body.playlist,
-            force_engine="ytdlp" if body.playlist else None,
+            force_engine=forced,  # type: ignore[arg-type]
             torrent_b64=body.torrent_b64,
+            custom_title=body.title,
+            download_dir=custom_dir,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return job.public(settings.download_dir)
+    return job.public(custom_dir or settings.download_dir)
 
 
 @app.get("/api/jobs")
@@ -654,6 +782,8 @@ def main(argv: list[str] | None = None) -> None:
         format="%(asctime)s %(levelname)-7s %(name)s  %(message)s",
         datefmt="%H:%M:%S",
     )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     host = settings.host if not settings.allow_remote else "0.0.0.0"
     if settings.allow_remote:
         log.warning(

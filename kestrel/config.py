@@ -103,10 +103,22 @@ def _default_download_dir() -> Path:
     env = os.getenv("KESTREL_DOWNLOAD_DIR")
     if env:
         return Path(env).expanduser()
-    # On Android (Termux), shared storage lets system apps see finished downloads.
+    # On Android (Termux), always prefer /storage/emulated/0/Download/Kestrel
+    # so Android's Files and Gallery apps can see finished downloads directly.
     shared = Path("/storage/emulated/0")
-    if shared.is_dir() and os.access(shared, os.W_OK):
-        return shared / "Download" / "Kestrel"
+    shared_dl = shared / "Download"
+    for probe in (shared_dl, shared):
+        try:
+            if probe.is_dir() and os.access(probe, os.W_OK):
+                return shared_dl / "Kestrel"
+        except OSError:
+            continue
+    termux_dl = Path.home() / "storage" / "downloads"
+    try:
+        if termux_dl.is_dir() and os.access(termux_dl, os.W_OK):
+            return Path("/storage/emulated/0/Download/Kestrel")
+    except OSError:
+        pass
     return Path.home() / "Downloads" / "Kestrel"
 
 

@@ -50,7 +50,10 @@ TERMINAL_STATES = {"complete", "error", "removed"}
 MAGNET_RE = re.compile(r"^magnet:\?", re.I)
 URL_RE = re.compile(r"^(https?|ftp)://", re.I)
 HTTP_URL_RE = re.compile(r"^https?://", re.I)
-HTML_SNIFF_RE = re.compile(r"^\s*(?:<!doctype\s+html|<html[\s>])", re.I)
+HTML_SNIFF_RE = re.compile(
+    r"^\s*(?:<!doctype\s+html|<html[\s>]|<head[\s>]|<meta[\s>]|<title[\s>]|<!--)",
+    re.I,
+)
 
 # Known streaming manifests, shorteners, and social share domains that yt-dlp
 # resolves cleanly (via redirect or generic extractor) even when no dedicated
@@ -69,6 +72,10 @@ DIRECT_FILE_EXTS = {
 }
 MEDIA_SHARE_HOSTS = {
     "fb.watch",
+    "fb.me",
+    "m.me",
+    "ig.me",
+    "instagr.am",
     "v.redd.it",
     "redd.it",
     "b23.tv",
@@ -84,6 +91,7 @@ MEDIA_SHARE_HOSTS = {
     "cutt.ly",
     "youtu.be",
     "ddinstagram.com",
+    "kkinstagram.com",
     "vxtwitter.com",
     "fxtwitter.com",
     "fixupx.com",
@@ -176,6 +184,31 @@ def is_media_url(url: str) -> bool:
             if cls.suitable(value):
                 return True
     return False
+
+
+def _sanitize_filename(name: str, fallback: str = "download") -> str:
+    """Make a title or filename safe across Windows, macOS, Linux, and Android."""
+    cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", name).strip().strip(".")
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return (cleaned[:180].rstrip(". ") if cleaned else fallback) or fallback
+
+
+def _filename_from_disposition(header: str | None) -> str | None:
+    if not header:
+        return None
+    utf8 = re.search(r"filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)", header)
+    if utf8:
+        val = unquote(utf8.group(1).strip().strip('"'))
+        if val:
+            return Path(val).name
+    plain = re.search(r'filename\s*=\s*"([^"]+)"', header, re.I) or re.search(
+        r"filename\s*=\s*([^;\s]+)", header, re.I
+    )
+    if plain:
+        val = unquote(plain.group(1).strip().strip("'\""))
+        if val:
+            return Path(val).name
+    return None
 
 
 def _looks_like_html_file(path: Path) -> bool:
@@ -580,6 +613,8 @@ class Queue:
         playlist: bool = False,
         force_engine: Engine | None = None,
         torrent_b64: str | None = None,
+        custom_title: str | None = None,
+        download_dir: Path | None = None,
     ) -> Job:
         target = target.strip()
         if not target and not torrent_b64:
@@ -611,12 +646,36 @@ class Queue:
         else:
             engine = "aria2"
 
+        # Pre-flight probe for ambiguous HTTP links (no file extension) so redirect
+        # shorteners or social/HTML pages never save an 'index.html' via aria2.
+        probed_name: str | None = None
+        if engine == "aria2" and kind == "url" and HTTP_URL_RE.match(target):
+            parsed_ext = Path(unquote(urlparse(target).path or "")).suffix.lower()
+            if parsed_ext not in DIRECT_FILE_EXTS and not _explicitly_requests_html(target):
+                probe = await self._probe_http_target(target)
+                if probe.get("is_media_or_html"):
+                    engine = "ytdlp"
+                elif probe.get("filename"):
+                    probed_name = str(probe["filename"])
+
         if engine == "aria2" and not Settings.find_tool("aria2c"):
             raise ValueError("aria2c is not installed, so this link cannot be downloaded.")
 
         extra: dict[str, Any] = {}
         if torrent_b64:
             extra["torrent_b64"] = torrent_b64
+        if custom_title and custom_title.strip():
+            extra["custom_title"] = _sanitize_filename(custom_title.strip())
+        elif probed_name:
+            extra["probed_filename"] = _sanitize_filename(probed_name)
+        if download_dir is not None:
+            extra["download_dir"] = str(download_dir)
+
+        initial_title = (
+            extra.get("custom_title")
+            or extra.get("probed_filename")
+            or self._guess_title(target)
+        )
 
         job = Job(
             id=uuid.uuid4().hex[:12],
@@ -626,7 +685,7 @@ class Queue:
             quality=quality,
             audio_only=audio_only,
             playlist=playlist,
-            title=self._guess_title(target),
+            title=str(initial_title),
             direction="download",
             extra=extra,
         )
@@ -640,22 +699,76 @@ class Queue:
             self._spawn_task(self._run_ytdlp(job))
         return job
 
+    async def _probe_http_target(self, url: str) -> dict[str, Any]:
+        """Quickly inspect response headers/redirect URL for extensionless HTTP links."""
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower().strip("[]")
+        if host in {"localhost", "127.0.0.1", "::1"}:
+            return {}
+        try:
+            async with httpx.AsyncClient(
+                follow_redirects=True,
+                timeout=3.5,
+                headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36"},
+            ) as client:
+                resp = await client.head(url)
+                if resp.status_code in {403, 405}:
+                    async with client.stream("GET", url) as stream:
+                        final_url = str(stream.url)
+                        ctype = (stream.headers.get("content-type") or "").lower()
+                        disp = stream.headers.get("content-disposition")
+                else:
+                    final_url = str(resp.url)
+                    ctype = (resp.headers.get("content-type") or "").lower()
+                    disp = resp.headers.get("content-disposition")
+        except Exception:  # noqa: BLE001
+            return {}
+
+        if is_media_url(final_url) or "text/html" in ctype or "application/xhtml" in ctype:
+            return {"is_media_or_html": True, "final_url": final_url}
+        fname = _filename_from_disposition(disp)
+        if not fname:
+            tail = Path(unquote(urlparse(final_url).path or "")).name
+            if tail and "." in tail and tail.lower() not in {"index.html", "index.htm"}:
+                fname = tail
+        return {"filename": fname, "final_url": final_url}
+
     def _guess_title(self, target: str) -> str:
         if MAGNET_RE.match(target):
             match = re.search(r"[?&]dn=([^&]+)", target)
             return unquote(match.group(1).replace("+", " ")) if match else "Magnet link"
         if URL_RE.match(target) or target.lower().startswith("file://"):
             tail = unquote(target.rstrip("/").split("/")[-1].split("?")[0])
-            return tail or target[:60]
+            if tail and tail.lower() not in {"index.html", "index.htm", "share", "reel", "reels", "p", "watch"}:
+                return tail
+            host = (urlparse(target).hostname or "").replace("www.", "")
+            return f"{host} media" if host else target[:60]
         return target[:60]
 
+    def _job_download_dir(self, job: Job) -> Path:
+        raw = job.extra.get("download_dir")
+        if raw:
+            p = Path(str(raw)).expanduser()
+            with contextlib.suppress(OSError):
+                p.mkdir(parents=True, exist_ok=True)
+                return p
+        return self.cfg.download_dir
+
     async def _enqueue_aria2(self, job: Job) -> None:
-        options = {
-            "dir": str(self.cfg.download_dir),
+        target_dir = self._job_download_dir(job)
+        options: dict[str, str] = {
+            "dir": str(target_dir),
             "split": str(self.cfg.split),
             "max-connection-per-server": str(self.cfg.max_connections_per_server),
             "min-split-size": self.cfg.min_split_size,
         }
+        custom_out = job.extra.get("custom_title") or job.extra.get("probed_filename")
+        if custom_out and job.kind == "url":
+            out_name = str(custom_out)
+            src_ext = Path(unquote(urlparse(job.target).path or "")).suffix
+            if "." not in Path(out_name).name and src_ext:
+                out_name = f"{out_name}{src_ext}"
+            options["out"] = out_name
         try:
             if job.kind == "magnet":
                 job.title = self._guess_title(job.target)
@@ -682,7 +795,12 @@ class Queue:
     # yt-dlp
     # ------------------------------------------------------------------ #
     def _ytdlp_cmd(self, job: Job) -> list[str]:
-        outtmpl = str(self.cfg.download_dir / "%(title).200B [%(id)s].%(ext)s")
+        target_dir = self._job_download_dir(job)
+        custom_title = job.extra.get("custom_title")
+        if custom_title and not job.playlist:
+            outtmpl = str(target_dir / f"{_sanitize_filename(str(custom_title))}.%(ext)s")
+        else:
+            outtmpl = str(target_dir / "%(title).200B [%(id)s].%(ext)s")
         quality = normalize_quality(job.quality)
         ffmpeg = Settings.find_tool("ffmpeg")
         if job.audio_only:
@@ -706,7 +824,9 @@ class Queue:
             "--no-cache-dir",
             "--windows-filenames",
             "--trim-filenames", "200",
-            "-P", str(self.cfg.download_dir),
+            "--concurrent-fragments", "8",
+            "--socket-timeout", "15",
+            "-P", str(target_dir),
             "-o", outtmpl,
             "-f", fmt,
             "--print", "after_move:__KESTREL_FILE__%(filepath)s",
@@ -722,9 +842,9 @@ class Queue:
             cmd.append("--no-playlist")
         else:
             playlist_tmpl = str(
-                self.cfg.download_dir
+                target_dir
                 / "%(playlist_title)s"
-                / "%(playlist_index)03d - %(title).150B [%(id)s].%(ext)s"
+                / "%(playlist_index)03d - %(title).150B.%(ext)s"
             )
             cmd += ["--yes-playlist", "-o", f"playlist:{playlist_tmpl}"]
         if job.audio_only:

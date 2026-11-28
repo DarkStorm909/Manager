@@ -15,6 +15,13 @@ if [ ! -d .venv ]; then
   python3 -m venv .venv
   ./.venv/bin/pip install --quiet --upgrade pip
   ./.venv/bin/pip install --quiet -e .
+elif ! ./.venv/bin/python -c "import websockets" >/dev/null 2>&1; then
+  ./.venv/bin/pip install --quiet websockets
+fi
+
+# Default to Android shared Downloads folder when running on Android/Termux.
+if [ -z "${KESTREL_DOWNLOAD_DIR:-}" ] && [ -d /storage/emulated/0 ]; then
+  export KESTREL_DOWNLOAD_DIR=/storage/emulated/0/Download/Kestrel
 fi
 
 exec ./.venv/bin/python -m kestrel "$@"
