@@ -58,6 +58,8 @@ data class DownloadTask(
     val speedLimit: String = "0",
     val downloadDir: String,
     val localTorrentPath: String? = null,
+    val refererUrl: String? = null,
+    val customCookies: String? = null,
     @Volatile var state: DownloadState = DownloadState.QUEUED,
     @Volatile var progress: Float = 0f,
     @Volatile var speedText: String = "",
@@ -783,6 +785,12 @@ object StandaloneEngine {
                 val outName = if (customClean.contains('.') || urlExt.isBlank()) customClean else "$customClean.$urlExt"
                 cmd.add("--out=$outName")
             }
+            if (!task.refererUrl.isNullOrBlank()) {
+                cmd.add("--referer=${task.refererUrl}")
+            }
+            if (!task.customCookies.isNullOrBlank()) {
+                cmd.add("--header=Cookie: ${task.customCookies}")
+            }
             cmd.add(task.url)
         }
 
@@ -924,6 +932,12 @@ object StandaloneEngine {
                 addOption("-o", outTemplate)
 
                 applySavedCookiesIfAvailable(context, this)
+                if (!task.refererUrl.isNullOrBlank()) {
+                    addOption("--referer", task.refererUrl)
+                }
+                if (!task.customCookies.isNullOrBlank()) {
+                    addOption("--add-header", "Cookie:${task.customCookies}")
+                }
 
                 val spd = task.speedLimit.trim()
                 if (spd.isNotEmpty() && spd != "0") {
@@ -1131,6 +1145,12 @@ object StandaloneEngine {
                 connectTimeout = 10000
                 readTimeout = 25000
                 setRequestProperty("User-Agent", MOBILE_UA)
+                if (!task.refererUrl.isNullOrBlank()) {
+                    setRequestProperty("Referer", task.refererUrl)
+                }
+                if (!task.customCookies.isNullOrBlank()) {
+                    setRequestProperty("Cookie", task.customCookies)
+                }
             }
             val code = conn.responseCode
             if (code >= 400) return false

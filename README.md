@@ -57,12 +57,14 @@ icon and a chrome-free window.
 **Pushing to GitHub from a phone:** see [PUSH-FROM-PHONE.md](PUSH-FROM-PHONE.md)
 — three routes, including one with no terminal at all.
 
-**Android app & mobile use:** Kestrel ships with a **100% standalone native Android
-APK (`android/`)** bundling `yt-dlp`, `FFmpeg`, and `Aria2c` directly inside the app —
-no Termux or external server required! It includes a confirmation sheet (8K/4K quality
-grid, Video vs Audio MP3 toggle, auto-fetched editable file title, and
-`/storage/emulated/0/Download/Kestrel` default directory) plus Android Share Sheet
-integration. See [ANDROID.md](ANDROID.md) for direct APK download and details.
+**Android app & IDM Video Grabber:** Kestrel ships with a **100% standalone native Android
+APK (`android/`)** bundling `yt-dlp`, `FFmpeg`, `Aria2c`, and a **built-in IDM Video
+Grabber Browser (`🌐 Browser` tab)** that pops a floating **`⬇ Download Video`** button
+right on top of website videos (plus live HLS `.m3u8` / `.mpd` / `.mp4` network stream
+sniffing) so you never have to copy links! On desktop Windows/macOS/Linux, load the
+included **`extension/`** folder in Chrome / Edge / Brave (`chrome://extensions` →
+*Developer mode* → *Load unpacked*) for the exact same IDM-style floating popup over
+every website video. See [ANDROID.md](ANDROID.md) for direct APK download and details.
 
 `run.sh` handles the virtualenv on first run. Use `./mobile.sh` to make it
 reachable from your phone, and `./mobile-setup.sh` on Termux to install the

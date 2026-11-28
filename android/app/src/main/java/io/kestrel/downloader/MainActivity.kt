@@ -23,12 +23,14 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.Window
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -76,9 +78,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var engineBadge: TextView
     private lateinit var dirHintLabel: TextView
     private lateinit var tabDownloadsBtn: TextView
+    private lateinit var tabBrowserBtn: TextView
     private lateinit var tabFilesBtn: TextView
     private lateinit var tabRemoteBtn: TextView
 
+    private lateinit var browserPanel: LinearLayout
+    private lateinit var browserWebView: WebView
+    private lateinit var browserUrlBar: EditText
+    private lateinit var browserProgress: ProgressBar
+    private lateinit var grabberFloatingPill: LinearLayout
+    private lateinit var grabberFloatingText: TextView
+
+    private val detectedBrowserMedia = CopyOnWriteArrayList<GrabbedMediaItem>()
+    @Volatile private var currentBrowserPageTitle: String = ""
+    @Volatile private var currentBrowserPageUrl: String = ""
+
+    private lateinit var heroCardView: LinearLayout
     private lateinit var downloadsScroll: ScrollView
     private lateinit var tasksListLayout: LinearLayout
     private lateinit var filesScroll: ScrollView
@@ -88,7 +103,16 @@ class MainActivity : AppCompatActivity() {
     private var pendingRetryTask: DownloadTask? = null
     private var lastRenderMs: Long = 0L
 
-    private enum class Tab { DOWNLOADS, FILES, REMOTE }
+    private enum class Tab { DOWNLOADS, BROWSER, FILES, REMOTE }
+
+    data class GrabbedMediaItem(
+        val url: String,
+        val label: String,
+        val formatBadge: String,
+        val pageTitle: String,
+        val pageUrl: String,
+        val isPageExtractor: Boolean = false
+    )
 
     private val qualityOptions = listOf(
         "best" to "Best (Max)",
@@ -176,6 +200,7 @@ class MainActivity : AppCompatActivity() {
             headerBar.setPadding(dp(20), sysBars.top + dp(14), dp(18), dp(12))
             tasksListLayout.setPadding(dp(16), dp(4), dp(16), sysBars.bottom + dp(28))
             filesListLayout.setPadding(dp(16), dp(4), dp(16), sysBars.bottom + dp(28))
+            browserPanel.setPadding(0, 0, 0, sysBars.bottom)
             remoteContainer.setPadding(0, sysBars.top, 0, sysBars.bottom)
             insets
         }
@@ -190,7 +215,9 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (currentTab == Tab.REMOTE && webView.canGoBack()) {
+                if (currentTab == Tab.BROWSER && ::browserWebView.isInitialized && browserWebView.canGoBack()) {
+                    browserWebView.goBack()
+                } else if (currentTab == Tab.REMOTE && webView.canGoBack()) {
                     webView.goBack()
                 } else if (currentTab != Tab.DOWNLOADS) {
                     switchTab(Tab.DOWNLOADS)
@@ -370,11 +397,12 @@ class MainActivity : AppCompatActivity() {
         mainCol.addView(headerBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         // 2. Flagship Glass Hero Composer Card
-        val heroCard = LinearLayout(this).apply {
+        heroCardView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = gradientCard("#141B2D", "#0E1320", dp(22), "#2E84E6D0")
             setPadding(dp(16), dp(16), dp(16), dp(15))
         }
+        val heroCard = heroCardView
         val heroParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             marginStart = dp(16)
             marginEnd = dp(16)
@@ -497,7 +525,7 @@ class MainActivity : AppCompatActivity() {
         heroCard.addView(dirHintLabel)
         mainCol.addView(heroCard, heroParams)
 
-        // 3. Segmented Navigation Bar (Queue | Saved Files | PC / LAN)
+        // 3. Segmented Navigation Bar (Queue | Browser (IDM) | Files | PC)
         val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             background = roundedRect("#101522", dp(15), "#1FFFFFFF")
@@ -510,15 +538,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         tabDownloadsBtn = createNavTab("Queue") { switchTab(Tab.DOWNLOADS) }
-        tabFilesBtn = createNavTab("Saved Files") { switchTab(Tab.FILES) }
+        tabBrowserBtn = createNavTab("🌐 Browser") { switchTab(Tab.BROWSER) }
+        tabFilesBtn = createNavTab("Files") { switchTab(Tab.FILES) }
         tabRemoteBtn = createNavTab("PC / LAN") { switchTab(Tab.REMOTE) }
 
-        navRow.addView(tabDownloadsBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        navRow.addView(tabFilesBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        navRow.addView(tabRemoteBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        navRow.addView(tabDownloadsBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 0.9f))
+        navRow.addView(tabBrowserBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.25f))
+        navRow.addView(tabFilesBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 0.85f))
+        navRow.addView(tabRemoteBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0f))
         mainCol.addView(navRow, navParams)
 
-        // 4. Content Lists
+        // 4. Content Lists & Built-in IDM Video Grabber Browser
         val bodyFrame = FrameLayout(this)
 
         tasksListLayout = LinearLayout(this).apply {
@@ -529,6 +559,8 @@ class MainActivity : AppCompatActivity() {
             isFillViewport = true
             addView(tasksListLayout)
         }
+
+        browserPanel = buildIdmGrabberBrowserPanel()
 
         filesListLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -541,6 +573,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         bodyFrame.addView(downloadsScroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        bodyFrame.addView(browserPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         bodyFrame.addView(filesScroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         mainCol.addView(bodyFrame, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
@@ -585,14 +618,22 @@ class MainActivity : AppCompatActivity() {
 
         remoteContainer.visibility = View.GONE
         standaloneView.visibility = View.VISIBLE
+        heroCardView.visibility = if (tab == Tab.BROWSER) View.GONE else View.VISIBLE
+
         downloadsScroll.visibility = if (tab == Tab.DOWNLOADS) View.VISIBLE else View.GONE
+        browserPanel.visibility = if (tab == Tab.BROWSER) View.VISIBLE else View.GONE
         filesScroll.visibility = if (tab == Tab.FILES) View.VISIBLE else View.GONE
 
         styleNavTab(tabDownloadsBtn, tab == Tab.DOWNLOADS)
+        styleNavTab(tabBrowserBtn, tab == Tab.BROWSER)
         styleNavTab(tabFilesBtn, tab == Tab.FILES)
         styleNavTab(tabRemoteBtn, false)
 
-        if (tab == Tab.FILES) {
+        if (tab == Tab.BROWSER) {
+            if (browserWebView.url.isNullOrBlank()) {
+                navigateBrowserTo("https://m.youtube.com")
+            }
+        } else if (tab == Tab.FILES) {
             renderSavedFiles()
         } else {
             renderTasks(force = true)
@@ -613,7 +654,13 @@ class MainActivity : AppCompatActivity() {
     // Confirmation Bottom Sheet (Media 8K/4K, Direct 16x, Magnet / .Torrent)
     // =========================================================================
 
-    private fun showDownloadConfirmSheet(rawUrl: String, localTorrentPath: String? = null) {
+    private fun showDownloadConfirmSheet(
+        rawUrl: String,
+        localTorrentPath: String? = null,
+        suggestedTitle: String? = null,
+        refererUrl: String? = null,
+        customCookies: String? = null
+    ) {
         val sheet = BottomSheetDialog(this)
         var detectedKind = StandaloneEngine.classifyTarget(rawUrl, localTorrentPath)
 
@@ -652,13 +699,13 @@ class MainActivity : AppCompatActivity() {
 
         // Editable File Name
         root.addView(fieldLabel("Save File Name As"))
-        val initialTitle = if (!localTorrentPath.isNullOrBlank()) {
-            File(localTorrentPath).nameWithoutExtension
-        } else {
-            StandaloneEngine.guessTitleFromUrl(rawUrl)
+        val initialTitle = when {
+            !suggestedTitle.isNullOrBlank() -> StandaloneEngine.sanitizeFileName(suggestedTitle)
+            !localTorrentPath.isNullOrBlank() -> File(localTorrentPath).nameWithoutExtension
+            else -> StandaloneEngine.guessTitleFromUrl(rawUrl)
         }
         val nameInput = styledInput(initialTitle, "File name…")
-        var userEditedName = false
+        var userEditedName = !suggestedTitle.isNullOrBlank()
         nameInput.setOnKeyListener { _, _, _ ->
             userEditedName = true
             false
@@ -834,7 +881,9 @@ class MainActivity : AppCompatActivity() {
                 quality = selectedQuality,
                 audioOnly = isAudioOnly && detectedKind == TaskKind.MEDIA,
                 downloadDir = chosenDir,
-                localTorrentPath = localTorrentPath
+                localTorrentPath = localTorrentPath,
+                refererUrl = refererUrl,
+                customCookies = customCookies
             )
         }
 
@@ -848,7 +897,9 @@ class MainActivity : AppCompatActivity() {
         quality: String,
         audioOnly: Boolean,
         downloadDir: String,
-        localTorrentPath: String? = null
+        localTorrentPath: String? = null,
+        refererUrl: String? = null,
+        customCookies: String? = null
     ) {
         val task = DownloadTask(
             url = url,
@@ -861,7 +912,9 @@ class MainActivity : AppCompatActivity() {
             connections = getSavedConnections(),
             speedLimit = getSavedSpeedLimit(),
             downloadDir = downloadDir,
-            localTorrentPath = localTorrentPath
+            localTorrentPath = localTorrentPath,
+            refererUrl = refererUrl,
+            customCookies = customCookies
         )
         tasks.add(0, task)
         switchTab(Tab.DOWNLOADS)
@@ -1235,15 +1288,29 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.parseColor("#F4F7FF"))
             })
             emptyCard.addView(TextView(this).apply {
-                text = "• 8K / 4K Videos & MP3 Audio (YouTube, Instagram, TikTok, X)\n" +
-                    "• 16× Multi-Connection Direct Files (ZIP, APK, ISO, PDF, MP4)\n" +
-                    "• Standalone BitTorrent (Magnet links & + .Torrent files)"
+                text = "• Tap '🌐 Browser' above for IDM-style on-video popup grabbing (no copying links!)\n" +
+                    "• 8K / 4K Videos & MP3 Audio (1,800+ websites, YouTube, Instagram, TikTok, X)\n" +
+                    "• 16× Multi-Connection Direct Files & Standalone BitTorrent (Magnet + .Torrent)"
                 textSize = 12.5f
                 gravity = Gravity.CENTER
                 setLineSpacing(dp(3).toFloat(), 1f)
                 setTextColor(Color.parseColor("#7D87A3"))
                 setPadding(0, dp(10), 0, 0)
             })
+            val openBrowserBtn = Button(this).apply {
+                text = "🌐  Open IDM Video Grabber Browser"
+                isAllCaps = false
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#84E6D0"))
+                background = roundedRect("#142628", dp(12), "#4D84E6D0")
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                    topMargin = dp(14)
+                }
+                setOnClickListener { switchTab(Tab.BROWSER) }
+            }
+            emptyCard.addView(openBrowserBtn)
             tasksListLayout.addView(emptyCard)
             return
         }
@@ -1479,6 +1546,636 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
             Toast.makeText(this, "Saved at: ${file.absolutePath}", Toast.LENGTH_LONG).show()
         }
+    }
+
+    // =========================================================================
+    // Built-in IDM Video Grabber Browser (On-Video Floating Popup + Stream Sniffer)
+    // =========================================================================
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun buildIdmGrabberBrowserPanel(): LinearLayout {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#080B12"))
+        }
+
+        // 1. Address + Navigation Toolbar
+        val addressRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedRect("#121828", dp(15), "#26FFFFFF")
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+        val addressLp = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            marginStart = dp(12)
+            marginEnd = dp(12)
+            bottomMargin = dp(6)
+        }
+
+        val backBtn = TextView(this).apply {
+            text = "‹"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#EEF0F7"))
+            setPadding(dp(10), dp(2), dp(10), dp(4))
+            setOnClickListener { if (browserWebView.canGoBack()) browserWebView.goBack() }
+        }
+
+        browserUrlBar = EditText(this).apply {
+            hint = "Search or enter any website URL…"
+            setHintTextColor(Color.parseColor("#6D7690"))
+            setTextColor(Color.parseColor("#F4F7FF"))
+            textSize = 13.5f
+            setSingleLine(true)
+            maxLines = 1
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            background = roundedRect("#090C15", dp(11))
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                marginStart = dp(4)
+                marginEnd = dp(6)
+            }
+            setOnEditorActionListener { _, _, _ ->
+                navigateBrowserTo(text.toString())
+                true
+            }
+        }
+
+        val goBtn = TextView(this).apply {
+            text = "Go"
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#061C18"))
+            background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(10))
+            setPadding(dp(13), dp(9), dp(13), dp(9))
+            setOnClickListener { navigateBrowserTo(browserUrlBar.text.toString()) }
+        }
+
+        val reloadBtn = TextView(this).apply {
+            text = "↻"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#A7ADC0"))
+            setPadding(dp(9), dp(6), dp(6), dp(6))
+            setOnClickListener { browserWebView.reload() }
+        }
+
+        addressRow.addView(backBtn)
+        addressRow.addView(browserUrlBar)
+        addressRow.addView(goBtn)
+        addressRow.addView(reloadBtn)
+        root.addView(addressRow, addressLp)
+
+        // 2. Quick-Launch Popular Sites Bar
+        val quickScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(dp(12), 0, dp(12), dp(6))
+        }
+        val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(
+            "▶ YouTube" to "https://m.youtube.com",
+            "📸 Instagram" to "https://www.instagram.com",
+            "🎵 TikTok" to "https://www.tiktok.com",
+            "𝕏 Twitter" to "https://x.com",
+            "🎬 Vimeo" to "https://vimeo.com/watch",
+            "📺 Dailymotion" to "https://www.dailymotion.com",
+            "🔍 DuckDuckGo" to "https://duckduckgo.com"
+        ).forEach { (label, siteUrl) ->
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#C7D0E8"))
+                background = roundedRect("#141B2D", dp(999), "#22FFFFFF")
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                    marginEnd = dp(6)
+                }
+                setOnClickListener { navigateBrowserTo(siteUrl) }
+            }
+            quickRow.addView(chip)
+        }
+        quickScroll.addView(quickRow)
+        root.addView(quickScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        // Thin Page Loading Progress Bar
+        browserProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            visibility = View.GONE
+            progressDrawable.setColorFilter(Color.parseColor("#84E6D0"), android.graphics.PorterDuff.Mode.SRC_IN)
+        }
+        root.addView(browserProgress, LinearLayout.LayoutParams(MATCH_PARENT, dp(3)))
+
+        // 3. WebView + Floating IDM Grabber Pill Frame
+        val webFrame = FrameLayout(this)
+
+        browserWebView = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#0A0D16"))
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.setAcceptThirdPartyCookies(this, true)
+
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                loadsImagesAutomatically = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                userAgentString = settings.userAgentString
+                    .replace("; wv", "")
+                    .replace(Regex("""Version/\d+\.\d+\s*"""), "")
+            }
+
+            addJavascriptInterface(KestrelIdmBridge(), "KestrelIDM")
+
+            webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    if (!url.isNullOrBlank()) {
+                        currentBrowserPageUrl = url
+                        detectedBrowserMedia.clear()
+                        runOnUiThread {
+                            browserUrlBar.setText(url)
+                            updateFloatingGrabberBadge()
+                        }
+                    }
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    currentBrowserPageUrl = url.orEmpty()
+                    currentBrowserPageTitle = view?.title.orEmpty()
+                    // Sync cookies automatically so yt-dlp also inherits logged-in browser sessions!
+                    CookieManager.getInstance().flush()
+                    injectIdmOverlayScript(view)
+                    runOnUiThread { updateFloatingGrabberBadge() }
+                }
+
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    // SPA route change (YouTube, Instagram, X, TikTok) — update URL & re-inject IDM overlay!
+                    if (!url.isNullOrBlank() && url != currentBrowserPageUrl) {
+                        currentBrowserPageUrl = url
+                        detectedBrowserMedia.clear()
+                        runOnUiThread {
+                            browserUrlBar.setText(url)
+                            updateFloatingGrabberBadge()
+                        }
+                        injectIdmOverlayScript(view)
+                    }
+                }
+
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val reqUrl = request?.url?.toString()
+                    if (!reqUrl.isNullOrBlank()) {
+                        inspectNetworkMediaStream(reqUrl)
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    browserProgress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                    browserProgress.progress = newProgress
+                    if (newProgress >= 65) {
+                        currentBrowserPageTitle = view?.title.orEmpty()
+                        injectIdmOverlayScript(view)
+                    }
+                }
+
+                override fun onReceivedTitle(view: WebView?, title: String?) {
+                    currentBrowserPageTitle = title.orEmpty()
+                }
+            }
+
+            // Intercept direct file links clicked inside websites (.zip, .apk, .pdf, .mp4, .torrent)
+            setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+                runOnUiThread {
+                    val guessed = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                    val cookies = CookieManager.getInstance().getCookie(url)
+                    showDownloadConfirmSheet(
+                        rawUrl = url,
+                        suggestedTitle = guessed.substringBeforeLast('.'),
+                        refererUrl = currentBrowserPageUrl,
+                        customCookies = cookies
+                    )
+                }
+            }
+        }
+
+        // Floating IDM Grabber Pill anchored at bottom-right of Browser
+        grabberFloatingPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(999))
+            elevation = dp(8).toFloat()
+            setPadding(dp(16), dp(11), dp(16), dp(11))
+            setOnClickListener { showGrabbedStreamsSheet() }
+        }
+        grabberFloatingText = TextView(this).apply {
+            text = "⬇ Download Video"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#051B17"))
+        }
+        grabberFloatingPill.addView(grabberFloatingText)
+
+        val pillLp = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            gravity = Gravity.BOTTOM or Gravity.END
+            marginEnd = dp(14)
+            bottomMargin = dp(14)
+        }
+
+        webFrame.addView(browserWebView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        webFrame.addView(grabberFloatingPill, pillLp)
+        root.addView(webFrame, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+        return root
+    }
+
+    private fun navigateBrowserTo(rawInput: String) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return
+        val finalUrl = when {
+            trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true) -> trimmed
+            trimmed.contains(" ") || !trimmed.contains(".") ->
+                "https://duckduckgo.com/?q=${Uri.encode(trimmed)}"
+            else -> "https://$trimmed"
+        }
+        browserUrlBar.setText(finalUrl)
+        browserWebView.loadUrl(finalUrl)
+    }
+
+    /**
+     * Network-level stream sniffer (just like desktop IDM): catches HLS (.m3u8), DASH (.mpd),
+     * and direct MP4/WebM/MP3 streams requested by ANY custom player on ANY website!
+     */
+    private fun inspectNetworkMediaStream(reqUrl: String) {
+        val lower = reqUrl.lowercase()
+        if (lower.startsWith("blob:") || lower.startsWith("data:")) return
+        // Skip tiny ad/analytics/segment noise (.ts chunks, googlevideo range chunks handled better by yt-dlp page extractor)
+        if (lower.contains("googlesyndication") || lower.contains("doubleclick") ||
+            lower.contains("googlevideo.com/videoplayback") || lower.endsWith(".ts") ||
+            lower.contains(".m4s?") || lower.endsWith(".m4s")
+        ) {
+            return
+        }
+
+        val cleanPath = lower.substringBefore('?').substringBefore('#')
+        val badge = when {
+            cleanPath.endsWith(".m3u8") || lower.contains("mpegurl") || lower.contains(".m3u8?") -> "HLS · M3U8"
+            cleanPath.endsWith(".mpd") || lower.contains(".mpd?") -> "DASH · MPD"
+            cleanPath.endsWith(".mp4") -> "MP4 Stream"
+            cleanPath.endsWith(".webm") -> "WebM Stream"
+            cleanPath.endsWith(".mkv") -> "MKV Video"
+            cleanPath.endsWith(".mp3") || cleanPath.endsWith(".m4a") -> "Audio Stream"
+            else -> return
+        }
+
+        if (detectedBrowserMedia.any { it.url == reqUrl }) return
+        val pageTitle = currentBrowserPageTitle.ifBlank { StandaloneEngine.guessTitleFromUrl(reqUrl) }
+        val item = GrabbedMediaItem(
+            url = reqUrl,
+            label = pageTitle,
+            formatBadge = badge,
+            pageTitle = pageTitle,
+            pageUrl = currentBrowserPageUrl
+        )
+        detectedBrowserMedia.add(0, item)
+        while (detectedBrowserMedia.size > 15) {
+            detectedBrowserMedia.removeAt(detectedBrowserMedia.lastIndex)
+        }
+        runOnUiThread { updateFloatingGrabberBadge() }
+    }
+
+    private fun updateFloatingGrabberBadge() {
+        if (!::grabberFloatingText.isInitialized) return
+        val count = detectedBrowserMedia.size
+        grabberFloatingText.text = if (count > 0) {
+            "⬇ Download Video ($count)"
+        } else {
+            "⬇ Download This Video"
+        }
+    }
+
+    /**
+     * Injects the Windows IDM-style floating "⬇ Download Video" overlay bar directly on top of
+     * every HTML5 <video> player on the webpage — no link copying required!
+     */
+    private fun injectIdmOverlayScript(view: WebView?) {
+        if (view == null) return
+        val js = """
+            (function() {
+              if (window.__kestrelIdmActive) return;
+              window.__kestrelIdmActive = true;
+
+              function bestVideoUrl(v) {
+                var s = v.currentSrc || v.src || '';
+                if (!s) {
+                  var srcEl = v.querySelector('source');
+                  if (srcEl && srcEl.src) s = srcEl.src;
+                }
+                if (!s || s.indexOf('blob:') === 0) {
+                  return location.href;
+                }
+                return s;
+              }
+
+              var badges = [];
+
+              function attachOverlay(v) {
+                if (v.__kestrelAttached) return;
+                v.__kestrelAttached = true;
+
+                var btn = document.createElement('div');
+                btn.innerHTML = '⬇ Download Video';
+                btn.style.cssText = [
+                  'position:fixed',
+                  'z-index:2147483647',
+                  'background:linear-gradient(90deg,#9AF5E1,#4DC7E8)',
+                  'color:#051B17',
+                  'font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif',
+                  'font-size:12px',
+                  'font-weight:800',
+                  'letter-spacing:0.2px',
+                  'padding:7px 13px',
+                  'border-radius:999px',
+                  'box-shadow:0 4px 16px rgba(0,0,0,0.65),0 0 0 1.5px rgba(255,255,255,0.35)',
+                  'cursor:pointer',
+                  'user-select:none',
+                  '-webkit-tap-highlight-color:transparent',
+                  'display:none',
+                  'align-items:center',
+                  'gap:5px'
+                ].join(';');
+
+                btn.addEventListener('click', function(e) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  var targetUrl = bestVideoUrl(v);
+                  if (window.KestrelIDM && window.KestrelIDM.onIdmPopupClicked) {
+                    window.KestrelIDM.onIdmPopupClicked(targetUrl, location.href, document.title || '');
+                  }
+                }, true);
+
+                document.documentElement.appendChild(btn);
+                badges.push({ video: v, btn: btn });
+
+                var src = v.currentSrc || v.src || '';
+                if (src && src.indexOf('blob:') !== 0 && window.KestrelIDM && window.KestrelIDM.onVideoDetected) {
+                  window.KestrelIDM.onVideoDetected(src, location.href, document.title || '');
+                }
+              }
+
+              function syncPositions() {
+                var list = document.querySelectorAll('video');
+                for (var i = 0; i < list.length; i++) attachOverlay(list[i]);
+
+                for (var j = badges.length - 1; j >= 0; j--) {
+                  var item = badges[j];
+                  if (!document.contains(item.video)) {
+                    item.btn.remove();
+                    badges.splice(j, 1);
+                    continue;
+                  }
+                  var r = item.video.getBoundingClientRect();
+                  if (r.width >= 130 && r.height >= 85 && r.bottom > 50 && r.top < window.innerHeight - 40) {
+                    item.btn.style.display = 'flex';
+                    var topPx = Math.max(8, r.top + 10);
+                    var rightPx = Math.max(8, window.innerWidth - r.right + 10);
+                    item.btn.style.top = topPx + 'px';
+                    item.btn.style.right = rightPx + 'px';
+                  } else {
+                    item.btn.style.display = 'none';
+                  }
+                }
+              }
+
+              setInterval(syncPositions, 650);
+              window.addEventListener('scroll', syncPositions, { passive: true });
+              window.addEventListener('resize', syncPositions, { passive: true });
+              syncPositions();
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(js, null)
+    }
+
+    inner class KestrelIdmBridge {
+        @JavascriptInterface
+        fun onVideoDetected(srcUrl: String, pageUrl: String, pageTitle: String) {
+            if (srcUrl.isBlank() || srcUrl.startsWith("blob:")) return
+            inspectNetworkMediaStream(srcUrl)
+        }
+
+        @JavascriptInterface
+        fun onIdmPopupClicked(videoOrPageUrl: String, pageUrl: String, pageTitle: String) {
+            runOnUiThread {
+                // Export fresh WebView cookies so login-gated sites (Instagram, X, etc.) work automatically!
+                uiScope.launch(Dispatchers.IO) {
+                    runCatching { StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity) }
+                }
+                val cookies = CookieManager.getInstance().getCookie(pageUrl.ifBlank { videoOrPageUrl })
+                val cleanTitle = pageTitle
+                    .replace(Regex("""^\(\d+\)\s*"""), "")
+                    .trim()
+                // Prefer detected HLS/MP4 stream if available on generic websites, or pageUrl for YT/IG/TikTok/X!
+                val bestTarget = chooseBestGrabTarget(videoOrPageUrl, pageUrl)
+                showDownloadConfirmSheet(
+                    rawUrl = bestTarget,
+                    suggestedTitle = cleanTitle.takeIf { it.isNotBlank() },
+                    refererUrl = pageUrl.ifBlank { currentBrowserPageUrl },
+                    customCookies = cookies
+                )
+            }
+        }
+    }
+
+    private fun chooseBestGrabTarget(videoOrPageUrl: String, pageUrl: String): String {
+        val pLower = pageUrl.lowercase()
+        // For major platforms where yt-dlp unlocks 8K/4K DASH + audio merging, pass the page URL!
+        val majorExtractorSite = listOf(
+            "youtube.com", "youtu.be", "instagram.com", "tiktok.com",
+            "x.com", "twitter.com", "facebook.com", "fb.watch",
+            "reddit.com", "vimeo.com", "dailymotion.com", "twitch.tv"
+        ).any { pLower.contains(it) }
+
+        if (majorExtractorSite && pageUrl.startsWith("http")) {
+            return pageUrl
+        }
+        if (videoOrPageUrl.startsWith("http") && videoOrPageUrl != pageUrl) {
+            return videoOrPageUrl
+        }
+        // If our network sniffer caught an HLS .m3u8 or direct .mp4 on this custom website, use it!
+        detectedBrowserMedia.firstOrNull()?.let { return it.url }
+        return pageUrl.ifBlank { videoOrPageUrl }
+    }
+
+    /**
+     * Opens the IDM Stream Grabber Sheet listing both:
+     * 1. Smart Page Extraction (yt-dlp 1,800+ websites — 8K/4K/1080p/MP3)
+     * 2. Every live HLS (.m3u8), DASH (.mpd), MP4, WebM, and Audio stream sniffed from the webpage!
+     */
+    private fun showGrabbedStreamsSheet() {
+        val pageUrl = browserWebView.url ?: currentBrowserPageUrl
+        if (pageUrl.isBlank()) {
+            Toast.makeText(this, "Open any website or video first", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        // Sync WebView session cookies in background so authenticated streams work seamlessly
+        uiScope.launch(Dispatchers.IO) {
+            runCatching { StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity) }
+        }
+
+        val pageTitle = (browserWebView.title ?: currentBrowserPageTitle)
+            .replace(Regex("""^\(\d+\)\s*"""), "")
+            .trim()
+        val pageCookies = CookieManager.getInstance().getCookie(pageUrl)
+
+        val sheet = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = gradientCard("#141B2D", "#0B0F1A", dp(26), "#3384E6D0")
+            setPadding(dp(20), dp(16), dp(20), dp(26))
+        }
+
+        root.addView(
+            View(this).apply { background = roundedRect("#40FFFFFF", dp(99)) },
+            LinearLayout.LayoutParams(dp(42), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+            }
+        )
+
+        root.addView(TextView(this).apply {
+            text = "IDM Video & Stream Grabber"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F4F7FF"))
+        })
+        root.addView(TextView(this).apply {
+            text = "Tap any detected video or stream below — no link copying needed"
+            textSize = 12f
+            setTextColor(Color.parseColor("#84E6D0"))
+            setPadding(0, dp(3), 0, dp(14))
+        })
+
+        // Primary Option: Extract Current Webpage Video (yt-dlp 8K/4K/MP3)
+        val pageCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedRect("#122129", dp(16), "#4D84E6D0")
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                bottomMargin = dp(14)
+            }
+            setOnClickListener {
+                sheet.dismiss()
+                showDownloadConfirmSheet(
+                    rawUrl = pageUrl,
+                    suggestedTitle = pageTitle.takeIf { it.isNotBlank() },
+                    refererUrl = pageUrl,
+                    customCookies = pageCookies
+                )
+            }
+        }
+        pageCard.addView(TextView(this).apply {
+            text = "🎬  Extract Video / Audio from Current Page (Up to 8K / 4K)"
+            textSize = 13.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#9AF5E1"))
+        })
+        pageCard.addView(TextView(this).apply {
+            text = pageTitle.ifBlank { pageUrl }
+            textSize = 12f
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(Color.parseColor("#EEF0F7"))
+            setPadding(0, dp(4), 0, dp(2))
+        })
+        pageCard.addView(TextView(this).apply {
+            text = "Best for YouTube, Instagram, TikTok, X, Vimeo, Reddit & 1,800+ video sites"
+            textSize = 11f
+            setTextColor(Color.parseColor("#8A94B0"))
+        })
+        root.addView(pageCard)
+
+        // Sniffed Raw Media Streams (.m3u8, .mp4, .mpd, .webm) for custom embedded players!
+        root.addView(sectionHeader("DETECTED PLAYER STREAMS ON THIS PAGE (${detectedBrowserMedia.size})"))
+        if (detectedBrowserMedia.isEmpty()) {
+            root.addView(TextView(this).apply {
+                text = "Press Play ▶ on any embedded website video — Kestrel automatically sniffs hidden MP4 / HLS (.m3u8) streams and pops a '⬇ Download Video' button right on top of the video!"
+                textSize = 12f
+                setTextColor(Color.parseColor("#8A94B0"))
+                background = roundedRect("#101522", dp(14), "#1FFFFFFF")
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            })
+        } else {
+            detectedBrowserMedia.forEachIndexed { idx, stream ->
+                val sCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = roundedRect("#111726", dp(14), "#24FFFFFF")
+                    setPadding(dp(13), dp(11), dp(13), dp(11))
+                    layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                        bottomMargin = dp(8)
+                    }
+                    setOnClickListener {
+                        sheet.dismiss()
+                        showDownloadConfirmSheet(
+                            rawUrl = stream.url,
+                            suggestedTitle = stream.pageTitle.ifBlank { "Video_${idx + 1}" },
+                            refererUrl = stream.pageUrl.ifBlank { pageUrl },
+                            customCookies = CookieManager.getInstance().getCookie(stream.url) ?: pageCookies
+                        )
+                    }
+                }
+
+                val infoCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(10)
+                    }
+                }
+                infoCol.addView(TextView(this).apply {
+                    text = "${stream.formatBadge}  ·  ${stream.label.ifBlank { "Detected Video Stream" }}"
+                    textSize = 13f
+                    typeface = Typeface.DEFAULT_BOLD
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setTextColor(Color.parseColor("#EEF0F7"))
+                })
+                infoCol.addView(TextView(this).apply {
+                    text = stream.url
+                    textSize = 10.5f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.MIDDLE
+                    setTextColor(Color.parseColor("#7D87A3"))
+                    setPadding(0, dp(2), 0, 0)
+                })
+
+                val grabBtn = TextView(this).apply {
+                    text = "Grab"
+                    textSize = 12f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.parseColor("#061C18"))
+                    background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(10))
+                    setPadding(dp(13), dp(7), dp(13), dp(7))
+                }
+
+                sCard.addView(infoCol)
+                sCard.addView(grabBtn)
+                root.addView(sCard)
+            }
+        }
+
+        sheet.setContentView(ScrollView(this).apply { addView(root) })
+        sheet.show()
     }
 
     // =========================================================================

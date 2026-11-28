@@ -20,8 +20,11 @@ Kestrel v2.0 ships with a **100% Standalone Native Android App (APK)** with **yt
 3. Open **Kestrel** — the built-in `yt-dlp + FFmpeg` engine warms up automatically in the background!
 
 ### Key Features
+- **Built-in IDM Video Grabber Browser (`🌐 Browser` Tab — Zero Link Copying):**
+  - Browse **any website** directly inside Kestrel. Whenever a video appears on the page, a floating **`⬇ Download Video`** button pops up **directly on top of the video player** (just like Internet Download Manager on Windows!).
+  - Includes a live **network stream sniffer** that automatically intercepts hidden **HLS (`.m3u8`), DASH (`.mpd`), MP4, WebM, and MP3** streams from custom website players, passing cookies + `Referer` headers automatically so protected embedded videos download cleanly.
 - **True All-in-One Standalone Engine (Zero Termux Needed):**
-  - **8K / 4K Media & MP3:** YouTube, Instagram Reels/Posts, TikTok, X/Twitter, Reddit, Facebook (`yt-dlp` + `FFmpeg`).
+  - **8K / 4K Media & MP3 (1,800+ Websites):** YouTube, Instagram Reels/Posts, TikTok, X/Twitter, Reddit, Facebook, Vimeo, Dailymotion & general websites (`yt-dlp` + `FFmpeg`).
   - **16× Multi-Connection Direct Downloads:** Parallel segmented downloads via bundled `Aria2c` (`ZIP`, `APK`, `ISO`, `PDF`, `MP4`, etc.) with automatic HTML sniffing.
   - **Standalone BitTorrent:** Native `magnet:?` link support and a **+ .Torrent** file picker right inside the app via `Aria2c` + DHT/PEX.
 - **Instagram Resolver + 1-Tap Social Account Login (🔑):**
