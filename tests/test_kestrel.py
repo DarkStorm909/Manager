@@ -791,12 +791,16 @@ def test_delete_refuses_directories(client):
 # Settings & PWA Assets
 # --------------------------------------------------------------------------- #
 def test_settings_roundtrip(client):
-    response = client.patch("/api/settings", json={"max_speed": "2M", "split": 6})
+    response = client.patch(
+        "/api/settings",
+        json={"max_speed": "2M", "split": 6, "cookies_from_browser": "chrome"},
+    )
     assert response.status_code == 200
     state = client.get("/api/state").json()["settings"]
     assert state["max_speed"] == "2M"
     assert state["split"] == 6
-    client.patch("/api/settings", json={"max_speed": "0", "split": 8})
+    assert state["cookies_from_browser"] == "chrome"
+    client.patch("/api/settings", json={"max_speed": "0", "split": 8, "cookies_from_browser": ""})
 
 
 def test_unwritable_download_dir_rejected(client):

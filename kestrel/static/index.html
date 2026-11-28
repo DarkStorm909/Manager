@@ -773,6 +773,25 @@ code.inline {
       </select>
     </div>
 
+    <div class="field">
+      <label for="setCookiesBrowser">Browser cookies (for Instagram / login-gated videos)</label>
+      <select id="setCookiesBrowser">
+        <option value="">None</option>
+        <option value="chrome">Chrome</option>
+        <option value="firefox">Firefox</option>
+        <option value="edge">Edge</option>
+        <option value="brave">Brave</option>
+        <option value="chromium">Chromium</option>
+        <option value="safari">Safari</option>
+      </select>
+      <div class="help">Automatically passes your logged-in browser session to <code class="inline">yt-dlp</code>.</div>
+    </div>
+
+    <div class="field">
+      <label for="setCookiesFile">Or Netscape cookies.txt path</label>
+      <input id="setCookiesFile" type="text" spellcheck="false" placeholder="e.g. ~/.kestrel/cookies.txt">
+    </div>
+
     <div style="margin:22px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--text-3)">Environment</div>
     <div id="envStats"></div>
 
@@ -1439,6 +1458,8 @@ function fillSettings() {
     $("quality").value = s.quality;
   }
   $("setContainer").value = s.container || "mp4";
+  $("setCookiesBrowser").value = s.cookies_from_browser || "";
+  if (document.activeElement !== $("setCookiesFile")) $("setCookiesFile").value = s.cookies_file || "";
 }
 
 async function saveSettings(patch) {
@@ -1658,6 +1679,8 @@ for (const [id, key, numeric] of [
 }
 $("setQuality").addEventListener("change", e => saveSettings({ quality: e.target.value }));
 $("setContainer").addEventListener("change", e => saveSettings({ container: e.target.value }));
+$("setCookiesBrowser").addEventListener("change", e => saveSettings({ cookies_from_browser: e.target.value }));
+$("setCookiesFile").addEventListener("change", e => saveSettings({ cookies_file: e.target.value.trim() }));
 $("setDir").addEventListener("change", e => saveSettings({ download_dir: e.target.value.trim() }));
 
 $("modalClose").addEventListener("click", closePreview);

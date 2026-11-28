@@ -63,12 +63,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="Standalone Android APK v2.0 with **built-in yt-dlp + FFmpeg + Aria2c** (no Termux or external server required!). Saves directly to \`/storage/emulated/0/Download/Kestrel\` with 8K/4K confirmation sheet, audio/video selector, and automatic title fetching. Tap **Kestrel-Android.apk** below to install on modern 64-bit Android phones (or \`Kestrel-Android-universal.apk\` for older 32-bit/x86 devices)."
+          cat <<'EOF' > release_notes.md
+          Standalone All-in-One Android APK **v2.1** with **built-in yt-dlp + FFmpeg + Aria2c** (no Termux or external server required!):
+          - **8K / 4K Media & MP3:** YouTube, Instagram, TikTok, X/Twitter, Reddit, Facebook
+          - **Instagram Login & Anonymous GraphQL Resolver:** Public Reels resolve automatically + 1-tap **Connect Instagram** session saver inside the app for login-gated/rate-limited Reels
+          - **Standalone BitTorrent & 16x Direct Downloads:** Native `magnet:?` links, **+ .Torrent** file picker, and parallel direct file downloads
+          - **Flagship Safe-Area UI, New Falcon Emblem Icon & Rich Settings Sheet** — saves directly to `/storage/emulated/0/Download/Kestrel`
+
+          Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
+          EOF
+          sed -i 's/^          //' release_notes.md
           if gh release view latest-android >/dev/null 2>&1; then
-            gh release edit latest-android --title "Kestrel for Android (Standalone APK)" --notes "$NOTES"
+            gh release edit latest-android --title "Kestrel for Android (Standalone APK)" --notes-file release_notes.md
             gh release upload latest-android dist-apk/*.apk --clobber
           else
             gh release create latest-android dist-apk/*.apk \
               --title "Kestrel for Android (Standalone APK)" \
-              --notes "$NOTES"
+              --notes-file release_notes.md
           fi

@@ -82,6 +82,8 @@ class SettingsRequest(BaseModel):
     quality: str | None = None
     container: str | None = None
     download_dir: str | None = None
+    cookies_from_browser: str | None = None
+    cookies_file: str | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -201,6 +203,8 @@ def _state_payload(stats: dict[str, Any]) -> dict[str, Any]:
         "container": settings.media_container,
         "download_dir": str(settings.download_dir),
         "allow_remote": settings.allow_remote,
+        "cookies_from_browser": settings.cookies_from_browser,
+        "cookies_file": settings.cookies_file,
     }
     return snapshot
 
@@ -601,6 +605,14 @@ async def patch_settings(request: Request, body: SettingsRequest) -> dict[str, A
     if body.container is not None:
         settings.media_container = body.container
         applied["container"] = body.container
+    if body.cookies_from_browser is not None:
+        val = body.cookies_from_browser.strip().lower()
+        settings.cookies_from_browser = val
+        applied["cookies_from_browser"] = val
+    if body.cookies_file is not None:
+        val = body.cookies_file.strip()
+        settings.cookies_file = val
+        applied["cookies_file"] = val
     if body.download_dir:
         target = Path(body.download_dir).expanduser()
         try:

@@ -870,6 +870,12 @@ class Queue:
             ]
         if ffmpeg:
             cmd += ["--ffmpeg-location", ffmpeg]
+        if self.cfg.cookies_file:
+            cf = Path(self.cfg.cookies_file).expanduser()
+            if cf.is_file():
+                cmd += ["--cookies", str(cf)]
+        elif self.cfg.cookies_from_browser in {"chrome", "chromium", "firefox", "edge", "brave", "safari", "opera", "vivaldi"}:
+            cmd += ["--cookies-from-browser", self.cfg.cookies_from_browser]
         cmd.append(job.target)
         return cmd
 

@@ -20,14 +20,16 @@ Kestrel v2.0 ships with a **100% Standalone Native Android App (APK)** with **yt
 3. Open **Kestrel** — the built-in `yt-dlp + FFmpeg` engine warms up automatically in the background!
 
 ### Key Features
-- **Zero Termux / Zero Server Required:** Downloads YouTube (up to **8K 4320p** & **4K 2160p**), Instagram Reels/Posts, TikTok, X/Twitter, Reddit, Facebook, and direct files right inside the app.
-- **Confirmation Bottom Sheet on Every Link:** Paste a URL (or tap **Share → Kestrel** inside Instagram, YouTube, TikTok, or Chrome) and a confirmation popup immediately appears where you can:
-  - See and edit the **fetched video/file title** before saving (never saves `index.html`!).
-  - Switch between **Video + Audio** and **Audio Only (MP3)**.
-  - Pick **Best (Max), 8K (4320p), 4K (2160p), 2K (1440p), 1080p, 720p, 480p, or 360p** from a visible pill grid.
-  - Confirm or customize the **Download Directory** (defaults to `/storage/emulated/0/Download/Kestrel`).
-- **One-Tap Extractor Updates:** Tap **⚙ → Update yt-dlp** anytime inside the app to pull the latest `yt-dlp` extractor updates directly on your phone without reinstalling the APK.
-- **Saved Files Browser:** Open or manage finished files directly from `/storage/emulated/0/Download/Kestrel` (automatically indexed for Android Gallery & Files).
+- **True All-in-One Standalone Engine (Zero Termux Needed):**
+  - **8K / 4K Media & MP3:** YouTube, Instagram Reels/Posts, TikTok, X/Twitter, Reddit, Facebook (`yt-dlp` + `FFmpeg`).
+  - **16× Multi-Connection Direct Downloads:** Parallel segmented downloads via bundled `Aria2c` (`ZIP`, `APK`, `ISO`, `PDF`, `MP4`, etc.) with automatic HTML sniffing.
+  - **Standalone BitTorrent:** Native `magnet:?` link support and a **+ .Torrent** file picker right inside the app via `Aria2c` + DHT/PEX.
+- **Instagram Resolver + 1-Tap Social Account Login (🔑):**
+  - Includes an anonymous Instagram GraphQL + Embed fallback resolver for public Reels, **plus** a built-in **🔑 Connect Instagram / Social** WebView login (and `cookies.txt` importer) that captures your session cookies (`sessionid` / `HttpOnly`) once so rate-limited or follower-only Reels download effortlessly every time.
+- **Flagship Safe-Area UI + Confirmation Sheet:**
+  - Respects Android status bar & display-cutout insets so the top clock/battery never overlaps the header.
+  - Every link opens a confirmation bottom sheet with **fetched editable filename**, **Video + Audio vs Audio Only (MP3)**, **visible 8K / 4K / 2K / 1080p / 720p / 480p / 360p grid**, **Media vs Direct engine toggle**, and **`/storage/emulated/0/Download/Kestrel`** directory.
+- **Full Settings Sheet (⚙):** Configure Social Accounts & Cookies, Default Download Directory, MP4 vs MKV Container, Parallel Connections (`4×`–`16×`), Global Speed Limit, One-Tap `yt-dlp` Nightly Extractor Updates, and optional PC/LAN Server URL.
 
 ---
 

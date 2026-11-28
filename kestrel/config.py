@@ -158,6 +158,14 @@ class Settings:
     # Security: only bind loopback unless the user explicitly opts out.
     allow_remote: bool = field(default_factory=lambda: _bool("KESTREL_ALLOW_REMOTE", False))
 
+    # Optional browser cookie extraction ("chrome", "firefox", "edge", "brave") or cookies.txt path
+    cookies_from_browser: str = field(
+        default_factory=lambda: os.getenv("KESTREL_COOKIES_BROWSER", "")
+    )
+    cookies_file: str = field(
+        default_factory=lambda: os.getenv("KESTREL_COOKIES_FILE", "")
+    )
+
     max_concurrent: int = field(default_factory=lambda: _int("KESTREL_MAX_CONCURRENT", 3))
 
     @property
@@ -182,6 +190,10 @@ class Settings:
             self.media_quality = normalize_quality(saved["quality"])
         if isinstance(saved.get("container"), str) and saved["container"]:
             self.media_container = saved["container"]
+        if isinstance(saved.get("cookies_from_browser"), str):
+            self.cookies_from_browser = saved["cookies_from_browser"].strip().lower()
+        if isinstance(saved.get("cookies_file"), str):
+            self.cookies_file = saved["cookies_file"].strip()
         if isinstance(saved.get("download_dir"), str) and saved["download_dir"].strip():
             candidate = Path(saved["download_dir"]).expanduser()
             try:
