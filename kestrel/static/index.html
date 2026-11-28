@@ -1548,7 +1548,31 @@ api("/api/state").then(applyState).catch(() => {
   $("engineText").textContent = "Cannot reach Kestrel";
   toast("Cannot reach the Kestrel server. Is it running?", "error");
 });
-if (window.innerWidth > 800) $("target").focus();
+
+/* Handle links shared from Android Share Sheet (?shared=... or ?text=...) */
+(function consumeSharedUrl() {
+  const params = new URLSearchParams(location.search);
+  const candidate = params.get("shared") || params.get("url") || params.get("text") || "";
+  if (!candidate) return;
+  const match = candidate.match(/(https?:\/\/\S+|magnet:\?\S+)/i);
+  const extracted = match ? match[1] : candidate.trim();
+  if (!extracted) return;
+  $("target").value = extracted;
+  updateHint();
+  const auto = params.get("auto") === "1";
+  history.replaceState(null, "", location.pathname);
+  if (auto) {
+    addTarget(extracted);
+  } else {
+    toast("Shared link ready — tap Add or adjust quality first.", "ok");
+  }
+})();
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+
+if (window.innerWidth > 800 && !$("target").value) $("target").focus();
 </script>
 </body>
 </html>

@@ -1,143 +1,98 @@
 # Kestrel on Android
 
-Kestrel is a Python app, so Android needs a Python runtime. There are two ways to
-get it on your phone — pick based on whether you want downloads to run **on the
-phone** or **on your computer**.
+Kestrel now ships with **three ways** to use it as an Android app — including a **native Android APK** (`android/`) built automatically on GitHub Actions with Android **Share Sheet** support (share links directly from YouTube, TikTok, Instagram, X, or Chrome into Kestrel).
 
-| | Download engine runs on… | Best for |
-| --- | --- | --- |
-| **A. Installable web app** | your computer | Most people. Nothing to install on the phone. |
-| **B. Termux (on-device)** | the phone itself | Downloads while the computer is off. |
+| Option | App Experience | Download Engine Runs On… | Best For |
+| --- | --- | --- | --- |
+| **1. Native Android APK (`android/`)** | Real installed Android APK + Share Sheet + `magnet:` handler | Your phone (Termux) **or** your PC over Wi-Fi | Best native feel; one-tap sharing from YouTube / social apps |
+| **2. Installable PWA (Chrome)** | Home-screen web app + Share Target | Your PC over Wi-Fi or local Termux | Zero APK install |
+| **3. Standalone On-Device Engine (Termux)** | Runs `yt-dlp` + `aria2` + `ffmpeg` directly on Android | The phone itself | Downloading up to 4K/8K when your PC is off |
 
-Either way you end up with a Kestrel icon on your home screen.
+> **Tip:** Combining **Option 1 (Native APK)** + **Option 3 (Termux)** gives you a 100% standalone Android app with native Share Sheet integration and full `yt-dlp` + `aria2` + `ffmpeg` power right on your phone.
 
 ---
 
-## A. Installable web app (recommended)
+## 1. Native Android App (APK)
+
+The repository includes a native Kotlin Android project in [`android/`](android/) and an automated GitHub Actions workflow (`.github/workflows/android.yml`) that compiles an installable `Kestrel-Android.apk` on every update.
+
+### Features of the Native APK
+- **Android Share Sheet integration:** Tap **Share → Kestrel** inside YouTube, TikTok, Instagram, X/Twitter, Reddit, or any browser to queue the video immediately.
+- **Magnet link handler:** Tapping any `magnet:?` link on Android offers Kestrel directly.
+- **Dual-mode connection:** Works with an on-device Termux Kestrel server (`http://127.0.0.1:8777`) **or** a computer running `./mobile.sh` on your Wi-Fi (`http://192.168.x.x:8777`). Tap the **Server** pill in the bottom-right corner anytime to switch.
+- **Native Downloads integration:** Saving any finished file from the **Files** tab downloads it into Android's `Downloads/Kestrel` folder via Android's `DownloadManager`.
+
+### How to Download & Install the APK from GitHub
+1. Open your repository on GitHub → click the **Actions** tab.
+2. Select the latest **Build Android APK** workflow run.
+3. Scroll down to **Artifacts** and download **`Kestrel-Android-APK`** (unzip it to get `Kestrel-Android.apk`).
+4. Open `Kestrel-Android.apk` on your Android phone and tap **Install** (allow "Install unknown apps" if prompted).
+5. Launch **Kestrel**:
+   - If running the engine **on your phone via Termux** (Section 3 below), leave the server set to `http://127.0.0.1:8777`.
+   - If running the engine **on your computer**, run `./mobile.sh` on your PC and enter the printed `http://192.168.x.x:8777` address.
+
+### Building the APK Locally (Optional)
+If you have Android Studio or JDK 17 + Android SDK installed:
+```bash
+cd android
+gradle assembleRelease
+# Output: android/app/build/outputs/apk/release/app-release.apk
+```
+
+---
+
+## 2. Installable Web App (PWA — No APK Needed)
 
 ### On your computer
-
 ```bash
 cd kestrel
 ./mobile.sh
 ```
-
-`mobile.sh` sets `KESTREL_ALLOW_REMOTE=1` so the phone can reach it, then prints
-something like:
-
+`mobile.sh` sets `KESTREL_ALLOW_REMOTE=1` and prints your LAN URL:
 ```
 open on your phone → http://192.168.1.42:8777
-open on this machine → http://127.0.0.1:8777
 ```
 
-Keep that terminal open.
-
 ### On your phone
-
-1. Connect the phone to the **same Wi-Fi** as the computer.
-2. Open **Chrome** and type the `open on your phone` address exactly, including
-   `http://` — Chrome will otherwise search for it.
-3. Tap the **⋮** menu (top right) → **Add to Home screen** → **Install**.
-4. Launch it from your home screen. It opens full screen with no browser bars,
-   its own icon, and works like a native app.
-
-> **If the page doesn't load:** your computer's firewall is probably blocking
-> port 8777. Allow it, and make sure both devices are on the same network (not
-> one on Wi-Fi and the other on mobile data, and not on a "guest" network that
-> isolates devices).
-
-> **No "Install" option?** Chrome only offers installation on `https` or
-> `localhost`. On a plain `http://192.168.x.x` address it will offer
-> **"Add to Home screen"** instead, which still gives you a home-screen icon and
-> a chrome-free window — just not the full install path. Everything still works.
-
-### Good to know
-
-- Downloads are saved **on your computer**, in `~/Downloads/Kestrel`. Use the
-  **Files** tab to preview or play them on the phone.
-- Signing in to YouTube-style sites isn't possible for the phone's browser
-  session — cookies live on the computer. For stubborn videos, use option B or
-  pass cookies as described in the README.
-- Don't use this on public Wi-Fi. There is **no authentication** — anyone on the
-  network who finds the port can queue downloads. `mobile.sh` warns you about
-  this on startup. Stop it with `Ctrl`+`C` when you're finished.
+1. Connect your phone to the **same Wi-Fi** as your computer.
+2. Open **Chrome** and visit the printed `http://192.168.x.x:8777` URL (or `http://127.0.0.1:8777` if running Termux on-device).
+3. Tap **⋮** → **Add to Home screen** / **Install app**.
 
 ---
 
-## B. On-device with Termux
+## 3. Running the Download Engine On-Device (Termux)
 
-Fully standalone: aria2 and ffmpeg run on the phone, downloads land in
-`/storage/emulated/0/Download/Kestrel`, and you can close the computer.
+Because `yt-dlp`, `aria2c`, and `ffmpeg` run natively in Termux, your phone can download and merge 4K/8K videos, audio-only MP3s, parallel direct files, and torrents with **no computer required**. Finished files land directly in `/storage/emulated/0/Download/Kestrel` where Android's Files and Gallery apps can see them.
 
 ### 1. Install Termux
+Install **Termux** from **F-Droid** (<https://f-droid.org/packages/com.termux/>) or GitHub Releases (do **not** use the outdated Play Store build).
 
-Get it from **F-Droid** (<https://f-droid.org/packages/com.termux/>) or GitHub
-releases. **Do not** use the Play Store build — it is abandoned and its Python is
-broken.
-
-### 2. Give Termux access to storage
-
+### 2. Grant Storage Access
 ```bash
 termux-setup-storage
 ```
+Tap **Allow** when Android prompts you.
 
-Tap **Allow** on the Android prompt. Without this, downloads can't be saved
-anywhere you can find them.
-
-### 3. Install the dependencies
-
+### 3. Clone & Set Up Kestrel
 ```bash
-pkg update -y
-pkg install -y python aria2 ffmpeg git
+pkg update -y && pkg install -y git
+git clone https://github.com/DarkStorm909/Kestrel.git ~/kestrel
+cd ~/kestrel
+./mobile-setup.sh
 ```
 
-That's ~200 MB and takes a few minutes. (The repo also ships `mobile-setup.sh`,
-which runs exactly these commands.)
-
-### 4. Get Kestrel onto the phone
-
-Either unzip `kestrel.zip` into Termux's home, or:
-
-```bash
-git clone https://github.com/YOURNAME/kestrel.git
-cd kestrel
-```
-
-### 5. Run it
-
+### 4. Start the Engine
 ```bash
 ./run.sh
 ```
+Now open the **Kestrel Android App** (connected to `http://127.0.0.1:8777`) or visit `http://127.0.0.1:8777` in your browser!
 
-Then open `http://127.0.0.1:8777` **in your phone's browser** — no `mobile.sh`
-needed, since the phone is talking to itself.
-
-### 6. Keep it running comfortably
-
-- **Stop Android from killing it:** open Termux's notification and tap
-  **Acquire wakelock**.
-- **Start it in one tap:** `pkg install termux-api widget` and add a Termux
-  widget with the command `cd ~/kestrel && ./run.sh`. Or `pkg install termux-services`
-  to run it at boot.
-- **If pip fails to build something**, install the compilers once:
-  `pkg install -y rust binutils libjpeg-turbo` — rare, but a wheel can be missing
-  for your CPU.
-
-### Termux limits worth knowing
-
-- **BitTorrent is slower on mobile data** — peers are harder to reach behind
-  carrier NAT. Wi-Fi is much better.
-- **Batch downloads stop when the screen sleeps** unless the wakelock is held.
-- **Battery:** parallel connections keep the CPU and radio busy. Lower the
-  connections with `KESTREL_SPLIT=2 ./run.sh` on a metered connection.
-
----
-
-## Which should you use?
-
-Use **A** if your computer is usually on — it's faster, keeps the queue in one
-place, and needs zero phone setup. Use **B** if you want downloads that survive
-your computer being off, or you're away from home.
-
-You can run both. They keep separate queues; only the download folder is shared
-if you point them at the same place.
+### Tips for Smooth Background Downloads on Android
+- **Prevent Android from sleeping mid-download:** Expand the Termux notification and tap **Acquire wakelock**.
+- **One-tap home-screen start:** Install **Termux:Widget** from F-Droid, create `~/.shortcuts/Start Kestrel` containing:
+  ```bash
+  #!/data/data/com.termux/files/usr/bin/bash
+  termux-wake-lock
+  cd ~/kestrel && exec ./run.sh
+  ```
+  and `chmod +x ~/.shortcuts/"Start Kestrel"`.

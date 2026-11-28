@@ -57,9 +57,12 @@ icon and a chrome-free window.
 **Pushing to GitHub from a phone:** see [PUSH-FROM-PHONE.md](PUSH-FROM-PHONE.md)
 — three routes, including one with no terminal at all.
 
-**On your phone:** run `./mobile.sh` and open the printed address on a device on
-the same Wi-Fi. See [ANDROID.md](ANDROID.md) for the two Android options
-(installable web app, or fully on-device with Termux).
+**Android app & mobile use:** Kestrel includes a native Android app (`android/`)
+with Share Sheet & `magnet:` support (automatically built as an installable APK
+in GitHub Actions), plus PWA and on-device Termux support. Run `./mobile.sh` to
+connect from your phone over Wi-Fi, or run `./run.sh` inside Termux for
+standalone on-device downloads. See [ANDROID.md](ANDROID.md) for APK download
+and setup instructions.
 
 `run.sh` handles the virtualenv on first run. Use `./mobile.sh` to make it
 reachable from your phone, and `./mobile-setup.sh` on Termux to install the
