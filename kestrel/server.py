@@ -13,6 +13,7 @@ Design constraints that shaped this file:
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import contextlib
 import ipaddress
@@ -24,8 +25,9 @@ import shutil
 import socket
 import sys
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any
 from urllib.parse import unquote, urlparse
 
 import yt_dlp
@@ -54,11 +56,13 @@ queue = Queue(store, settings)
 # Request models
 # --------------------------------------------------------------------------- #
 class AddRequest(BaseModel):
-    target: str = Field(min_length=1, max_length=4096)
-    quality: str = "best"
+    target: str = Field(default="", max_length=4096)
+    quality: str | None = None
     audio_only: bool = False
     playlist: bool = False
     kind: str | None = None
+    force_engine: str | None = None
+    torrent_b64: str | None = Field(default=None, max_length=16_000_000)
 
 
 class SettingsRequest(BaseModel):
@@ -77,8 +81,6 @@ LOOPBACK_NAMES = {
     "127.0.0.1",
     "localhost",
     "::1",
-    "[::1]",
-    "0.0.0.0",
     "testserver",  # in-process test client
 }
 REQUIRED_HEADER = "x-kestrel"
@@ -110,11 +112,31 @@ def _local_names() -> set[str]:
     return names
 
 
+def _extract_hostname(host: str) -> str:
+    value = host.strip()
+    if not value:
+        return ""
+    if value.startswith("["):
+        end = value.find("]")
+        if end == -1:
+            return ""
+        rest = value[end + 1 :]
+        if rest and not (rest.startswith(":") and rest[1:].isdigit()):
+            return ""
+        return value[1:end].lower()
+    if value.count(":") == 1:
+        name, port = value.rsplit(":", 1)
+        if port.isdigit():
+            return name.lower()
+    return value.lower()
+
+
 def _host_allowed(host: str | None) -> bool:
     if not host:
         return False
-    name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
-    name = name.strip("[]").lower()
+    name = _extract_hostname(host)
+    if not name:
+        return False
     if name in _local_names():
         return True
     if settings.allow_remote:
@@ -138,9 +160,10 @@ def guard(request: Request) -> None:
         raise HTTPException(status_code=421, detail="Host not allowed.")
     if not _origin_allowed(request.headers.get("origin")):
         raise HTTPException(status_code=403, detail="Origin not allowed.")
-    if request.method in {"POST", "PATCH", "DELETE"}:
-        if not request.headers.get(REQUIRED_HEADER):
-            raise HTTPException(status_code=403, detail="Missing client header.")
+    if request.method in {"POST", "PATCH", "DELETE"} and not request.headers.get(
+        REQUIRED_HEADER
+    ):
+        raise HTTPException(status_code=403, detail="Missing client header.")
 
 
 def in_download_dir(raw: str) -> Path:
@@ -157,6 +180,73 @@ def in_download_dir(raw: str) -> Path:
     return resolved
 
 
+def _state_payload(stats: dict[str, Any]) -> dict[str, Any]:
+    snapshot = queue.snapshot()
+    snapshot["stats"] = stats
+    snapshot["settings"] = {
+        "max_speed": settings.max_overall_speed,
+        "max_concurrent": settings.max_concurrent,
+        "split": settings.split,
+        "quality": settings.media_quality,
+        "container": settings.media_container,
+        "download_dir": str(settings.download_dir),
+        "allow_remote": settings.allow_remote,
+    }
+    return snapshot
+
+
+# --------------------------------------------------------------------------- #
+# Live updates
+# --------------------------------------------------------------------------- #
+class Hub:
+    """Single-loop fan-out of queue snapshots to connected browsers."""
+
+    def __init__(self) -> None:
+        self.clients: set[WebSocket] = set()
+        self._task: asyncio.Task[None] | None = None
+
+    def ensure_loop(self) -> None:
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._loop())
+
+    async def stop(self) -> None:
+        if self._task:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
+
+    async def current_payload(self) -> str:
+        stats = await queue.global_stats()
+        snapshot = _state_payload(stats)
+        snapshot["t"] = round(time.time(), 3)
+        return json.dumps(snapshot)
+
+    async def broadcast(self, payload: str) -> None:
+        dead: list[WebSocket] = []
+        for client in list(self.clients):
+            try:
+                await client.send_text(payload)
+            except Exception:  # noqa: BLE001
+                dead.append(client)
+        for client in dead:
+            self.clients.discard(client)
+
+    async def _loop(self) -> None:
+        while self.clients:
+            try:
+                payload = await self.current_payload()
+                await self.broadcast(payload)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.debug("hub broadcast failed: %s", exc)
+            await asyncio.sleep(1.0)
+
+
+hub = Hub()
+
+
 # --------------------------------------------------------------------------- #
 # App
 # --------------------------------------------------------------------------- #
@@ -168,6 +258,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         log.exception("queue failed to start")
         queue.startup_error = str(exc)
     yield
+    await hub.stop()
     await queue.stop()
     store.close()
 
@@ -176,7 +267,7 @@ app = FastAPI(title="Kestrel", version="1.0", lifespan=lifespan)
 
 
 @app.middleware("http")
-async def no_store(request: Request, call_next):
+async def no_store(request: Request, call_next: Any) -> Any:
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -203,7 +294,7 @@ async def health(request: Request) -> dict[str, Any]:
 
 
 @app.middleware("http")
-async def security_headers(request: Request, call_next):
+async def security_headers(request: Request, call_next: Any) -> Any:
     """CSP and friends. Everything is local, so no external origins are needed."""
     response = await call_next(request)
     # frame-ancestors allows localhost/127.0.0.1 so the UI can be embedded in a
@@ -235,9 +326,9 @@ async def inspect(request: Request, target: str) -> dict[str, Any]:
 @app.post("/api/jobs")
 async def add_job(request: Request, body: AddRequest) -> dict[str, Any]:
     guard(request)
+    if not body.target.strip() and not body.torrent_b64:
+        raise HTTPException(status_code=422, detail="Nothing to download.")
     try:
-        # Playlists are the one case where yt-dlp must handle the URL even
-        # though it looks like a plain link.
         job = await queue.add(
             body.target,
             kind=body.kind,
@@ -245,10 +336,11 @@ async def add_job(request: Request, body: AddRequest) -> dict[str, Any]:
             audio_only=body.audio_only,
             playlist=body.playlist,
             force_engine="ytdlp" if body.playlist else None,
+            torrent_b64=body.torrent_b64,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return job.public()
+    return job.public(settings.download_dir)
 
 
 @app.get("/api/jobs")
@@ -259,22 +351,19 @@ async def list_jobs(request: Request) -> dict[str, Any]:
     return snapshot
 
 
+@app.post("/api/jobs/clear")
+async def clear_jobs(request: Request) -> dict[str, Any]:
+    guard(request)
+    removed = await queue.clear_finished()
+    return {"ok": True, "removed": removed}
+
+
 @app.get("/api/state")
 async def state(request: Request) -> dict[str, Any]:
     """Single poll target: jobs, global stats and per-job speed in one hop."""
     guard(request)
-    snapshot = queue.snapshot()
-    snapshot["stats"] = await queue.global_stats()
-    snapshot["settings"] = {
-        "max_speed": settings.max_overall_speed,
-        "max_concurrent": settings.max_concurrent,
-        "split": settings.split,
-        "quality": settings.media_quality,
-        "container": settings.media_container,
-        "download_dir": str(settings.download_dir),
-        "allow_remote": settings.allow_remote,
-    }
-    return snapshot
+    stats = await queue.global_stats()
+    return _state_payload(stats)
 
 
 @app.post("/api/jobs/{job_id}/{action}")
@@ -290,7 +379,9 @@ async def job_action(request: Request, job_id: str, action: str) -> dict[str, An
         elif action == "retry":
             job = await queue.retry(job_id)
         elif action == "forget":
-            queue.remove(job_id)
+            if job_id not in queue.jobs:
+                raise KeyError(job_id)
+            await queue.remove(job_id)
             return {"ok": True}
         else:
             raise HTTPException(status_code=404, detail="Unknown action.")
@@ -301,37 +392,46 @@ async def job_action(request: Request, job_id: str, action: str) -> dict[str, An
     except RuntimeError as exc:
         # aria2 refuses some transitions (e.g. pausing an already-finished job).
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return job.public()
+    return job.public(settings.download_dir)
+
+
+def _scan_download_dir(root: Path) -> list[dict[str, Any]]:
+    if not root.exists():
+        return []
+    found: list[tuple[float, Path, int]] = []
+    for path in root.rglob("*"):
+        if path.name.endswith((".part", ".aria2", ".ytdl")) or path.name == ".kestrel-write-test":
+            continue
+        try:
+            if not path.is_file():
+                continue
+            st = path.stat()
+        except OSError:
+            continue
+        found.append((st.st_mtime, path, st.st_size))
+    found.sort(key=lambda item: item[0], reverse=True)
+    entries: list[dict[str, Any]] = []
+    for mtime, path, size in found[:500]:
+        ext = path.suffix.lower()
+        entries.append(
+            {
+                "name": path.name,
+                "rel": path.relative_to(root).as_posix(),
+                "size": size,
+                "size_h": human_size(size),
+                "mtime": mtime,
+                "ext": ext,
+                "media": ext in MEDIA_EXTS,
+            }
+        )
+    return entries
 
 
 @app.get("/api/files")
 async def list_files(request: Request) -> dict[str, Any]:
     guard(request)
     root = settings.download_dir
-    entries: list[dict[str, Any]] = []
-    if root.exists():
-        for path in sorted(
-            root.rglob("*"), key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True
-        ):
-            if not path.is_file() or path.name.endswith((".part", ".aria2", ".ytdl")):
-                continue
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            entries.append(
-                {
-                    "name": path.name,
-                    "rel": str(path.relative_to(root)),
-                    "size": stat.st_size,
-                    "size_h": human_size(stat.st_size),
-                    "mtime": stat.st_mtime,
-                    "ext": path.suffix.lower(),
-                    "media": path.suffix.lower() in MEDIA_EXTS,
-                }
-            )
-            if len(entries) >= 500:
-                break
+    entries = await asyncio.to_thread(_scan_download_dir, root)
     return {"dir": str(root), "files": entries}
 
 
@@ -350,7 +450,7 @@ async def delete_file(request: Request, path: str) -> dict[str, Any]:
     resolved = in_download_dir(path)
     if resolved.is_dir():
         raise HTTPException(status_code=400, detail="Refusing to delete a folder.")
-    resolved.unlink()
+    await asyncio.to_thread(resolved.unlink)
     return {"ok": True}
 
 
@@ -422,47 +522,20 @@ async def reveal(request: Request, path: str | None = None) -> dict[str, Any]:
     return {"ok": True}
 
 
-# --------------------------------------------------------------------------- #
-# Live updates
-# --------------------------------------------------------------------------- #
-class Hub:
-    """Fan-out of queue snapshots to connected browsers."""
-
-    def __init__(self) -> None:
-        self.clients: set[WebSocket] = set()
-
-    async def broadcast(self, payload: str) -> None:
-        dead: list[WebSocket] = []
-        for client in self.clients:
-            try:
-                await client.send_text(payload)
-            except Exception:  # noqa: BLE001
-                dead.append(client)
-        for client in dead:
-            self.clients.discard(client)
-
-
-hub = Hub()
-
-
 @app.websocket("/ws")
 async def websocket(ws: WebSocket) -> None:
-    if not _host_allowed(ws.headers.get("host")):
+    if not _host_allowed(ws.headers.get("host")) or not _origin_allowed(
+        ws.headers.get("origin")
+    ):
         await ws.close(code=1008)
         return
     await ws.accept()
     hub.clients.add(ws)
+    hub.ensure_loop()
     try:
+        await ws.send_text(await hub.current_payload())
         while True:
-            snapshot = queue.snapshot()
-            snapshot["stats"] = await queue.global_stats()
-            snapshot["t"] = round(time.time(), 3)
-            await ws.send_text(json.dumps(snapshot))
-            try:
-                # Drain any client messages (keepalive) without blocking.
-                await asyncio.wait_for(ws.receive_text(), timeout=1.0)
-            except asyncio.TimeoutError:
-                pass
+            await ws.receive_text()
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
@@ -487,11 +560,13 @@ async def manifest(request: Request) -> FileResponse:
     )
 
 
-@app.get("/icon-{size}.png", include_in_schema=False)
-async def app_icon(request: Request, size: int) -> FileResponse:
+@app.get("/icon-{variant}.png", include_in_schema=False)
+async def app_icon(request: Request, variant: str) -> FileResponse:
     if not _host_allowed(request.headers.get("host")):
         raise HTTPException(status_code=421, detail="Host not allowed.")
-    path = STATIC_DIR / f"icon-{size}.png"
+    if variant not in {"192", "512", "maskable"}:
+        raise HTTPException(status_code=404, detail="No such icon.")
+    path = STATIC_DIR / f"icon-{variant}.png"
     if not path.exists():
         raise HTTPException(status_code=404, detail="No such icon.")
     return FileResponse(path, media_type="image/png")
@@ -512,8 +587,6 @@ if STATIC_DIR.exists():
 
 def _lan_urls(port: int) -> list[str]:
     """Best-effort list of addresses other devices on the LAN can reach."""
-    import socket
-
     found: list[str] = []
     try:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -536,8 +609,34 @@ def _lan_urls(port: int) -> list[str]:
     return [f"http://{ip}:{port}" for ip in found[:2]]
 
 
-def main() -> None:
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="kestrel",
+        description="Kestrel — a fast, universal local downloader.",
+    )
+    parser.add_argument("--host", help="Bind host (default: 127.0.0.1, or 0.0.0.0 with --allow-remote)")
+    parser.add_argument("--port", type=int, help="Web UI port (default: 8777)")
+    parser.add_argument(
+        "--allow-remote",
+        action="store_true",
+        help="Bind to all interfaces and accept LAN Host headers (unauthenticated)",
+    )
+    parser.add_argument("--download-dir", help="Folder where finished files land")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
     import uvicorn
+
+    args = _parse_args(argv)
+    if args.host:
+        settings.host = args.host
+    if args.port:
+        settings.port = args.port
+    if args.allow_remote:
+        settings.allow_remote = True
+    if args.download_dir:
+        settings.download_dir = Path(args.download_dir).expanduser()
 
     logging.basicConfig(
         level=logging.INFO,

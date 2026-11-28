@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "kestrel-downloader"
 version = "1.0.0"
@@ -16,6 +20,9 @@ dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
 
 [project.scripts]
 kestrel = "kestrel.server:main"
+
+[tool.setuptools.packages.find]
+include = ["kestrel*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

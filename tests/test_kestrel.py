@@ -9,10 +9,13 @@ required for the engine tests and skipped if absent.
 
 from __future__ import annotations
 
+import asyncio
+import base64
 import http.server
 import os
 import re
 import socket
+import stat
 import threading
 import time
 from pathlib import Path
@@ -31,15 +34,23 @@ os.environ.setdefault("KESTREL_MAX_CONN", "4")
 os.environ.setdefault("KESTREL_MAX_SPEED", "1M")
 
 from fastapi.testclient import TestClient  # noqa: E402
+from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
-from kestrel.config import Settings  # noqa: E402
+from kestrel.config import Settings, load_dotenv, normalize_quality  # noqa: E402
 from kestrel.queue import (  # noqa: E402
+    Job,
+    Queue,
+    _file_url_to_path,
+    _looks_like_html_file,
     detect_kind,
     human_size,
+    is_media_url,
     is_probably_playlist,
     parse_speed,
+    verdict,
 )
-from kestrel.server import app  # noqa: E402
+from kestrel.server import _host_allowed, _parse_args, app  # noqa: E402
+from kestrel.store import Store  # noqa: E402
 
 HEADERS = {"x-kestrel": "1"}
 BLOB = os.urandom(3 * 1024 * 1024)  # 3 MB, range capable
@@ -117,14 +128,17 @@ def file_server():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", port), RangeHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    yield f"http://127.0.0.1:{port}/blob.bin"
+    try:
+        yield f"http://127.0.0.1:{port}/blob.bin"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 @pytest.fixture(scope="session")
 def slow_url(file_server):
     # /slow.bin is a different output filename than /blob.bin on purpose.
     return file_server.replace("/blob.bin", "/slow.bin") + "?slow"
-    server.shutdown()
 
 
 @pytest.fixture(scope="session")
@@ -150,7 +164,7 @@ def wait_for(client: TestClient, job_id: str, states: set[str], timeout: float =
 
 
 # --------------------------------------------------------------------------- #
-# Pure helpers
+# Pure helpers & URL classification
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize(
     "target,expected",
@@ -171,7 +185,11 @@ def test_detect_kind(target, expected):
     [
         ("https://youtube.com/playlist?list=PL123", True),
         ("https://youtube.com/@channel", True),
+        ("https://youtube.com/@channel/videos", True),
         ("https://youtube.com/watch?v=abc", False),
+        ("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ", False),
+        ("https://www.tiktok.com/@username/video/7123456789012345678", False),
+        ("https://www.threads.net/@username/post/C12345", False),
         ("https://example.com/file.zip", False),
     ],
 )
@@ -180,9 +198,72 @@ def test_playlist_detection(url, expected):
 
 
 @pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", True),
+        ("https://youtu.be/dQw4w9WgXcQ", True),
+        ("https://vimeo.com/12345678", True),
+        ("https://x.com/user/status/1234567890", True),
+        ("https://fb.watch/abc123def/", True),
+        ("https://v.redd.it/abc123def", True),
+        ("https://www.instagram.com/share/reel/BAAbc123/", True),
+        ("https://www.facebook.com/share/v/1AbcDef/", True),
+        ("https://b23.tv/abc123", True),
+        ("https://cdn.example.com/live/master.m3u8", True),
+        ("https://cdn.example.com/dash/manifest.mpd", True),
+        ("https://news.example.com/watch/keynote-2026", True),
+        ("https://example.com/archive.zip", False),
+        ("https://example.com/video.mp4", False),
+        ("http://127.0.0.1:8000/blob.bin", False),
+    ],
+)
+def test_media_url_detection(url, expected):
+    assert is_media_url(url) is expected
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("8k", "4320"),
+        ("4320p", "4320"),
+        ("4320", "4320"),
+        ("4K", "2160"),
+        ("2160p", "2160"),
+        ("2k", "1440"),
+        ("1440", "1440"),
+        ("1080p", "1080"),
+        ("best", "best"),
+        ("unknown", "best"),
+    ],
+)
+def test_normalize_quality(raw, expected):
+    assert normalize_quality(raw) == expected
+
+
+def test_verdict_routes_media_pages():
+    info = verdict("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    assert info["kind"] == "url"
+    assert "yt-dlp" in info["engine"]
+
+    direct = verdict("https://example.com/archive.tar.gz")
+    assert "Direct" in direct["engine"]
+
+
+def test_file_url_to_path_decodes_spaces():
+    p = _file_url_to_path("file:///tmp/my%20file.torrent")
+    assert p == Path("/tmp/my file.torrent")
+
+
+@pytest.mark.parametrize(
     "value,expected",
-    [("5M", str(5 * 1024**2)), ("800K", str(800 * 1024)), ("0", "0"), ("", "0"), ("junk", "0"),
-     ("1.5M", str(int(1.5 * 1024**2)))],
+    [
+        ("5M", str(5 * 1024**2)),
+        ("800K", str(800 * 1024)),
+        ("0", "0"),
+        ("", "0"),
+        ("junk", "0"),
+        ("1.5M", str(int(1.5 * 1024**2))),
+    ],
 )
 def test_parse_speed(value, expected):
     assert parse_speed(value) == expected
@@ -192,6 +273,33 @@ def test_human_size():
     assert human_size(0) == "0 B"
     assert human_size(1536) == "1.5 KB"
     assert human_size(5 * 1024**2) == "5.0 MB"
+
+
+def test_load_dotenv_and_tool_override(tmp_path, monkeypatch):
+    dotenv_file = tmp_path / ".env"
+    fake_bin = tmp_path / "custom-aria2"
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake_bin.chmod(fake_bin.stat().st_mode | stat.S_IEXEC)
+    dotenv_file.write_text(
+        f'KESTREL_TEST_DOTENV="hello"\nKESTREL_ARIA2_PATH={fake_bin}\n# comment\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("KESTREL_TEST_DOTENV", "")
+    monkeypatch.delenv("KESTREL_TEST_DOTENV", raising=False)
+    monkeypatch.setenv("KESTREL_ARIA2C_PATH", "")
+    monkeypatch.delenv("KESTREL_ARIA2C_PATH", raising=False)
+    monkeypatch.setenv("KESTREL_ARIA2_PATH", "")
+    monkeypatch.delenv("KESTREL_ARIA2_PATH", raising=False)
+    load_dotenv(dotenv_file)
+    assert os.environ["KESTREL_TEST_DOTENV"] == "hello"
+    assert Settings.find_tool("aria2c") == str(fake_bin)
+
+
+def test_cli_arg_parsing():
+    args = _parse_args(["--port", "9123", "--allow-remote", "--host", "0.0.0.0"])
+    assert args.port == 9123
+    assert args.allow_remote is True
+    assert args.host == "0.0.0.0"
 
 
 # --------------------------------------------------------------------------- #
@@ -218,10 +326,18 @@ def test_inspect_hint(client):
 
 
 # --------------------------------------------------------------------------- #
-# Security
+# Security & WebSocket
 # --------------------------------------------------------------------------- #
 def test_foreign_host_rejected(client):
     assert client.get("/api/health", headers={"host": "evil.example"}).status_code == 421
+
+
+def test_ipv6_loopback_host_allowed_and_unspecified_rejected():
+    assert _host_allowed("[::1]:8777") is True
+    assert _host_allowed("[::1]") is True
+    assert _host_allowed("127.0.0.1:8777") is True
+    assert _host_allowed("0.0.0.0:8777") is False
+    assert _host_allowed("evil.example:8777") is False
 
 
 def test_missing_client_header_rejected(client):
@@ -236,6 +352,19 @@ def test_foreign_origin_rejected(client):
         headers={"origin": "https://evil.example"},
     )
     assert response.status_code == 403
+
+
+def test_websocket_streams_state_and_rejects_foreign_origin(client):
+    with client.websocket_connect("/ws") as ws:
+        payload = ws.receive_json()
+        assert "jobs" in payload
+        assert "stats" in payload
+        assert "settings" in payload
+
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect(
+        "/ws", headers={"origin": "https://evil.example"}
+    ) as ws:
+        ws.receive_json()
 
 
 def test_path_traversal_blocked(client):
@@ -259,6 +388,11 @@ def test_empty_target_rejected(client):
     assert client.post("/api/jobs", json={"target": ""}).status_code == 422
 
 
+def test_invalid_torrent_payload_rejected(client):
+    resp = client.post("/api/jobs", json={"target": "bad.torrent", "torrent_b64": "not-base64!!!"})
+    assert resp.status_code == 422
+
+
 def test_playlist_needs_opt_in(client):
     response = client.post(
         "/api/jobs", json={"target": "https://youtube.com/playlist?list=PL123"}
@@ -269,11 +403,273 @@ def test_playlist_needs_opt_in(client):
 
 def test_unknown_job_actions(client):
     assert client.post("/api/jobs/nope/pause").status_code == 404
+    assert client.post("/api/jobs/nope/forget").status_code == 404
     assert client.post("/api/jobs/nope/nonsense").status_code == 404
 
 
 # --------------------------------------------------------------------------- #
-# Engine
+# Queue, yt-dlp, Persistence & Reconciliation (offline unit/integration)
+# --------------------------------------------------------------------------- #
+def test_ytdlp_cmd_4k_8k_and_valid_aria2_flags(tmp_path, monkeypatch):
+    import yt_dlp
+
+    fake_aria = tmp_path / "aria2c"
+    fake_aria.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake_aria.chmod(fake_aria.stat().st_mode | stat.S_IEXEC)
+    fake_ffmpeg = tmp_path / "ffmpeg"
+    fake_ffmpeg.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake_ffmpeg.chmod(fake_ffmpeg.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("KESTREL_ARIA2C_PATH", str(fake_aria))
+    monkeypatch.setenv("KESTREL_FFMPEG_PATH", str(fake_ffmpeg))
+
+    store = Store(tmp_path / "state" / "kestrel.db")
+    cfg = Settings(download_dir=tmp_path / "dl", state_dir=tmp_path / "state")
+    q = Queue(store, cfg)
+
+    for quality_input, expected_res in [("8k", "res:4320"), ("4k", "res:2160"), ("1440", "res:1440")]:
+        job = Job(
+            id=f"q-{quality_input}",
+            target="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            kind="url",
+            engine="ytdlp",
+            quality=quality_input,
+        )
+        cmd = q._ytdlp_cmd(job)
+        # Ensure yt-dlp's own option parser accepts every flag we pass (catches invalid
+        # '--downloader aria2c:/path' regressions) and configures 4K/8K format sorting.
+        ytdlp_args = cmd[cmd.index("--no-color") :]
+        parsed = yt_dlp.parse_options(ytdlp_args).ydl_opts
+        assert any(expected_res in s for s in parsed.get("format_sort", []))
+        assert parsed.get("merge_output_format") == "mp4/mkv"
+        assert parsed["external_downloader"]["http"] == str(fake_aria)
+        assert parsed["external_downloader"]["dash"] == "native"
+        assert parsed["external_downloader"]["m3u8"] == "native"
+
+    # Playlists also land inside download_dir.
+    pjob = Job(
+        id="p1",
+        target="https://www.youtube.com/playlist?list=PL123",
+        kind="url",
+        engine="ytdlp",
+        playlist=True,
+    )
+    pcmd = q._ytdlp_cmd(pjob)
+    assert f"playlist:{cfg.download_dir}" in " ".join(pcmd)
+    assert "--continue" in pcmd
+    store.close()
+
+
+def test_html_downloaded_by_aria2_auto_retries_with_ytdlp(tmp_path, monkeypatch):
+    """If an unknown webpage URL is downloaded as HTML by aria2, Kestrel deletes the HTML
+    file and automatically hands the job off to yt-dlp to extract the real video."""
+    dl_dir = tmp_path / "downloads"
+    dl_dir.mkdir(parents=True)
+    html_file = dl_dir / "article-with-video"
+    html_file.write_text("<!DOCTYPE html><html><body><video src='v.mp4'></video></body></html>", encoding="utf-8")
+    assert _looks_like_html_file(html_file) is True
+
+    fake_ytdlp = tmp_path / "fake-ytdlp.py"
+    fake_ytdlp.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, sys\n"
+        "print('__KESTREL_TITLE__Extracted 4K Video', flush=True)\n"
+        "print('__KESTREL_RES__2160', flush=True)\n"
+        f"out = pathlib.Path({str(dl_dir)!r}) / 'Extracted 4K Video [id].mkv'\n"
+        "out.write_bytes(b'\\x1a\\x45\\xdf\\xa3real-video-binary')\n"
+        "print(f'__KESTREL_FILE__{out}', flush=True)\n",
+        encoding="utf-8",
+    )
+    fake_ytdlp.chmod(fake_ytdlp.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("KESTREL_YT_DLP_PATH", str(fake_ytdlp))
+    monkeypatch.setenv("KESTREL_ARIA2C_PATH", "/nonexistent")
+
+    async def scenario() -> None:
+        store = Store(tmp_path / "state" / "kestrel.db")
+        cfg = Settings(download_dir=dl_dir, state_dir=tmp_path / "state")
+        q = Queue(store, cfg)
+        await q.start()
+        try:
+            job = Job(
+                id="html1",
+                target="https://unknown-blog.example/post/123",
+                kind="url",
+                engine="aria2",
+                state="active",
+                gid="0000000000000001",
+                file_path=str(html_file),
+            )
+            q.jobs[job.id] = job
+            q._apply_aria(
+                job,
+                {
+                    "status": "complete",
+                    "totalLength": str(html_file.stat().st_size),
+                    "completedLength": str(html_file.stat().st_size),
+                    "downloadSpeed": "0",
+                    "files": [{"path": str(html_file)}],
+                },
+            )
+            # HTML file should be deleted immediately and job switched to ytdlp
+            assert not html_file.exists()
+            assert job.engine == "ytdlp"
+            for _ in range(50):
+                if job.state in {"complete", "error"}:
+                    break
+                await asyncio.sleep(0.05)
+            assert job.state == "complete"
+            assert job.title == "Extracted 4K Video"
+            assert job.extra.get("height") == 2160
+            assert Path(job.file_path).exists()
+        finally:
+            await q.stop()
+            store.close()
+
+    asyncio.run(scenario())
+
+
+def test_ytdlp_lifecycle_and_pause_resume(tmp_path, monkeypatch):
+    """Verify media URLs route to yt-dlp, report progress, and stay paused on pause()."""
+    fake_ytdlp = tmp_path / "fake-ytdlp.py"
+    dl_dir = tmp_path / "downloads"
+    dl_dir.mkdir(parents=True)
+    fake_ytdlp.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, sys, time\n"
+        "url = sys.argv[-1]\n"
+        "print('__KESTREL_TITLE__Demo Video', flush=True)\n"
+        "print('[download]  50.0% of 2.00MiB at 1.00MiB/s ETA 00:02', flush=True)\n"
+        "if 'slow' in url:\n"
+        "    time.sleep(5)\n"
+        f"out = pathlib.Path({str(dl_dir)!r}) / 'sub' / 'Demo Video [abc].mp4'\n"
+        "out.parent.mkdir(parents=True, exist_ok=True)\n"
+        "out.write_bytes(b'video-bytes')\n"
+        "print(f'__KESTREL_FILE__{out}', flush=True)\n",
+        encoding="utf-8",
+    )
+    fake_ytdlp.chmod(fake_ytdlp.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("KESTREL_YT_DLP_PATH", str(fake_ytdlp))
+    monkeypatch.setenv("KESTREL_ARIA2C_PATH", "/nonexistent")
+
+    async def scenario() -> None:
+        store = Store(tmp_path / "state" / "kestrel.db")
+        cfg = Settings(download_dir=dl_dir, state_dir=tmp_path / "state")
+        q = Queue(store, cfg)
+        await q.start()
+        try:
+            # 1. Standard YouTube video routes to ytdlp automatically and completes.
+            job = await q.add("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+            assert job.engine == "ytdlp"
+            for _ in range(50):
+                if job.state in {"complete", "error"}:
+                    break
+                await asyncio.sleep(0.05)
+            assert job.state == "complete"
+            assert job.title == "Demo Video"
+            pub = job.public(dl_dir)
+            assert pub["file_rel"] == "sub/Demo Video [abc].mp4"
+
+            # 2. Pausing a running yt-dlp job keeps state == 'paused' (not 'error').
+            slow_job = await q.add("https://www.youtube.com/watch?v=slowvideo")
+            for _ in range(40):
+                if slow_job.id in q._proc:
+                    break
+                await asyncio.sleep(0.05)
+            await q.pause(slow_job.id)
+            await asyncio.sleep(0.2)
+            assert slow_job.state == "paused"
+
+            # 3. Clear finished removes completed jobs cleanly.
+            removed = await q.clear_finished()
+            assert removed == 1
+            assert job.id not in q.jobs
+        finally:
+            await q.stop()
+            store.close()
+
+    asyncio.run(scenario())
+
+
+def test_settings_persistence_and_restart_reconcile(tmp_path, monkeypatch):
+    monkeypatch.setenv("KESTREL_ARIA2C_PATH", "/nonexistent")
+    db_path = tmp_path / "state" / "kestrel.db"
+    custom_dl = tmp_path / "custom_dl"
+
+    store1 = Store(db_path)
+    store1.put_settings(
+        {
+            "max_speed": "3M",
+            "max_concurrent": 5,
+            "split": 12,
+            "quality": "720",
+            "container": "mkv",
+            "download_dir": str(custom_dl),
+        }
+    )
+    stale_ytdlp = Job(
+        id="stale1",
+        target="https://www.youtube.com/watch?v=abc",
+        kind="url",
+        engine="ytdlp",
+        state="active",
+    )
+    stale_aria = Job(
+        id="stale2",
+        target="https://example.com/a.bin",
+        kind="url",
+        engine="aria2",
+        state="active",
+        gid="deadbeef00000001",
+    )
+    store1.save_job(stale_ytdlp)
+    store1.save_job(stale_aria)
+    store1.close()
+
+    async def boot() -> None:
+        store2 = Store(db_path)
+        cfg = Settings(download_dir=tmp_path / "default_dl", state_dir=tmp_path / "state")
+        q = Queue(store2, cfg)
+        await q.start()
+        try:
+            assert cfg.max_overall_speed == "3M"
+            assert cfg.max_concurrent == 5
+            assert cfg.split == 12
+            assert cfg.media_quality == "720"
+            assert cfg.media_container == "mkv"
+            assert cfg.download_dir == custom_dl
+            assert q.jobs["stale1"].state == "error"
+            assert q.jobs["stale2"].state == "error"
+        finally:
+            await q.stop()
+            store2.close()
+
+    asyncio.run(boot())
+
+
+def test_completed_torrent_transitions_to_complete(tmp_path):
+    store = Store(tmp_path / "state" / "kestrel.db")
+    cfg = Settings(download_dir=tmp_path / "dl", state_dir=tmp_path / "state")
+    q = Queue(store, cfg)
+    job = Job(id="t1", target="magnet:?xt=urn:btih:abc", kind="magnet", engine="aria2", state="active")
+    q._apply_aria(
+        job,
+        {
+            "status": "complete",
+            "totalLength": "1024",
+            "completedLength": "1024",
+            "downloadSpeed": "0",
+            "seeder": "false",
+            "bittorrent": {"info": {"name": "Ubuntu ISO"}},
+            "files": [{"path": str(cfg.download_dir / "ubuntu.iso")}],
+        },
+    )
+    assert job.state == "complete"
+    assert job.title == "Ubuntu ISO"
+    assert job.progress == 100.0
+    store.close()
+
+
+# --------------------------------------------------------------------------- #
+# Engine (aria2 integration)
 # --------------------------------------------------------------------------- #
 aria2_required = pytest.mark.skipif(
     not Settings.find_tool("aria2c"), reason="aria2c not installed"
@@ -341,8 +737,13 @@ def test_cancel_then_retry(client, slow_url):
     assert done["state"] == "complete"
 
 
-def test_forget_removes_job(client, file_server):
-    job = client.post("/api/jobs", json={"target": file_server}).json()
+def test_forget_and_clear_jobs(client):
+    # Use a media URL when aria2 is absent so we can create and forget a job cleanly.
+    target = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    resp = client.post("/api/jobs", json={"target": target})
+    assert resp.status_code == 200, resp.text
+    job = resp.json()
+    client.post(f"/api/jobs/{job['id']}/cancel")
     assert client.post(f"/api/jobs/{job['id']}/forget").json()["ok"] is True
     ids = [j["id"] for j in client.get("/api/state").json()["jobs"]]
     assert job["id"] not in ids
@@ -351,9 +752,28 @@ def test_forget_removes_job(client, file_server):
 # --------------------------------------------------------------------------- #
 # Files API
 # --------------------------------------------------------------------------- #
+def test_files_listing_and_subdirectory_preview(client):
+    dl_dir = Path(client.get("/api/state").json()["settings"]["download_dir"])
+    nested = dl_dir / "nested" / "sample.mp4"
+    nested.parent.mkdir(parents=True, exist_ok=True)
+    nested.write_bytes(b"fake-mp4-data")
+
+    files = client.get("/api/files").json()["files"]
+    entry = next((f for f in files if f["name"] == "sample.mp4"), None)
+    assert entry is not None
+    assert entry["rel"] == "nested/sample.mp4"
+    assert entry["media"] is True
+
+    raw = client.get("/api/files/raw", params={"path": entry["rel"]})
+    assert raw.status_code == 200
+    assert raw.content == b"fake-mp4-data"
+
+    assert client.delete("/api/files", params={"path": entry["rel"]}).status_code == 200
+    assert not nested.exists()
+
+
+@aria2_required
 def test_files_listing_after_download(client, file_server):
-    if not Settings.find_tool("aria2c"):
-        pytest.skip("aria2c not installed")
     job = client.post("/api/jobs", json={"target": file_server}).json()
     wait_for(client, job["id"], {"complete", "error"})
     files = client.get("/api/files").json()["files"]
@@ -365,7 +785,7 @@ def test_delete_refuses_directories(client):
 
 
 # --------------------------------------------------------------------------- #
-# Settings
+# Settings & PWA Assets
 # --------------------------------------------------------------------------- #
 def test_settings_roundtrip(client):
     response = client.patch("/api/settings", json={"max_speed": "2M", "split": 6})
@@ -391,11 +811,13 @@ def test_manifest_is_served(client):
     assert body["start_url"] == "/"
     sizes = {i["sizes"] for i in body["icons"]}
     assert {"192x192", "512x512"} <= sizes
+    maskable = [i for i in body["icons"] if i.get("purpose") == "maskable"]
+    assert maskable and maskable[0]["src"] == "/icon-maskable.png"
 
 
 def test_icons_exist_and_are_png(client):
-    for size in (192, 512):
-        r = client.get(f"/icon-{size}.png")
+    for variant in ("192", "512", "maskable"):
+        r = client.get(f"/icon-{variant}.png")
         assert r.status_code == 200
         assert r.headers["content-type"] == "image/png"
         assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
@@ -407,3 +829,17 @@ def test_index_advertises_manifest(client):
     assert 'rel="manifest"' in html
     assert "apple-touch-icon" in html
     assert "theme-color" in html
+
+
+def test_torrent_base64_public_redaction():
+    payload = base64.b64encode(b"d8:announce0:e").decode()
+    job = Job(
+        id="b1",
+        target="sample.torrent",
+        kind="torrent",
+        engine="aria2",
+        extra={"torrent_b64": payload, "note": "keep"},
+    )
+    pub = job.public()
+    assert "torrent_b64" not in pub["extra"]
+    assert pub["extra"]["note"] == "keep"

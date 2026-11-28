@@ -17,8 +17,8 @@ your disk. Nothing leaves your machine except the requests you asked for.
 
 | Target | Engine | Notes |
 | --- | --- | --- |
-| Video/audio pages (YouTube, Vimeo, social) | **yt-dlp** | Quality picker, audio-only, playlists |
-| Direct links (`http`, `https`, `ftp`) | **aria2** | Up to 16 parallel connections, resumable |
+| Video/audio pages (YouTube, Vimeo, social) | **yt-dlp** | Up to 8K/4K/2K quality picker, audio-only, playlists |
+| Direct links (`http`, `https`, `ftp`) | **aria2** | Up to 16 parallel connections, resumable, auto-detects HTML video pages |
 | Magnet links and `.torrent` | **aria2** | DHT, no seeding after completion |
 | Anything else | aria2 | Paste it and Kestrel routes it |
 
@@ -81,7 +81,11 @@ features are off if either is missing — it will not silently fail.
 - **Audio only** strips media pages down to MP3.
 - **Playlist** is required for channels and playlists; Kestrel refuses them
   otherwise so a stray `list=` does not start a 500-item download.
-- **Quality** caps the resolution; "Best" takes whatever the source offers.
+- **Force video** forces `yt-dlp` extraction on any webpage, and if a direct
+  link unexpectedly returns an HTML page instead of a file, Kestrel automatically
+  deletes the HTML page and retries with `yt-dlp`.
+- **Quality** caps the resolution (`8K` / `4320p`, `4K` / `2160p`, `2K` / `1440p`,
+  `1080p`, `720p`, `480p`, `360p`); "Best" takes the highest resolution offered.
 - **Files** tab previews video, audio and images in place, and can reveal or
   delete anything in the download folder.
 
@@ -102,7 +106,8 @@ Copy `.env.example` to `.env`, or just export variables.
 | `KESTREL_MAX_CONCURRENT` | `3` | Simultaneous downloads |
 | `KESTREL_ALLOW_REMOTE` | `0` | Bind to all interfaces — see Security |
 
-Most of these are also editable live in the Settings sheet.
+You can also pass CLI flags (`python -m kestrel --port 8777 --allow-remote --download-dir /path`).
+Most of these are also editable live in the Settings sheet and persisted across restarts.
 
 ## Security
 
@@ -132,7 +137,7 @@ kestrel/
   store.py     SQLite persistence (WAL) for jobs and settings
   server.py    FastAPI routes, security guard, WebSocket fan-out
   static/      the entire UI (one file, no build step)
-tests/         35 tests, no network required
+tests/         offline test suite, no network required
 ```
 
 Three decisions worth knowing:
@@ -157,10 +162,11 @@ pip install -e ".[dev]"
 pytest -q
 ```
 
-35 tests run against a local range-capable HTTP server — no external network,
-no API keys. They cover link classification, the security guard, path
-traversal, validation, byte-exact multi-connection download, pause/resume,
-cancel/retry, the files API and settings round-trips.
+The test suite runs against a local range-capable HTTP server and simulated media
+downloader — no external network, no API keys. It covers link and media classification,
+the security guard and WebSocket Origin checks, path traversal, validation,
+byte-exact multi-connection download, pause/resume, cancel/retry, persistence,
+the files API and settings round-trips.
 
 ## Known limits
 
