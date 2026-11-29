@@ -893,3 +893,33 @@ def test_torrent_base64_public_redaction():
     pub = job.public()
     assert "torrent_b64" not in pub["extra"]
     assert pub["extra"]["note"] == "keep"
+
+
+def test_ytdlp_cmd_includes_no_quiet_and_progress(tmp_path):
+    cfg = Settings(state_dir=tmp_path / "state", download_dir=tmp_path / "dl")
+    store = Store(cfg.state_dir / "kestrel.db")
+    q = Queue(store, cfg)
+    job = Job(
+        id="p1",
+        target="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        kind="media",
+        engine="ytdlp",
+        quality="2160",
+    )
+    cmd = q._ytdlp_cmd(job)
+    assert "--no-quiet" in cmd
+    assert "--progress" in cmd
+    assert "--newline" in cmd
+
+    # Verify _apply_progress parses both yt-dlp speed and aria2c DL: speed + multi-part sizes
+    job.extra["full_total"] = 120 * 1024 * 1024
+    q._apply_progress(job, "[download] Destination: video.f137.mp4")
+    q._apply_progress(job, "[download]  50.0% of 100.00MiB at  8.50MiB/s ETA 00:06")
+    assert job.speed == int(8.5 * 1024 * 1024)
+    assert job.completed == 50 * 1024 * 1024
+    assert job.total == 120 * 1024 * 1024
+
+    q._apply_progress(job, "[#abc123 12MiB/45MiB(26%) CN:8 DL:11.2MiB ETA:3s]")
+    assert job.speed == int(11.2 * 1024 * 1024)
+    store.close()
+

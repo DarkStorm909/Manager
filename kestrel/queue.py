@@ -820,6 +820,7 @@ class Queue:
             "--no-color",
             "--newline",
             "--progress",
+            "--no-quiet",
             "--continue",
             "--no-cache-dir",
             "--windows-filenames",
@@ -867,7 +868,7 @@ class Queue:
                 "--downloader", "dash,m3u8:native",
                 "--downloader-args",
                 f"aria2c:-x{self.cfg.max_connections_per_server} -s{self.cfg.split} "
-                "-k1M --file-allocation=none --summary-interval=0",
+                "-k1M --file-allocation=none --summary-interval=1",
             ]
         if ffmpeg:
             cmd += ["--ffmpeg-location", ffmpeg]
@@ -1011,7 +1012,7 @@ class Queue:
             else:
                 job.completed = int(pct * 100)
                 job.total = 10000
-        speed = re.search(r"at\s+([\d.]+)([KMGT]?)i?B/s", line)
+        speed = re.search(r"(?:at\s+|DL:\s*)([\d.]+)([KMGT]?)i?B(?:/s)?", line)
         if speed:
             num, unit = speed.groups()
             factor = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}[unit]

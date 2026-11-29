@@ -811,6 +811,9 @@ class MainActivity : AppCompatActivity() {
         // Optional Probed Video Thumbnail Preview!
         var probedThumbUrl: String? = null
         var probedApproxBytes: Long = 0L
+        var probedQualityBytes: Map<String, Long> = emptyMap()
+        var probedAudioBytes: Long = 0L
+        var probedInfoRef: ProbeResult? = null
         val previewThumbView = ImageView(this).apply {
             visibility = View.GONE
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -844,14 +847,42 @@ class MainActivity : AppCompatActivity() {
         }
 
         var isAudioOnly = false
+        var selectedQuality = getSavedDefaultQuality()
         lateinit var btnVideoMode: TextView
         lateinit var btnAudioMode: TextView
         lateinit var qualitySection: LinearLayout
+
+        fun currentSelectedBytes(): Long {
+            return when {
+                detectedKind != TaskKind.MEDIA -> probedApproxBytes
+                isAudioOnly -> if (probedAudioBytes > 0L) probedAudioBytes else probedApproxBytes
+                else -> probedQualityBytes[selectedQuality]
+                    ?: probedQualityBytes["best"]
+                    ?: probedApproxBytes
+            }
+        }
+
+        fun refreshProbeSummaryLabel() {
+            val info = probedInfoRef ?: return
+            val sz = currentSelectedBytes()
+            val details = buildList {
+                if (!info.uploader.isNullOrBlank()) add(info.uploader)
+                if (info.maxHeight > 0 && !isAudioOnly) add("Up to ${info.maxHeight}p")
+                if (sz > 0L) add("~${StandaloneEngine.formatBytes(sz)}")
+                when (info.kind) {
+                    TaskKind.TORRENT -> add("BitTorrent / DHT")
+                    TaskKind.DIRECT -> add("Direct File")
+                    TaskKind.MEDIA -> add(if (isAudioOnly) "MP3 Audio" else "Video + Audio")
+                }
+            }.joinToString(" · ")
+            probeStatus.text = "✓ $details"
+        }
 
         fun updateModeUi() {
             styleChoiceChip(btnVideoMode, !isAudioOnly)
             styleChoiceChip(btnAudioMode, isAudioOnly)
             qualitySection.visibility = if (isAudioOnly) View.GONE else View.VISIBLE
+            refreshProbeSummaryLabel()
         }
 
         mediaOptionsContainer.addView(fieldLabel("Format Type"))
@@ -871,11 +902,11 @@ class MainActivity : AppCompatActivity() {
         // Quality Grid (Best, 8K, 4K, 2K, 1080p, 720p, 480p, 360p)
         qualitySection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         qualitySection.addView(fieldLabel("Video Quality"))
-        var selectedQuality = getSavedDefaultQuality()
         val qualityChipViews = mutableMapOf<String, TextView>()
 
         fun refreshQualitySelection() {
             qualityChipViews.forEach { (code, view) -> styleChoiceChip(view, code == selectedQuality) }
+            refreshProbeSummaryLabel()
         }
 
         for (rowIdx in 0 until 2) {
@@ -1008,22 +1039,15 @@ class MainActivity : AppCompatActivity() {
                 if (!userEditedName && info.title.isNotBlank()) {
                     nameInput.setText(info.title)
                 }
+                probedInfoRef = info
                 probedApproxBytes = info.approxBytes
+                probedQualityBytes = info.qualityBytesMap
+                probedAudioBytes = info.audioBytes
                 probedThumbUrl = info.thumbnailUrl
                 if (!info.thumbnailUrl.isNullOrBlank()) {
                     loadThumbnailInto(info.thumbnailUrl, previewThumbView, showWhenLoaded = true)
                 }
-                val details = buildList {
-                    if (!info.uploader.isNullOrBlank()) add(info.uploader)
-                    if (info.maxHeight > 0) add("Up to ${info.maxHeight}p")
-                    if (info.approxBytes > 0) add("~${StandaloneEngine.formatBytes(info.approxBytes)}")
-                    when (info.kind) {
-                        TaskKind.TORRENT -> add("BitTorrent / DHT")
-                        TaskKind.DIRECT -> add("Direct File")
-                        TaskKind.MEDIA -> add("Media Stream")
-                    }
-                }.joinToString(" · ")
-                probeStatus.text = "✓ $details"
+                refreshProbeSummaryLabel()
             }.onFailure {
                 val hint = if (StandaloneEngine.isInstagramUrl(rawUrl) && !StandaloneEngine.hasSavedCookies(this@MainActivity, "instagram")) {
                     "Ready · Tip: tap 🔑 if Instagram asks for login"
@@ -1045,6 +1069,7 @@ class MainActivity : AppCompatActivity() {
             val chosenTitle = nameInput.text.toString().trim().ifBlank { initialTitle }
             val startTrim = if (trimExpanded) trimStartInput.text.toString().trim().takeIf { it.isNotEmpty() } else null
             val endTrim = if (trimExpanded) trimEndInput.text.toString().trim().takeIf { it.isNotEmpty() } else null
+            val selectedTotal = currentSelectedBytes()
             urlInput.setText("")
             sheet.dismiss()
             enqueueStandaloneDownload(
@@ -1061,7 +1086,7 @@ class MainActivity : AppCompatActivity() {
                 clipEnd = endTrim,
                 embedSubtitles = embedSubs && detectedKind == TaskKind.MEDIA,
                 thumbnailUrl = probedThumbUrl,
-                initialTotalBytes = probedApproxBytes
+                initialTotalBytes = selectedTotal
             )
         }
 
@@ -1781,6 +1806,11 @@ class MainActivity : AppCompatActivity() {
 
             // Status + Combined Downloaded / Total File Size + Speed + Peers + ETA
             val metaParts = mutableListOf<String>()
+            val liveSpeedLabel = when {
+                task.speedBytesPerSec > 0L -> "${StandaloneEngine.formatBytes(task.speedBytesPerSec)}/s"
+                task.speedText.isNotBlank() -> task.speedText
+                else -> ""
+            }
             val sizeSummary = when {
                 task.totalBytes > 0L && task.downloadedBytes > 0L ->
                     "${StandaloneEngine.formatBytes(task.downloadedBytes)} / ${StandaloneEngine.formatBytes(task.totalBytes)}"
@@ -1796,7 +1826,7 @@ class MainActivity : AppCompatActivity() {
                 DownloadState.DOWNLOADING -> {
                     metaParts.add("${"%.1f".format(task.progress)}%")
                     if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
-                    if (task.speedText.isNotBlank()) metaParts.add(task.speedText)
+                    if (liveSpeedLabel.isNotBlank()) metaParts.add("⬇ $liveSpeedLabel")
                     if (task.peersText.isNotBlank()) metaParts.add(task.peersText)
                     if (task.etaSeconds > 0) metaParts.add("ETA ${formatEta(task.etaSeconds)}")
                 }
@@ -1831,11 +1861,17 @@ class MainActivity : AppCompatActivity() {
             if (task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)) {
                 val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                     max = 1000
-                    isIndeterminate = task.progress <= 0f || task.state == DownloadState.MERGING
-                    progress = (task.progress * 10).toInt()
+                    val showIndeterminate = task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.MERGING) ||
+                        (task.progress <= 0f && task.downloadedBytes <= 0L)
+                    isIndeterminate = showIndeterminate
+                    if (!showIndeterminate) {
+                        progress = (task.progress * 10f).toInt().coerceIn(0, 1000)
+                    }
                     progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#84E6D0"))
+                    indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#84E6D0"))
+                    progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#26FFFFFF"))
                 }
-                card.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(6)).apply { bottomMargin = dp(8) })
+                card.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(7)).apply { bottomMargin = dp(8) })
             }
 
             // Action Buttons

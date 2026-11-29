@@ -69,12 +69,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > release_notes.md
-          Standalone All-in-One Android APK **v2.4** with **Live Total-Size Speed Meter, Background Service, Ad-Blocked IDM Browser, Clip Trimmer & yt-dlp + FFmpeg + Aria2c**:
-          - **NEW — Live Combined Speed & Total File Size Meter:** Accurately sums multi-part DASH video+audio & segmented Aria2 pieces so both the top Speed Meter and each card show **`Downloaded / Full Total Size`** (never resetting to single-piece size!)
-          - **NEW — Background Foreground Service & Live Notification:** Keeps 8K merges & multi-GB torrents running with your screen locked + live notification progress bar & Cancel button
-          - **NEW — Built-in Browser Ad & Popup Shield (`🛡`):** Blocks ad/clickjacking popups inside the **`🌐 Browser`** IDM video grabber tab
-          - **NEW — Clip Trimmer (`✂`), Subtitle Embedder (`💬`), Video Thumbnails, Auto-Clipboard Banner & Persistent Queue History**
-          - **NEW — 1-Tap In-App Kestrel Update Checker (`⚙ Settings`)** + **About Us (`ℹ`)** section
+          Standalone All-in-One Android APK **v2.4.1** with **Fixed Live Progress Bar & Real-Time Speed Meter, Multi-Part Total File Size, Background Service, Ad-Blocked IDM Browser & Clip Trimmer**:
+          - **FIXED (v2.4.1) — Live Progress Bar & Real-Time Speed Meter:** Restored full live progress bar animation, exact `MB/s` download speed telemetry (`--progress-template` + `--no-quiet`), carriage-return Aria2c streaming updates, and per-quality combined Video + Audio size calculation
+          - **Live Combined Speed & Total File Size Meter:** Accurately sums multi-part DASH video+audio & segmented Aria2 pieces so both the top Speed Meter and each card show **`Downloaded / Full Total Size`**
+          - **Background Foreground Service & Live Notification:** Keeps 8K merges & multi-GB torrents running with your screen locked + live notification progress bar & Cancel button
+          - **Built-in Browser Ad & Popup Shield (`🛡`):** Blocks ad/clickjacking popups inside the **`🌐 Browser`** IDM video grabber tab
+          - **Clip Trimmer (`✂`), Subtitle Embedder (`💬`), Video Thumbnails, Auto-Clipboard Banner, Persistent Queue History, 1-Tap Update Checker (`⚙ Settings`) & About Us (`ℹ`)**
 
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF

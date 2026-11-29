@@ -43,7 +43,9 @@ data class ProbeResult(
     val approxBytes: Long,
     val kind: TaskKind,
     val suggestedExt: String?,
-    val thumbnailUrl: String? = null
+    val thumbnailUrl: String? = null,
+    val qualityBytesMap: Map<String, Long> = emptyMap(),
+    val audioBytes: Long = 0L
 )
 
 data class DownloadTask(
@@ -586,11 +588,38 @@ object StandaloneEngine {
                 val rawTitle = info.fulltitle?.takeIf { it.isNotBlank() }
                     ?: info.title?.takeIf { it.isNotBlank() }
                     ?: guessTitleFromUrl(url)
-                val maxH = info.formats
-                    ?.mapNotNull { it.height.takeIf { h -> h > 0 } }
-                    ?.maxOrNull()
-                    ?: info.height
+                val fmts = info.formats.orEmpty()
+                val maxH = fmts.mapNotNull { it.height.takeIf { h -> h > 0 } }.maxOrNull() ?: info.height
+
+                // Compute true combined Video + Audio stream sizes for each quality tier so multi-part
+                // DASH downloads immediately know the full combined total size before Part 1 even starts!
+                val bestAudioBytes = fmts
+                    .filter { (it.vcodec == null || it.vcodec == "none") && it.acodec != null && it.acodec != "none" }
+                    .maxOfOrNull { f -> if (f.fileSize > 0) f.fileSize else f.fileSizeApproximate }
+                    ?.coerceAtLeast(0L) ?: 0L
+
+                fun combinedSizeForCap(capHeight: Int): Long {
+                    val vFormats = fmts.filter { it.vcodec != null && it.vcodec != "none" && it.height in 1..capHeight }
+                    val topH = vFormats.maxOfOrNull { it.height } ?: 0
+                    val candidates = if (topH > 0) vFormats.filter { it.height == topH } else vFormats
+                    val bestV = candidates.maxByOrNull { f -> if (f.fileSize > 0) f.fileSize else f.fileSizeApproximate }
+                        ?: return 0L
+                    val vSz = if (bestV.fileSize > 0) bestV.fileSize else bestV.fileSizeApproximate
+                    if (vSz <= 0L) return 0L
+                    val hasAudioIncluded = bestV.acodec != null && bestV.acodec != "none"
+                    return if (hasAudioIncluded) vSz else (vSz + bestAudioBytes)
+                }
+
+                val qMap = mutableMapOf<String, Long>()
+                val bestCombined = combinedSizeForCap(99999)
+                if (bestCombined > 0L) qMap["best"] = bestCombined
+                for (q in listOf(4320, 2160, 1440, 1080, 720, 480, 360)) {
+                    val cSz = combinedSizeForCap(q)
+                    if (cSz > 0L) qMap[q.toString()] = cSz
+                }
+
                 val bytes = when {
+                    bestCombined > 0L -> bestCombined
                     info.fileSize > 0 -> info.fileSize
                     info.fileSizeApproximate > 0 -> info.fileSizeApproximate
                     else -> 0L
@@ -604,7 +633,9 @@ object StandaloneEngine {
                     approxBytes = bytes,
                     kind = TaskKind.MEDIA,
                     suggestedExt = info.ext,
-                    thumbnailUrl = info.thumbnail?.takeIf { it.startsWith("http") }
+                    thumbnailUrl = info.thumbnail?.takeIf { it.startsWith("http") },
+                    qualityBytesMap = qMap,
+                    audioBytes = bestAudioBytes
                 )
             }
 
@@ -823,41 +854,43 @@ object StandaloneEngine {
         activeNativeProcs[task.id] = proc
 
         // Parse aria2c live summary lines: [#abc 12MiB/45MiB(26%) CN:8 SD:4 DL:5.2MiB ETA:6s]
-        val sizePairRe = Regex("""([\d.]+[KMGT]?i?B)/([\d.]+[KMGT]?i?B)\((\d{1,3})%\)""")
-        val pctRe = Regex("""\((\d{1,3})%\)""")
-        val dlRe = Regex("""DL:([0-9.]+[KMGT]?i?B)""")
+        val sizePairRe = Regex("""([\d.]+[KMGT]?i?B)/([\d.]+[KMGT]?i?B)\s*\((\d+(?:\.\d+)?)%\)""")
+        val pctRe = Regex("""\((\d+(?:\.\d+)?)%\)""")
+        val dlRe = Regex("""DL:\s*([0-9.]+[KMGT]?i?B)(?:/s)?""", RegexOption.IGNORE_CASE)
         val etaRe = Regex("""ETA:([0-9hms]+)""")
         val cnRe = Regex("""CN:(\d+)""")
         val sdRe = Regex("""SD:(\d+)""")
         val fileRe = Regex("""Download complete:\s*(.+)""")
         val lastErrors = ArrayDeque<String>(6)
 
-        BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
-            var line: String?
-            while (reader.readLine().also { line = it } != null) {
-                if (cancelFlag.get()) {
-                    proc.destroy()
-                    break
-                }
-                val ln = line?.trim().orEmpty()
-                if (ln.isEmpty()) continue
+        // Read char-by-char splitting on BOTH '\r' and '\n' so aria2c carriage-return progress
+        // updates fire immediately instead of blocking until a newline!
+        InputStreamReader(proc.inputStream).use { reader ->
+            val sb = StringBuilder(256)
+            fun processAriaLine(rawLine: String) {
+                val ln = rawLine.trim()
+                if (ln.isEmpty()) return
 
                 sizePairRe.find(ln)?.let { m ->
                     val dlB = parseSizeToBytes(m.groupValues[1])
                     val totB = parseSizeToBytes(m.groupValues[2])
-                    if (dlB >= 0) task.downloadedBytes = dlB
-                    if (totB > 0) task.totalBytes = totB
+                    if (dlB >= 0L) task.downloadedBytes = dlB
+                    if (totB > 0L) task.totalBytes = totB
                 }
                 pctRe.find(ln)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.let {
                     task.progress = it.coerceIn(0f, 100f)
                 }
-                dlRe.find(ln)?.groupValues?.getOrNull(1)?.let {
-                    task.speedText = "$it/s"
-                    task.speedBytesPerSec = parseSizeToBytes(it)
+                if (task.totalBytes > 0L && task.downloadedBytes > 0L && task.progress <= 0f) {
+                    task.progress = ((task.downloadedBytes * 100.0) / task.totalBytes).toFloat().coerceIn(0f, 99.9f)
+                }
+                dlRe.find(ln)?.groupValues?.getOrNull(1)?.let { spdToken ->
+                    val spdB = parseSizeToBytes(spdToken)
+                    task.speedBytesPerSec = spdB
+                    task.speedText = if (spdB > 0L) "${formatBytes(spdB)}/s" else "$spdToken/s"
                 }
                 cnRe.find(ln)?.groupValues?.getOrNull(1)?.let { cn ->
                     val sd = sdRe.find(ln)?.groupValues?.getOrNull(1)
-                    task.peersText = if (sd != null) "${cn} peers (${sd} seeds)" else "${cn}× parts"
+                    task.peersText = if (sd != null) "$cn peers ($sd seeds)" else "${cn}× parts"
                 }
                 etaRe.find(ln)?.groupValues?.getOrNull(1)?.let { rawEta ->
                     task.etaSeconds = parseAriaEta(rawEta)
@@ -874,6 +907,30 @@ object StandaloneEngine {
                     lastErrors.addLast(ln)
                 }
                 onUpdate(task)
+            }
+
+            val buf = CharArray(512)
+            while (true) {
+                if (cancelFlag.get()) {
+                    proc.destroy()
+                    break
+                }
+                val n = reader.read(buf)
+                if (n < 0) {
+                    if (sb.isNotEmpty()) processAriaLine(sb.toString())
+                    break
+                }
+                for (i in 0 until n) {
+                    val ch = buf[i]
+                    if (ch == '\r' || ch == '\n') {
+                        if (sb.isNotEmpty()) {
+                            processAriaLine(sb.toString())
+                            sb.setLength(0)
+                        }
+                    } else {
+                        sb.append(ch)
+                    }
+                }
             }
         }
 
@@ -944,6 +1001,8 @@ object StandaloneEngine {
 
             val req = YoutubeDLRequest(task.url).apply {
                 addOption("--newline")
+                addOption("--progress")
+                addOption("--no-quiet")
                 addOption("--no-mtime")
                 addOption("--windows-filenames")
                 addOption("--trim-filenames", "180")
@@ -952,6 +1011,11 @@ object StandaloneEngine {
                 addOption("--fragment-retries", "5")
                 addOption("--socket-timeout", "15")
                 addOption("-o", outTemplate)
+                // Machine-readable live telemetry line alongside standard [download] progress lines!
+                addOption(
+                    "--progress-template",
+                    "download:__KPROG__|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s"
+                )
 
                 applySavedCookiesIfAvailable(context, this)
                 if (!task.refererUrl.isNullOrBlank()) {
@@ -971,10 +1035,6 @@ object StandaloneEngine {
                 } else {
                     addOption("--no-playlist")
                 }
-
-                // Print total combined size (video stream + audio stream) BEFORE downloading so
-                // multi-part 4K/8K DASH downloads show the true full file size instead of single-piece size!
-                addOption("--print", "before_dl:__KESTREL_TOTAL__%(filesize,filesize_approx)s")
 
                 // Optional Clip Trimmer (e.g. 01:15 to 02:45) using bundled FFmpeg
                 if (!task.clipStart.isNullOrBlank() || !task.clipEnd.isNullOrBlank()) {
@@ -1011,6 +1071,7 @@ object StandaloneEngine {
 
             val speedRegex = Regex("""at\s+([\d.]+\s*[KMGT]?i?B)/s""", RegexOption.IGNORE_CASE)
             val sizeOfRegex = Regex("""of\s+~?\s*([\d.]+\s*[KMGT]?i?B)""", RegexOption.IGNORE_CASE)
+            val pctLineRegex = Regex("""\[download\]\s+(\d+(?:\.\d+)?)%""")
             val destRegex = Regex("""(?:Destination:\s*|Merging formats into\s+"?)([^"\r\n]+)""")
 
             // Track multi-part DASH streams (Part 1 = Video, Part 2 = Audio) so total & downloaded bytes
@@ -1019,27 +1080,107 @@ object StandaloneEngine {
             var currentPartTotal = 0L
             var currentPartDone = 0L
             var knownFullTotal = task.totalBytes
+            var lastSpeedSampleMs = System.currentTimeMillis()
+            var lastSpeedSampleBytes = 0L
 
             val response = YoutubeDL.getInstance().execute(
                 req,
-                task.id
+                task.id,
+                true
             ) { progress, etaInSeconds, line ->
                 if (etaInSeconds >= 0L) {
                     task.etaSeconds = etaInSeconds
                 }
+                var parsedLinePct = -1f
+
                 if (!line.isNullOrBlank()) {
-                    if (line.contains("__KESTREL_TOTAL__")) {
-                        val rawTotal = line.substringAfter("__KESTREL_TOTAL__").trim().toLongOrNull()
-                        if (rawTotal != null && rawTotal > 0L) {
-                            knownFullTotal = rawTotal
-                            task.totalBytes = rawTotal
+                    // 1) Parse exact numeric telemetry from --progress-template:
+                    //    __KPROG__|downloaded_bytes|total_bytes|total_bytes_estimate|speed|eta
+                    if (line.contains("__KPROG__|")) {
+                        val payload = line.substringAfter("__KPROG__|").trim()
+                        val parts = payload.split('|')
+                        val dlB = parts.getOrNull(0)?.toDoubleOrNull()?.toLong() ?: -1L
+                        val totB = parts.getOrNull(1)?.toDoubleOrNull()?.toLong()
+                            ?: parts.getOrNull(2)?.toDoubleOrNull()?.toLong()
+                            ?: -1L
+                        val spdF = parts.getOrNull(3)?.toDoubleOrNull() ?: -1.0
+                        val etaS = parts.getOrNull(4)?.toDoubleOrNull()?.toLong() ?: -1L
+
+                        // Detect rollover to next stream part (e.g. Video finished -> Audio starts at small dlB)
+                        if (dlB >= 0L && currentPartDone > 1_048_576L && dlB < currentPartDone / 4) {
+                            completedPartsBytes += currentPartTotal.coerceAtLeast(currentPartDone)
+                            currentPartTotal = 0L
+                            currentPartDone = 0L
+                            task.streamIndex += 1
+                        }
+
+                        if (totB > 0L) {
+                            currentPartTotal = totB
+                            val combined = completedPartsBytes + currentPartTotal
+                            if (combined > task.totalBytes) {
+                                task.totalBytes = combined
+                            } else if (knownFullTotal > 0L && task.totalBytes < knownFullTotal) {
+                                task.totalBytes = knownFullTotal
+                            }
+                        }
+
+                        if (dlB >= 0L) {
+                            currentPartDone = dlB
+                            val combinedDone = completedPartsBytes + currentPartDone
+                            task.downloadedBytes = combinedDone
+                            if (task.totalBytes > 0L && combinedDone > task.totalBytes) {
+                                task.totalBytes = combinedDone
+                            }
+                            if (task.totalBytes > 0L) {
+                                parsedLinePct = ((combinedDone * 100.0) / task.totalBytes)
+                                    .toFloat()
+                                    .coerceIn(0f, 99.9f)
+                            } else if (currentPartTotal > 0L) {
+                                parsedLinePct = ((currentPartDone * 100.0) / currentPartTotal)
+                                    .toFloat()
+                                    .coerceIn(0f, 99.9f)
+                            }
+                        }
+
+                        if (spdF > 0.0) {
+                            val spdLong = spdF.toLong()
+                            task.speedBytesPerSec = spdLong
+                            task.speedText = "${formatBytes(spdLong)}/s"
+                        } else if (task.downloadedBytes > lastSpeedSampleBytes) {
+                            val now = System.currentTimeMillis()
+                            val dtMs = now - lastSpeedSampleMs
+                            if (dtMs >= 450L) {
+                                val computedSpd = ((task.downloadedBytes - lastSpeedSampleBytes) * 1000L) / dtMs
+                                if (computedSpd > 0L) {
+                                    task.speedBytesPerSec = computedSpd
+                                    task.speedText = "${formatBytes(computedSpd)}/s"
+                                }
+                                lastSpeedSampleMs = now
+                                lastSpeedSampleBytes = task.downloadedBytes
+                            }
+                        }
+
+                        if (etaS >= 0L) {
+                            task.etaSeconds = etaS
+                        } else if (task.speedBytesPerSec > 0L && task.totalBytes > task.downloadedBytes) {
+                            task.etaSeconds = (task.totalBytes - task.downloadedBytes) / task.speedBytesPerSec
+                        }
+
+                        task.state = DownloadState.DOWNLOADING
+                        task.statusLine = if (task.streamIndex > 1) {
+                            "Downloading Stream Part ${task.streamIndex}…"
+                        } else {
+                            "Downloading…"
                         }
                     }
 
+                    // 2) Also parse standard [download] / [Merger] lines for Destination, stream parts & fallback
                     if (line.contains("[download] Destination:")) {
-                        completedPartsBytes += currentPartTotal.coerceAtLeast(currentPartDone)
-                        currentPartTotal = 0L
-                        currentPartDone = 0L
+                        if (currentPartDone > 0L || currentPartTotal > 0L) {
+                            completedPartsBytes += currentPartTotal.coerceAtLeast(currentPartDone)
+                            currentPartTotal = 0L
+                            currentPartDone = 0L
+                        }
                         task.streamIndex += 1
                     }
 
@@ -1058,13 +1199,27 @@ object StandaloneEngine {
 
                     speedRegex.find(line)?.groupValues?.getOrNull(1)?.let { spdUnit ->
                         val cleanSpd = spdUnit.replace(" ", "")
-                        task.speedText = "$cleanSpd/s"
-                        task.speedBytesPerSec = parseSizeToBytes(cleanSpd)
+                        val spdB = parseSizeToBytes(cleanSpd)
+                        if (spdB > 0L) {
+                            task.speedBytesPerSec = spdB
+                            task.speedText = "${formatBytes(spdB)}/s"
+                        }
+                    }
+
+                    pctLineRegex.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.let { p ->
+                        if (parsedLinePct < 0f) {
+                            parsedLinePct = p.coerceIn(0f, 100f)
+                        }
                     }
 
                     if (line.contains("[Merger]") || line.contains("[ExtractAudio]")) {
                         task.state = DownloadState.MERGING
                         task.speedBytesPerSec = 0L
+                        task.speedText = ""
+                        if (task.totalBytes > 0L && task.downloadedBytes < task.totalBytes) {
+                            task.downloadedBytes = task.totalBytes
+                        }
+                        task.progress = 99.5f
                         task.statusLine = "Merging Video + Audio streams with FFmpeg…"
                     } else if (line.contains("[download]")) {
                         task.state = DownloadState.DOWNLOADING
@@ -1082,21 +1237,21 @@ object StandaloneEngine {
                     }
                 }
 
-                if (progress >= 0f) {
-                    val partPct = progress.coerceIn(0f, 100f)
-                    if (currentPartTotal > 0L) {
-                        currentPartDone = ((currentPartTotal * partPct) / 100.0).toLong()
-                    }
-                    val combinedDone = completedPartsBytes + currentPartDone
-                    if (combinedDone > 0L) {
-                        task.downloadedBytes = combinedDone
+                val effectivePct = if (progress >= 0f) progress.coerceIn(0f, 100f) else parsedLinePct
+                if (effectivePct >= 0f && task.state != DownloadState.MERGING) {
+                    if (!line.orEmpty().contains("__KPROG__|") && currentPartTotal > 0L) {
+                        currentPartDone = ((currentPartTotal * effectivePct) / 100.0).toLong()
+                        val combinedDone = completedPartsBytes + currentPartDone
+                        if (combinedDone > 0L) {
+                            task.downloadedBytes = combinedDone
+                        }
                     }
                     if (task.totalBytes > 0L && task.downloadedBytes > 0L) {
                         task.progress = ((task.downloadedBytes * 100.0) / task.totalBytes)
                             .toFloat()
                             .coerceIn(0f, 99.9f)
                     } else {
-                        task.progress = partPct
+                        task.progress = effectivePct.coerceIn(0f, 99.9f)
                     }
                 }
                 onUpdate(task)
