@@ -34,7 +34,8 @@ jobs:
         working-directory: android
         run: |
           if ! gradle assembleRelease --no-daemon > build_log.txt 2>&1; then
-            grep -E "e: |FAILURE|What went wrong|Exception" -A 4 build_log.txt | head -n 40 >&2
+            ERR=$(grep -E "e: |FAILURE|What went wrong|Exception" -A 4 build_log.txt | head -n 25 | tr '\n' ' ')
+            echo "::error title=Gradle Build Error::$ERR"
             cat build_log.txt
             exit 1
           fi
@@ -69,11 +70,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > release_notes.md
-          Standalone All-in-One Android APK **v2.7** with **Full-Screen IDM Browser + HTML5 Video Fullscreen, Smooth-Scroll Advanced Settings (32× Engine / SponsorBlock / Audio Formats / Wi-Fi Guard / Proxy), Dedicated PC/LAN Hub & Zero-Jank Performance**:
-          - **NEW — Smooth-Scroll Advanced Settings (`⚙`):** Fixed BottomSheet upward-scroll lock with `NestedScrollView` + sticky header/save bar, and expanded real wired options: **32× Parallel Connections**, **Queue Concurrency (`1–6`)**, **Wi-Fi Only Guard**, **SponsorBlock Auto-Skip**, **MP3 / M4A / FLAC / OPUS Audio**, **Auto-Embed Subtitles & Cover Art**, **BitTorrent Max Peers & Seeding Time**, **HTTP/SOCKS5 Proxy**, and **1-Tap Cache Cleaner**
-          - **NEW — Dedicated `💻 PC / LAN` Server Hub:** Moved PC / LAN Server URL out of Settings directly into the `PC / LAN` tab with preset LAN chips, live `🔍 Test Ping` latency & server health check, and `🚀 Connect & Open Full-Screen`
-          - **NEW — True Full-Screen IDM Browser (`⛶`) & HTML5 Video Fullscreen:** Auto-collapses top app chrome in Browser tab, adds `⛶` immersive full-screen mode hiding system bars + nav, auto-hides quick-site pills on scroll, and adds native `<video>` fullscreen support
-          - **NEW — Performance & Throughput Upgrade:** Zero-allocation in-place Queue card updates during active downloads, hardware-accelerated WebView, `10M` chunk streaming & `32M` Aria2c disk cache
+          Standalone All-in-One Android APK **v2.8** with **Advanced Browser Hub (`⭐ Bookmarks`, `🕒 History`, `👤 Account Data`, `🕶 Incognito`, `Find in Page`), Multi-Layer AdShield+, Fixed Browser Scroll & Instagram/OAuth Login, and Status-Bar Safe Area**:
+          - **NEW — Fixed Browser Scroll-Up & Top Status-Bar Safe Area:** Fixed WebView upward-scroll lock, removed scroll-janking quick-bar relayout, and applied proper status-bar safe-area padding above `Queue | 🌐 Browser | Files | 💻 PC / LAN`
+          - **NEW — Fixed Instagram, Facebook & OAuth Login + Account Data Manager (`👤 Accounts`):** Fixed WebView popup/deep-link login blocking on Instagram, added per-platform live connection badges (`Google/YouTube/Drive`, `Instagram/Threads`, `Facebook`, `X`, `TikTok`, `Reddit`, `GitHub`), per-platform Sign In / Sign Out, and bidirectional `cookies.txt` Import & Export into both WebView and `yt-dlp`
+          - **NEW — Multi-Layer AdShield+ (`🛡`):** Expanded 70+ ad/popunder/tracker domain & URL filter + live blocked counter + DOM Cosmetic Ad Hider + automatic YouTube pre-roll ad skipper & transparent clickjacking overlay remover
+          - **NEW — Full Browser Hub (`⋮` Menu):** 1-tap `☆`/`★` Bookmark star, persistent Bookmarks & Timestamped History, Find in Page, `🕶 Incognito Mode`, Share/Copy URL, and 32× Download Engine
 
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF

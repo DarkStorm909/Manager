@@ -302,16 +302,186 @@ object StandaloneEngine {
         }
     }
 
+    /**
+     * Clears cookies ONLY for a specific domain (e.g. instagram.com) and re-exports cookies.txt.
+     */
+    fun clearDomainCookies(context: Context, domain: String, targetUrls: List<String>) {
+        val cm = CookieManager.getInstance()
+        for (u in targetUrls) {
+            val raw = runCatching { cm.getCookie(u) }.getOrNull() ?: continue
+            for (pair in raw.split(";")) {
+                val name = pair.substringBefore('=').trim()
+                if (name.isNotEmpty()) {
+                    cm.setCookie(u, "$name=; Max-Age=0; Path=/")
+                    cm.setCookie(u, "$name=; Max-Age=0; Domain=.$domain; Path=/")
+                }
+            }
+        }
+        cm.flush()
+        val cf = cookiesFile(context)
+        if (cf.exists()) {
+            runCatching {
+                val kept = cf.readLines().filterNot { line ->
+                    !line.startsWith("#") && line.contains(domain, ignoreCase = true)
+                }
+                cf.writeText(kept.joinToString("\n") + "\n")
+            }
+        }
+    }
+
+    data class PlatformAccountStatus(
+        val id: String,
+        val title: String,
+        val icon: String,
+        val loginUrl: String,
+        val homeUrl: String,
+        val domain: String,
+        val targetUrls: List<String>,
+        val connected: Boolean,
+        val detail: String
+    )
+
+    fun getDetailedAccountStatuses(context: Context): List<PlatformAccountStatus> {
+        val cf = cookiesFile(context)
+        val rawFile = if (cf.exists()) runCatching { cf.readText().lowercase() }.getOrDefault("") else ""
+        val cm = CookieManager.getInstance()
+
+        fun hasKey(domain: String, url: String, keys: List<String>): Boolean {
+            val webCookie = runCatching { cm.getCookie(url).orEmpty() }.getOrDefault("")
+            return keys.any { k ->
+                Regex("""(^|;\s*)${Regex.escape(k)}=""", RegexOption.IGNORE_CASE).containsMatchIn(webCookie) ||
+                    (rawFile.contains(domain) && rawFile.contains("\t${k.lowercase()}\t"))
+            }
+        }
+
+        val googleOk = hasKey("google.com", "https://accounts.google.com", listOf("SID", "HSID", "__Secure-1PSID")) ||
+            hasKey("youtube.com", "https://www.youtube.com", listOf("SAPISID", "__Secure-3PSID"))
+        val igOk = hasKey("instagram.com", "https://www.instagram.com", listOf("sessionid", "ds_user_id"))
+        val fbOk = hasKey("facebook.com", "https://www.facebook.com", listOf("c_user", "xs"))
+        val xOk = hasKey("x.com", "https://x.com", listOf("auth_token", "twid")) ||
+            hasKey("twitter.com", "https://twitter.com", listOf("auth_token", "twid"))
+        val ttOk = hasKey("tiktok.com", "https://www.tiktok.com", listOf("sessionid", "sid_tt", "uid_tt"))
+        val rdOk = hasKey("reddit.com", "https://www.reddit.com", listOf("reddit_session", "token_v2"))
+        val ghOk = hasKey("github.com", "https://github.com", listOf("user_session", "logged_in"))
+
+        return listOf(
+            PlatformAccountStatus(
+                id = "google",
+                title = "Google · YouTube · Drive",
+                icon = "🌐",
+                loginUrl = "https://accounts.google.com/ServiceLogin?hl=en&continue=https://m.youtube.com",
+                homeUrl = "https://m.youtube.com",
+                domain = "google.com",
+                targetUrls = listOf("https://accounts.google.com", "https://www.google.com", "https://www.youtube.com", "https://m.youtube.com", "https://drive.google.com"),
+                connected = googleOk,
+                detail = if (googleOk) "Signed in · Unlocks YouTube, Drive & 'Continue with Google'" else "Not signed in · Tap Connect to sign in once"
+            ),
+            PlatformAccountStatus(
+                id = "instagram",
+                title = "Instagram & Threads",
+                icon = "📸",
+                loginUrl = "https://www.instagram.com/accounts/login/",
+                homeUrl = "https://www.instagram.com/",
+                domain = "instagram.com",
+                targetUrls = listOf("https://www.instagram.com", "https://i.instagram.com", "https://www.threads.net"),
+                connected = igOk,
+                detail = if (igOk) "Signed in · Reels, Stories & Private Posts unlocked" else "Independent login required by Meta · Tap Connect (or Login via Facebook)"
+            ),
+            PlatformAccountStatus(
+                id = "facebook",
+                title = "Facebook / Meta",
+                icon = "📘",
+                loginUrl = "https://m.facebook.com/login/",
+                homeUrl = "https://m.facebook.com/",
+                domain = "facebook.com",
+                targetUrls = listOf("https://www.facebook.com", "https://m.facebook.com"),
+                connected = fbOk,
+                detail = if (fbOk) "Signed in · Enables 1-tap 'Continue with Facebook' on Instagram" else "Not signed in · Tap Connect"
+            ),
+            PlatformAccountStatus(
+                id = "x",
+                title = "X / Twitter",
+                icon = "𝕏",
+                loginUrl = "https://x.com/i/flow/login",
+                homeUrl = "https://x.com/home",
+                domain = "x.com",
+                targetUrls = listOf("https://x.com", "https://twitter.com"),
+                connected = xOk,
+                detail = if (xOk) "Signed in · HD/1080p & age-gated X videos unlocked" else "Not signed in · Tap 'Continue with Google' inside login"
+            ),
+            PlatformAccountStatus(
+                id = "tiktok",
+                title = "TikTok",
+                icon = "🎵",
+                loginUrl = "https://www.tiktok.com/login",
+                homeUrl = "https://www.tiktok.com/",
+                domain = "tiktok.com",
+                targetUrls = listOf("https://www.tiktok.com"),
+                connected = ttOk,
+                detail = if (ttOk) "Signed in · TikTok feed & HD downloads synced" else "Not signed in · Supports 'Continue with Google'"
+            ),
+            PlatformAccountStatus(
+                id = "reddit",
+                title = "Reddit",
+                icon = "👽",
+                loginUrl = "https://www.reddit.com/login/",
+                homeUrl = "https://www.reddit.com/",
+                domain = "reddit.com",
+                targetUrls = listOf("https://www.reddit.com"),
+                connected = rdOk,
+                detail = if (rdOk) "Signed in · NSFW & gated subreddits unlocked" else "Not signed in · Supports 'Continue with Google'"
+            ),
+            PlatformAccountStatus(
+                id = "github",
+                title = "GitHub",
+                icon = "🐙",
+                loginUrl = "https://github.com/login",
+                homeUrl = "https://github.com/",
+                domain = "github.com",
+                targetUrls = listOf("https://github.com"),
+                connected = ghOk,
+                detail = if (ghOk) "Signed in · Private release assets unlocked" else "Not signed in"
+            )
+        )
+    }
+
+    /**
+     * Imports Netscape cookies.txt BOTH onto disk for yt-dlp/Aria2c AND injects every cookie
+     * directly into Android's WebView CookieManager so Kestrel Browser is logged in immediately!
+     */
     fun saveNetscapeCookiesText(context: Context, content: String): Int {
         val lines = content.lines().filter { it.isNotBlank() && !it.startsWith("#") }
         val out = StringBuilder("# Netscape HTTP Cookie File\n# Generated by Kestrel\n\n")
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        var count = 0
         for (line in lines) {
-            if (line.count { it == '\t' } >= 6) {
+            val parts = line.split('\t')
+            if (parts.size >= 7) {
                 out.append(line).append("\n")
+                count++
+                runCatching {
+                    val rawDom = parts[0].removePrefix("#HttpOnly_").trim()
+                    val cleanHost = rawDom.trimStart('.')
+                    val path = parts[2].ifBlank { "/" }
+                    val secure = parts[3].equals("TRUE", ignoreCase = true)
+                    val name = parts[5].trim()
+                    val value = parts[6].trim()
+                    if (cleanHost.isNotEmpty() && name.isNotEmpty()) {
+                        val scheme = if (secure) "https" else "http"
+                        val cookieHeader = buildString {
+                            append("$name=$value; Domain=.$cleanHost; Path=$path")
+                            if (secure) append("; Secure")
+                        }
+                        cm.setCookie("$scheme://$cleanHost", cookieHeader)
+                        cm.setCookie("$scheme://www.$cleanHost", cookieHeader)
+                    }
+                }
             }
         }
+        cm.flush()
         cookiesFile(context).writeText(out.toString())
-        return lines.count { it.count { ch -> ch == '\t' } >= 6 }
+        return count
     }
 
     /**

@@ -103,6 +103,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var browserQuickStrip: android.widget.HorizontalScrollView
     private lateinit var browserWebView: WebView
     private lateinit var browserUrlBar: EditText
+    private lateinit var browserStarBtn: TextView
+    private lateinit var browserMenuBtn: TextView
     private lateinit var browserProgress: ProgressBar
     private lateinit var grabberFloatingPill: LinearLayout
     private lateinit var grabberFloatingText: TextView
@@ -111,9 +113,16 @@ class MainActivity : AppCompatActivity() {
     private var html5CustomView: View? = null
     private var html5CustomCallback: WebChromeClient.CustomViewCallback? = null
     private var browserImmersiveMode: Boolean = false
+    private var browserIncognitoMode: Boolean = false
+    private var adBlockedCountSession: Int = 0
     private var sysInsetTopPx: Int = 0
     private var sysInsetBottomPx: Int = 0
     private var lastCookieSyncMs: Long = 0L
+
+    data class BookmarkEntry(val title: String, val url: String, val addedAt: Long = System.currentTimeMillis())
+    data class HistoryEntry(val title: String, val url: String, val visitedAt: Long = System.currentTimeMillis())
+    private val browserBookmarks = CopyOnWriteArrayList<BookmarkEntry>()
+    private val browserHistory = CopyOnWriteArrayList<HistoryEntry>()
 
     private val detectedBrowserMedia = CopyOnWriteArrayList<GrabbedMediaItem>()
     @Volatile private var currentBrowserPageTitle: String = ""
@@ -190,7 +199,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Native Netscape cookies.txt file importer!
+    // Native Netscape cookies.txt file importer (syncs into BOTH yt-dlp AND live Browser WebView)!
     private val pickCookiesLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -198,7 +207,11 @@ class MainActivity : AppCompatActivity() {
         runCatching {
             val content = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
             val count = StandaloneEngine.saveNetscapeCookiesText(this, content)
-            Toast.makeText(this, "Imported $count cookies into Kestrel!", Toast.LENGTH_LONG).show()
+            updateHeaderEngineBadge(true)
+            if (currentTab == Tab.BROWSER && ::browserWebView.isInitialized) {
+                if (currentBrowserPageUrl.isBlank()) loadBrowserHomeStartPage() else browserWebView.reload()
+            }
+            Toast.makeText(this, "Imported $count cookies into Browser & Download Engine!", Toast.LENGTH_LONG).show()
         }.onFailure {
             Toast.makeText(this, "Failed to import cookies.txt: ${it.message}", Toast.LENGTH_LONG).show()
         }
@@ -244,6 +257,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         loadPersistedTasks()
+        loadBrowserBookmarks()
+        loadBrowserHistory()
         switchTab(Tab.DOWNLOADS)
 
         // Pre-warm embedded yt-dlp + FFmpeg + Aria2c engine
@@ -750,14 +765,16 @@ class MainActivity : AppCompatActivity() {
         val topPad = sysInsetTopPx
         val botPad = sysInsetBottomPx
         headerBar.setPadding(dp(20), topPad + dp(12), dp(18), dp(10))
+        // When headerBar is GONE (in Browser tab), navRowView is at the VERY TOP of the screen —
+        // give standaloneView topPad so the Android status-bar clock/battery NEVER overlaps Queue | Browser | Files | PC!
+        val topChromeCollapsed = headerBar.visibility == View.GONE && !browserImmersiveMode
+        standaloneView.setPadding(0, if (topChromeCollapsed) topPad + dp(6) else 0, 0, 0)
         tasksListLayout.setPadding(dp(16), dp(4), dp(16), botPad + dp(28))
         filesListLayout.setPadding(dp(16), dp(4), dp(16), botPad + dp(28))
         if (::pcPanel.isInitialized) {
             pcPanel.setPadding(dp(16), dp(4), dp(16), botPad + dp(24))
         }
-        val browserNeedsTopInset = currentTab == Tab.BROWSER && headerBar.visibility == View.GONE
-        val browserTop = if (browserNeedsTopInset && !browserImmersiveMode) topPad + dp(6) else 0
-        browserPanel.setPadding(0, browserTop, 0, if (browserImmersiveMode) 0 else botPad)
+        browserPanel.setPadding(0, 0, 0, if (browserImmersiveMode) 0 else botPad)
         remoteContainer.setPadding(0, topPad, 0, botPad)
     }
 
@@ -2453,17 +2470,32 @@ class MainActivity : AppCompatActivity() {
 
         lateinit var loginWeb: WebView
         lateinit var connectedSummaryBar: TextView
+        val siteBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
         fun refreshConnectedBanner() {
-            val connected = StandaloneEngine.getConnectedAppsSummary(this)
-            connectedSummaryBar.text = if (connected.isNotEmpty()) {
-                "✓ Connected Apps: ${connected.joinToString(" · ")}"
+            val statuses = StandaloneEngine.getDetailedAccountStatuses(this)
+            val connectedCount = statuses.count { it.connected }
+            connectedSummaryBar.text = if (connectedCount > 0) {
+                "✓ Connected ($connectedCount/${statuses.size}): " +
+                    statuses.filter { it.connected }.joinToString(" · ") { it.title } +
+                    "\n💡 Note: Google unlocks YouTube/Drive & 'Continue with Google'; Meta (Instagram/Facebook) requires signing in once on its tab below."
             } else {
-                "Sign in once with Google or Meta below — Kestrel shares your session across Browser + all downloaders automatically!"
+                "Sign in below — Kestrel automatically syncs your session across Kestrel Browser, yt-dlp & Aria2c!"
             }
             connectedSummaryBar.setTextColor(
-                Color.parseColor(if (connected.isNotEmpty()) "#9AF5E1" else "#9AA5C4")
+                Color.parseColor(if (connectedCount > 0) "#9AF5E1" else "#9AA5C4")
             )
+            siteBar.removeAllViews()
+            statuses.forEach { st ->
+                val badge = if (st.connected) "✓ ${st.icon} ${st.title.substringBefore(" ·")}" else "${st.icon} ${st.title.substringBefore(" ·")}"
+                val hex = if (st.connected) "#9AF5E1" else "#8A94B0"
+                siteBar.addView(
+                    smallActionBtn(badge, hex) {
+                        loginWeb.loadUrl(if (st.connected) st.homeUrl else st.loginUrl)
+                    },
+                    LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+                )
+            }
         }
 
         val titleCol = LinearLayout(this).apply {
@@ -2545,26 +2577,11 @@ class MainActivity : AppCompatActivity() {
         refreshConnectedBanner()
         container.addView(connectedSummaryBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        // Scrollable Ecosystem & App Switcher Bar (Google SSO unlocks YT + Drive + Continue-with-Google!)
+        // Scrollable Ecosystem & App Switcher Bar with live ✓ Connected indicators!
         val siteScroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             setBackgroundColor(Color.parseColor("#0E1320"))
             setPadding(dp(10), dp(8), dp(10), dp(8))
-        }
-        val siteBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(
-            "🌐 Google SSO (All Apps)" to "https://accounts.google.com/ServiceLogin?hl=en&continue=https://www.youtube.com",
-            "📸 Instagram / Threads" to "https://www.instagram.com/accounts/login/",
-            "📘 Facebook / Meta" to "https://m.facebook.com/login/",
-            "𝕏 Twitter / X" to "https://x.com/i/flow/login",
-            "🎵 TikTok" to "https://www.tiktok.com/login",
-            "👽 Reddit" to "https://www.reddit.com/login/",
-            "🐙 GitHub" to "https://github.com/login"
-        ).forEach { (name, url) ->
-            siteBar.addView(
-                smallActionBtn(name, "#84E6D0") { loginWeb.loadUrl(url) },
-                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
-            )
         }
         siteScroll.addView(siteBar)
         container.addView(siteScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -2576,10 +2593,28 @@ class MainActivity : AppCompatActivity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
+                setSupportMultipleWindows(false)
+                javaScriptCanOpenWindowsAutomatically = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 // Clean Chrome mobile UA (without '; wv') so Google OAuth ("Sign in with Google"), Meta & Instagram never block WebView login!
                 userAgentString = StandaloneEngine.MOBILE_UA
             }
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val target = request?.url?.toString() ?: return false
+                    // Keep Instagram / Facebook / Google / X OAuth inside the WebView instead of bouncing to external instagram:// deep links!
+                    if (!target.startsWith("http://", true) && !target.startsWith("https://", true)) {
+                        if (target.startsWith("intent://", true)) {
+                            val fallback = Regex("""S\.browser_fallback_url=([^;]+)""").find(target)?.groupValues?.getOrNull(1)
+                            if (!fallback.isNullOrBlank()) {
+                                view?.loadUrl(Uri.decode(fallback))
+                            }
+                        }
+                        return true
+                    }
+                    return false
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     CookieManager.getInstance().flush()
@@ -2593,10 +2628,43 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    fileUploadCallback?.onReceiveValue(null)
+                    fileUploadCallback = filePathCallback
+                    val chooser = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                    }
+                    pickWebViewFileLauncher.launch(chooser)
+                    return true
+                }
+            }
             loadUrl(initialSiteUrl)
         }
         container.addView(loginWeb, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
+        dialog.setOnDismissListener {
+            CookieManager.getInstance().flush()
+            uiScope.launch(Dispatchers.IO) {
+                runCatching { StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity) }
+                runOnUiThread {
+                    updateHeaderEngineBadge(true)
+                    if (currentTab == Tab.BROWSER && ::browserWebView.isInitialized) {
+                        val u = browserWebView.url.orEmpty()
+                        if (u.isBlank() || u.startsWith("data:") || u.startsWith("https://kestrel.local")) {
+                            loadBrowserHomeStartPage()
+                        } else {
+                            browserWebView.reload()
+                        }
+                    }
+                }
+            }
+        }
         dialog.setContentView(container)
         dialog.show()
     }
@@ -3389,6 +3457,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        browserStarBtn = TextView(this).apply {
+            text = "☆"
+            textSize = 15.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#FFD580"))
+            setPadding(dp(5), dp(4), dp(5), dp(5))
+            setOnClickListener { toggleCurrentPageBookmark() }
+        }
+
         val shieldBtn = TextView(this).apply {
             fun syncLabel(t: TextView) {
                 val on = getAdBlockEnabled()
@@ -3404,7 +3481,7 @@ class MainActivity : AppCompatActivity() {
                 syncLabel(this)
                 Toast.makeText(
                     this@MainActivity,
-                    if (next) "Ad & Popup Blocker ON" else "Ad & Popup Blocker OFF",
+                    if (next) "Ad & Tracker Shield ON (${adBlockedCountSession} blocked this session)" else "Ad & Tracker Shield OFF",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -3412,22 +3489,24 @@ class MainActivity : AppCompatActivity() {
 
         val fullScreenToggleBtn = TextView(this).apply {
             text = "⛶"
-            textSize = 14.5f
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#9AF5E1"))
-            setPadding(dp(5), dp(5), dp(5), dp(5))
+            setPadding(dp(4), dp(5), dp(4), dp(5))
             setOnClickListener {
                 setBrowserImmersiveMode(true)
-                Toast.makeText(this@MainActivity, "Full-Screen Browser ON · Tap ✕ Fullscreen or Back to show bars", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Full-Screen Browser ON · Tap ✕ Exit Fullscreen or Back", Toast.LENGTH_SHORT).show()
             }
         }
 
-        val browserGearBtn = TextView(this).apply {
-            text = "⚙"
-            textSize = 14f
-            setTextColor(Color.parseColor("#A7ADC0"))
-            setPadding(dp(4), dp(5), dp(4), dp(5))
-            setOnClickListener { showRichSettingsSheet() }
+        browserMenuBtn = TextView(this).apply {
+            text = "⋮"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#EEF0F7"))
+            background = roundedRect("#172034", dp(8), "#28FFFFFF")
+            setPadding(dp(8), dp(3), dp(8), dp(4))
+            setOnClickListener { showBrowserHubSheet() }
         }
 
         addressRow.addView(backBtn)
@@ -3436,13 +3515,14 @@ class MainActivity : AppCompatActivity() {
         addressRow.addView(searchEnginePill)
         addressRow.addView(browserUrlBar)
         addressRow.addView(goBtn)
+        addressRow.addView(browserStarBtn)
         addressRow.addView(desktopToggleBtn)
         addressRow.addView(shieldBtn)
         addressRow.addView(fullScreenToggleBtn)
-        addressRow.addView(browserGearBtn)
+        addressRow.addView(browserMenuBtn)
         root.addView(addressRow, addressLp)
 
-        // 2. Collapsible Quick-Launch Sites Bar (auto-hides on scroll or toggle in Settings!)
+        // 2. Quick-Launch Sites, Bookmarks, History & Account Data Strip
         val quickScroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             visibility = if (getBrowserQuickBarVisible()) View.VISIBLE else View.GONE
@@ -3452,6 +3532,9 @@ class MainActivity : AppCompatActivity() {
         val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
             "🏠 Start" to "kestrel://home",
+            "⭐ Bookmarks" to "kestrel://bookmarks",
+            "🕒 History" to "kestrel://history",
+            "👤 Accounts" to "kestrel://accounts",
             "🔍 Google" to "https://www.google.com",
             "▶ YouTube" to "https://m.youtube.com",
             "📸 Instagram" to "https://www.instagram.com",
@@ -3459,8 +3542,7 @@ class MainActivity : AppCompatActivity() {
             "𝕏 Twitter" to "https://x.com",
             "🏛 Archive.org" to "https://archive.org",
             "🦆 DuckDuckGo" to "https://duckduckgo.com",
-            "🦁 Brave" to "https://search.brave.com",
-            "🔑 1-Sign-In" to "kestrel://sso"
+            "🦁 Brave" to "https://search.brave.com"
         ).forEach { (label, siteUrl) ->
             val chip = TextView(this).apply {
                 text = label
@@ -3475,7 +3557,9 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     when (siteUrl) {
                         "kestrel://home" -> loadBrowserHomeStartPage()
-                        "kestrel://sso" -> showSocialAccountsSheet()
+                        "kestrel://bookmarks" -> showBrowserHubSheet(initialTab = 0)
+                        "kestrel://history" -> showBrowserHubSheet(initialTab = 1)
+                        "kestrel://accounts", "kestrel://sso" -> showBrowserHubSheet(initialTab = 2)
                         else -> navigateBrowserTo(siteUrl)
                     }
                 }
@@ -3498,7 +3582,10 @@ class MainActivity : AppCompatActivity() {
 
         browserWebView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#0A0D16"))
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            // IMPORTANT: Keep default layer type (LAYER_TYPE_NONE) + smooth vertical nested touch handling
+            // so upward & downward scrolling inside modern SPAs (Instagram, YouTube, X) NEVER locks up!
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             val cm = CookieManager.getInstance()
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(this, true)
@@ -3516,28 +3603,21 @@ class MainActivity : AppCompatActivity() {
                 displayZoomControls = false
                 useWideViewPort = initDesktop
                 loadWithOverviewMode = initDesktop
-                setSupportMultipleWindows(true)
-                javaScriptCanOpenWindowsAutomatically = false
+                // Do NOT enable setSupportMultipleWindows without routing WebViewTransport:
+                // Instagram "Log in", "Continue with Facebook", and "Continue with Google" rely on
+                // standard navigation / popups that silently die if onCreateWindow returns false!
+                setSupportMultipleWindows(false)
+                javaScriptCanOpenWindowsAutomatically = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                userAgentString = if (initDesktop) {
-                    StandaloneEngine.DESKTOP_UA
-                } else {
-                    settings.userAgentString
-                        .replace("; wv", "")
-                        .replace(Regex("""Version/\d+\.\d+\s*"""), "")
-                }
+                userAgentString = if (initDesktop) StandaloneEngine.DESKTOP_UA else StandaloneEngine.MOBILE_UA
             }
 
-            // Auto-collapse Quick-Launch pill strip when scrolling down a webpage, show on scroll back to top!
-            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-                if (!browserImmersiveMode && getBrowserQuickBarVisible() && ::browserQuickStrip.isInitialized) {
-                    val dy = scrollY - oldScrollY
-                    if (scrollY > dp(80) && dy > dp(16) && browserQuickStrip.visibility == View.VISIBLE) {
-                        browserQuickStrip.visibility = View.GONE
-                    } else if (scrollY <= dp(16) && dy < -dp(8) && browserQuickStrip.visibility != View.VISIBLE) {
-                        browserQuickStrip.visibility = View.VISIBLE
-                    }
+            // Ensure parent containers NEVER hijack upward or downward swipe gestures inside WebView!
+            setOnTouchListener { v, ev ->
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
                 }
+                false
             }
 
             addJavascriptInterface(KestrelIdmBridge(), "KestrelIDM")
@@ -3559,7 +3639,14 @@ class MainActivity : AppCompatActivity() {
                     if (target.startsWith("kestrel://", ignoreCase = true)) {
                         runOnUiThread {
                             when {
-                                target.startsWith("kestrel://sso", true) -> showSocialAccountsSheet()
+                                target.startsWith("kestrel://bookmarks", true) -> showBrowserHubSheet(initialTab = 0)
+                                target.startsWith("kestrel://history", true) -> showBrowserHubSheet(initialTab = 1)
+                                target.startsWith("kestrel://sso", true) || target.startsWith("kestrel://accounts", true) ->
+                                    showBrowserHubSheet(initialTab = 2)
+                                target.startsWith("kestrel://login?", true) -> {
+                                    val u = Uri.parse(target).getQueryParameter("u").orEmpty()
+                                    if (u.isNotBlank()) showSocialAccountsSheet(u) else showSocialAccountsSheet()
+                                }
                                 target.startsWith("kestrel://search?", true) -> {
                                     val q = Uri.parse(target).getQueryParameter("q").orEmpty()
                                     val eng = Uri.parse(target).getQueryParameter("e") ?: getSavedSearchEngine()
@@ -3571,31 +3658,57 @@ class MainActivity : AppCompatActivity() {
                         }
                         return true
                     }
+                    // Block malicious ad-redirect navigations while allowing normal & OAuth/Instagram/Google/Facebook navigations!
+                    if (getAdBlockEnabled() && request?.isForMainFrame == true && isBlockedAdOrTrackerUrl(target)) {
+                        adBlockedCountSession++
+                        return true
+                    }
+                    // Prevent instagram:// or intent:// deep-link bounce from kicking user out of WebView during login!
+                    if (!target.startsWith("http://", true) && !target.startsWith("https://", true)) {
+                        if (target.startsWith("intent://", true)) {
+                            val fallback = Regex("""S\.browser_fallback_url=([^;]+)""").find(target)?.groupValues?.getOrNull(1)
+                            if (!fallback.isNullOrBlank()) {
+                                view?.loadUrl(Uri.decode(fallback))
+                            }
+                        }
+                        return true
+                    }
                     return false
                 }
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
-                    if (!url.isNullOrBlank() && !url.startsWith("data:")) {
-                        currentBrowserPageUrl = url
+                    val safe = url.orEmpty()
+                    val isHome = safe.startsWith("data:") || safe.startsWith("https://kestrel.local")
+                    if (!isHome && safe.isNotBlank()) {
+                        currentBrowserPageUrl = safe
                         detectedBrowserMedia.clear()
-                        runOnUiThread {
-                            browserUrlBar.setText(url)
-                            updateFloatingGrabberBadge()
-                        }
+                    } else if (isHome) {
+                        currentBrowserPageUrl = ""
+                    }
+                    runOnUiThread {
+                        browserUrlBar.setText(if (isHome) "" else safe)
+                        syncBookmarkStarIcon()
+                        updateFloatingGrabberBadge()
                     }
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     val safeUrl = url.orEmpty()
-                    if (!safeUrl.startsWith("data:")) {
+                    val isHome = safeUrl.startsWith("data:") || safeUrl.startsWith("https://kestrel.local")
+                    if (!isHome && safeUrl.isNotBlank()) {
                         currentBrowserPageUrl = safeUrl
+                    } else if (isHome) {
+                        currentBrowserPageUrl = ""
                     }
                     currentBrowserPageTitle = view?.title.orEmpty()
-                    // Debounced background cookie sync into Kestrel Unified Sign-In Vault (avoids disk thrash)
+                    if (!isHome && safeUrl.startsWith("http", true)) {
+                        recordBrowserHistoryVisit(currentBrowserPageTitle, safeUrl)
+                    }
+                    // Debounced background cookie sync into Kestrel Unified Sign-In Vault
                     val now = System.currentTimeMillis()
-                    if (now - lastCookieSyncMs > 6000L) {
+                    if (!browserIncognitoMode && now - lastCookieSyncMs > 4000L) {
                         lastCookieSyncMs = now
                         CookieManager.getInstance().flush()
                         uiScope.launch(Dispatchers.IO) {
@@ -3603,22 +3716,31 @@ class MainActivity : AppCompatActivity() {
                             runOnUiThread { updateHeaderEngineBadge(true) }
                         }
                     }
-                    if (!safeUrl.startsWith("data:")) {
+                    if (!isHome) {
+                        if (getAdBlockEnabled()) injectCosmeticAdShieldScript(view)
                         injectIdmOverlayScript(view)
                     }
-                    runOnUiThread { updateFloatingGrabberBadge() }
+                    runOnUiThread {
+                        if (isHome) browserUrlBar.setText("")
+                        syncBookmarkStarIcon()
+                        updateFloatingGrabberBadge()
+                    }
                 }
 
                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                     super.doUpdateVisitedHistory(view, url, isReload)
-                    // SPA route change (YouTube, Instagram, X, TikTok) — update URL & re-inject IDM overlay!
-                    if (!url.isNullOrBlank() && url != currentBrowserPageUrl) {
-                        currentBrowserPageUrl = url
+                    val safe = url.orEmpty()
+                    val isHome = safe.startsWith("data:") || safe.startsWith("https://kestrel.local")
+                    if (!isHome && safe.isNotBlank() && safe != currentBrowserPageUrl) {
+                        currentBrowserPageUrl = safe
                         detectedBrowserMedia.clear()
+                        recordBrowserHistoryVisit(view?.title.orEmpty(), safe)
                         runOnUiThread {
-                            browserUrlBar.setText(url)
+                            browserUrlBar.setText(safe)
+                            syncBookmarkStarIcon()
                             updateFloatingGrabberBadge()
                         }
+                        if (getAdBlockEnabled()) injectCosmeticAdShieldScript(view)
                         injectIdmOverlayScript(view)
                     }
                 }
@@ -3630,6 +3752,7 @@ class MainActivity : AppCompatActivity() {
                     val reqUrl = request?.url?.toString()
                     if (!reqUrl.isNullOrBlank()) {
                         if (getAdBlockEnabled() && isBlockedAdOrTrackerUrl(reqUrl)) {
+                            adBlockedCountSession++
                             return WebResourceResponse(
                                 "text/plain",
                                 "UTF-8",
@@ -3677,19 +3800,6 @@ class MainActivity : AppCompatActivity() {
                     }
                     pickWebViewFileLauncher.launch(chooser)
                     return true
-                }
-
-                override fun onCreateWindow(
-                    view: WebView?,
-                    isDialog: Boolean,
-                    isUserGesture: Boolean,
-                    resultMsg: android.os.Message?
-                ): Boolean {
-                    // Block invisible ad/clickjacking popups when AdBlock Shield is enabled!
-                    if (getAdBlockEnabled()) {
-                        return false
-                    }
-                    return super.onCreateWindow(view, isDialog, isUserGesture, resultMsg)
                 }
 
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -3787,11 +3897,24 @@ class MainActivity : AppCompatActivity() {
      */
     private fun loadBrowserHomeStartPage() {
         val curEngine = getSavedSearchEngine()
-        val connected = StandaloneEngine.getConnectedAppsSummary(this)
-        val ssoBadge = if (connected.isNotEmpty()) {
-            "✓ Connected (${connected.size}): ${connected.joinToString(" · ")}"
+        val statuses = StandaloneEngine.getDetailedAccountStatuses(this)
+        val connectedCount = statuses.count { it.connected }
+        val accountChipsHtml = statuses.joinToString("") { st ->
+            val cls = if (st.connected) "acct ok" else "acct"
+            val mark = if (st.connected) "✓" else "+"
+            val targetLink = if (st.connected) st.homeUrl else "kestrel://login?u=${Uri.encode(st.loginUrl)}"
+            val shortName = st.title.substringBefore(" ·").substringBefore(" &").substringBefore(" /")
+            """<a class="$cls" href="$targetLink">${st.icon} $shortName <b>$mark</b></a>"""
+        }
+        val savedBmHtml = if (browserBookmarks.isEmpty()) {
+            ""
         } else {
-            "🔑 Tap here to Sign In ONCE & Connect Google, YouTube, Instagram, X, TikTok & Drive"
+            val items = browserBookmarks.take(8).joinToString("") { bm ->
+                val safeT = bm.title.take(18).replace("<", "&lt;").replace(">", "&gt;")
+                val safeU = bm.url.replace("\"", "&quot;")
+                """<a class="tile" href="$safeU"><span class="ico">⭐</span>$safeT</a>"""
+            }
+            """<div class="sec">Saved Bookmarks <a href="kestrel://bookmarks" style="float:right;color:#84E6D0;text-decoration:none">Manage ›</a></div><div class="grid">$items</div>"""
         }
         val html = """
             <!DOCTYPE html>
@@ -3802,29 +3925,37 @@ class MainActivity : AppCompatActivity() {
               <title>Kestrel Browser</title>
               <style>
                 *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}
-                body{background:radial-gradient(circle at 50% 0%,#132436 0%,#080B12 65%);color:#F4F7FF;min-height:100vh;padding:24px 16px 80px}
-                .hero{text-align:center;margin:10px 0 18px}
-                .title{font-size:24px;font-weight:800;letter-spacing:-.02em;background:linear-gradient(90deg,#9AF5E1,#65D6F2);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-                .sub{font-size:12px;color:#8E9BB8;margin-top:4px}
+                html,body{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}
+                body{background:radial-gradient(circle at 50% 0%,#132436 0%,#080B12 65%);color:#F4F7FF;min-height:100vh;padding:18px 16px 96px}
+                .hero{text-align:center;margin:6px 0 14px}
+                .title{font-size:23px;font-weight:800;letter-spacing:-.02em;background:linear-gradient(90deg,#9AF5E1,#65D6F2);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+                .sub{font-size:11.5px;color:#8E9BB8;margin-top:3px}
                 .sbox{background:#111726;border:1.5px solid rgba(132,230,208,.35);border-radius:18px;padding:12px;box-shadow:0 12px 30px rgba(0,0,0,.45)}
                 .row{display:flex;gap:8px}
-                input{flex:1;background:#080B14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:12px 13px;color:#fff;font-size:15px;outline:none}
+                input{flex:1;background:#080B14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:11px 13px;color:#fff;font-size:14.5px;outline:none}
                 input:focus{border-color:#84E6D0}
                 button{background:linear-gradient(90deg,#9AF5E1,#4DC7E8);color:#051B17;border:0;border-radius:12px;padding:0 16px;font-weight:800;font-size:13.5px}
                 .engs{display:flex;gap:6px;overflow-x:auto;margin-top:10px;padding-bottom:2px}
                 .epill{padding:6px 11px;border-radius:999px;font-size:11.5px;font-weight:700;background:#172034;color:#A7B3CE;border:1px solid rgba(255,255,255,.08);white-space:nowrap}
                 .epill.active{background:rgba(132,230,208,.18);color:#9AF5E1;border-color:#84E6D0}
-                .sso{display:block;margin:14px 0;padding:12px 14px;border-radius:14px;background:linear-gradient(90deg,rgba(154,245,225,.12),rgba(77,199,232,.10));border:1px solid rgba(132,230,208,.32);color:#9AF5E1;font-size:12px;font-weight:700;text-decoration:none}
-                .sec{font-size:10.5px;font-weight:800;letter-spacing:.08em;color:#6E7A96;margin:16px 2px 9px;text-transform:uppercase}
+                .vault{margin:13px 0;padding:11px 12px;border-radius:15px;background:rgba(17,23,38,.9);border:1px solid rgba(132,230,208,.28)}
+                .vhdr{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;font-weight:700;color:#9AF5E1;margin-bottom:8px}
+                .vhdr a{color:#7CC4F5;text-decoration:none;font-size:11px}
+                .accts{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+                .acct{padding:5px 10px;border-radius:999px;font-size:11px;font-weight:600;background:#151D30;color:#9AA5C4;border:1px solid rgba(255,255,255,.1);text-decoration:none;white-space:nowrap}
+                .acct.ok{background:rgba(132,230,208,.15);color:#9AF5E1;border-color:rgba(132,230,208,.45)}
+                .qbar{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:4px}
+                .qbtn{padding:9px 6px;background:#12192B;border:1px solid rgba(255,255,255,.09);border-radius:12px;color:#D7E0F5;text-decoration:none;font-size:11.5px;font-weight:700;text-align:center}
+                .sec{font-size:10.5px;font-weight:800;letter-spacing:.08em;color:#6E7A96;margin:15px 2px 8px;text-transform:uppercase}
                 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
-                .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:13px 6px;background:#111726;border:1px solid rgba(255,255,255,.08);border-radius:14px;color:#E6ECFA;text-decoration:none;font-size:11.5px;font-weight:600;text-align:center}
-                .ico{font-size:20px}
+                .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:12px 6px;background:#111726;border:1px solid rgba(255,255,255,.08);border-radius:14px;color:#E6ECFA;text-decoration:none;font-size:11px;font-weight:600;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+                .ico{font-size:19px}
               </style>
             </head>
             <body>
               <div class="hero">
                 <div class="title">Kestrel Browser</div>
-                <div class="sub">Search Engine · IDM Video Grabber · Magnet &amp; Mirror Downloader</div>
+                <div class="sub">AdShield+ · Bookmarks &amp; History · Account Vault · IDM Grabber</div>
               </div>
               <form class="sbox" onsubmit="doSearch(event)">
                 <div class="row">
@@ -3840,7 +3971,21 @@ class MainActivity : AppCompatActivity() {
                 </div>
               </form>
 
-              <a class="sso" href="kestrel://sso">$ssoBadge</a>
+              <div class="vault">
+                <div class="vhdr">
+                  <span>🔑 Connected Accounts ($connectedCount/${statuses.size})</span>
+                  <a href="kestrel://accounts">Manage Data ›</a>
+                </div>
+                <div class="accts">$accountChipsHtml</div>
+              </div>
+
+              <div class="qbar">
+                <a class="qbtn" href="kestrel://bookmarks">⭐ Bookmarks (${browserBookmarks.size})</a>
+                <a class="qbtn" href="kestrel://history">🕒 History (${browserHistory.size})</a>
+                <a class="qbtn" href="kestrel://accounts">👤 Account Data</a>
+              </div>
+
+              $savedBmHtml
 
               <div class="sec">Video, Social &amp; Cloud Apps</div>
               <div class="grid">
@@ -3883,7 +4028,10 @@ class MainActivity : AppCompatActivity() {
             </html>
         """.trimIndent()
         currentBrowserPageUrl = ""
+        currentBrowserPageTitle = "Kestrel Browser"
         browserUrlBar.setText("")
+        syncBookmarkStarIcon()
+        updateFloatingGrabberBadge()
         browserWebView.loadDataWithBaseURL("https://kestrel.local/", html, "text/html", "UTF-8", null)
     }
 
@@ -3905,6 +4053,605 @@ class MainActivity : AppCompatActivity() {
         }
         browserUrlBar.setText(finalUrl)
         browserWebView.loadUrl(finalUrl)
+    }
+
+    // =========================================================================
+    // Advanced Browser Hub: Bookmarks, History, Account Data & Cosmetic AdShield+
+    // =========================================================================
+
+    private fun syncBookmarkStarIcon() {
+        if (!::browserStarBtn.isInitialized) return
+        val cur = currentBrowserPageUrl.trim()
+        val starred = cur.isNotEmpty() && browserBookmarks.any { it.url.equals(cur, ignoreCase = true) }
+        browserStarBtn.text = if (starred) "★" else "☆"
+        browserStarBtn.setTextColor(Color.parseColor(if (starred) "#FFD580" else "#A7ADC0"))
+    }
+
+    private fun toggleCurrentPageBookmark() {
+        val url = currentBrowserPageUrl.trim()
+        if (url.isEmpty() || url.startsWith("https://kestrel.local")) {
+            showBrowserHubSheet(initialTab = 0)
+            return
+        }
+        val existingIdx = browserBookmarks.indexOfFirst { it.url.equals(url, ignoreCase = true) }
+        if (existingIdx >= 0) {
+            browserBookmarks.removeAt(existingIdx)
+            saveBrowserBookmarks()
+            syncBookmarkStarIcon()
+            Toast.makeText(this, "Removed from Bookmarks", Toast.LENGTH_SHORT).show()
+        } else {
+            val title = currentBrowserPageTitle.trim().ifBlank { StandaloneEngine.guessTitleFromUrl(url) }
+            browserBookmarks.add(0, BookmarkEntry(title = title, url = url))
+            saveBrowserBookmarks()
+            syncBookmarkStarIcon()
+            Toast.makeText(this, "⭐ Saved to Bookmarks: $title", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun saveBrowserBookmarks() {
+        runCatching {
+            val arr = JSONArray()
+            browserBookmarks.take(200).forEach { b ->
+                arr.put(JSONObject().apply {
+                    put("title", b.title)
+                    put("url", b.url)
+                    put("addedAt", b.addedAt)
+                })
+            }
+            File(filesDir, "kestrel_browser_bookmarks.json").writeText(arr.toString())
+        }
+    }
+
+    private fun loadBrowserBookmarks() {
+        browserBookmarks.clear()
+        val f = File(filesDir, "kestrel_browser_bookmarks.json")
+        if (!f.exists()) {
+            // Seed helpful default bookmarks on first run
+            browserBookmarks.addAll(
+                listOf(
+                    BookmarkEntry("YouTube", "https://m.youtube.com"),
+                    BookmarkEntry("Instagram", "https://www.instagram.com"),
+                    BookmarkEntry("Internet Archive", "https://archive.org"),
+                    BookmarkEntry("GitHub", "https://github.com")
+                )
+            )
+            saveBrowserBookmarks()
+            return
+        }
+        runCatching {
+            val arr = JSONArray(f.readText())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val u = o.optString("url")
+                if (u.isNotBlank()) {
+                    browserBookmarks.add(
+                        BookmarkEntry(
+                            title = o.optString("title", u),
+                            url = u,
+                            addedAt = o.optLong("addedAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun recordBrowserHistoryVisit(rawTitle: String, rawUrl: String) {
+        if (browserIncognitoMode) return
+        val u = rawUrl.trim()
+        if (u.isEmpty() || u.startsWith("data:") || u.startsWith("https://kestrel.local")) return
+        val cleanTitle = rawTitle.trim().ifBlank { StandaloneEngine.guessTitleFromUrl(u) }
+        browserHistory.removeAll { it.url.equals(u, ignoreCase = true) }
+        browserHistory.add(0, HistoryEntry(title = cleanTitle, url = u, visitedAt = System.currentTimeMillis()))
+        while (browserHistory.size > 250) {
+            browserHistory.removeAt(browserHistory.lastIndex)
+        }
+        uiScope.launch(Dispatchers.IO) { saveBrowserHistory() }
+    }
+
+    private fun saveBrowserHistory() {
+        runCatching {
+            val arr = JSONArray()
+            browserHistory.take(250).forEach { h ->
+                arr.put(JSONObject().apply {
+                    put("title", h.title)
+                    put("url", h.url)
+                    put("visitedAt", h.visitedAt)
+                })
+            }
+            File(filesDir, "kestrel_browser_history.json").writeText(arr.toString())
+        }
+    }
+
+    private fun loadBrowserHistory() {
+        browserHistory.clear()
+        val f = File(filesDir, "kestrel_browser_history.json")
+        if (!f.exists()) return
+        runCatching {
+            val arr = JSONArray(f.readText())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val u = o.optString("url")
+                if (u.isNotBlank()) {
+                    browserHistory.add(
+                        HistoryEntry(
+                            title = o.optString("title", u),
+                            url = u,
+                            visitedAt = o.optLong("visitedAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Multi-layer DOM Cosmetic Ad, Sponsored Banner & Clickjacking Overlay Blocker!
+     * Runs alongside network-level blocking without touching OAuth / Instagram / Google login forms.
+     */
+    private fun injectCosmeticAdShieldScript(view: WebView?) {
+        if (view == null) return
+        val js = """
+            (function() {
+              if (window.__kestrelAdShieldInstalled) return;
+              window.__kestrelAdShieldInstalled = true;
+              try {
+                var style = document.createElement('style');
+                style.id = 'kestrel-adshield-css';
+                style.textContent = [
+                  'ins.adsbygoogle, [id^="div-gpt-ad"], [id^="google_ads_iframe"], iframe[src*="doubleclick.net"],',
+                  'iframe[src*="googlesyndication"], iframe[src*="adnxs.com"], iframe[src*="exoclick"],',
+                  'iframe[src*="popads"], iframe[src*="adsterra"], [class*="taboola"], [id*="taboola"],',
+                  '[class*="outbrain"], [id*="outbrain"], [class*="mgid"], a[href*="popads.net"],',
+                  'a[href*="propellerads"], ytm-promoted-sparkles-web-renderer, ytm-companion-ad-renderer,',
+                  'ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, .ytp-ad-overlay-container,',
+                  '.ad-showing .video-ads { display: none !important; visibility: hidden !important; height: 0 !important; pointer-events: none !important; }'
+                ].join(' ');
+                (document.head || document.documentElement).appendChild(style);
+
+                // Auto-skip YouTube video pre-roll ads & mute ad playback
+                setInterval(function() {
+                  var skipBtn = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button');
+                  if (skipBtn) { try { skipBtn.click(); } catch(_){} }
+                  var player = document.querySelector('#movie_player.ad-showing video, .ad-showing video');
+                  if (player && isFinite(player.duration) && player.duration > 0 && player.duration < 120) {
+                    player.muted = true;
+                    player.currentTime = player.duration;
+                  }
+                  // Remove transparent full-screen clickjacking popunder divs placed over video players
+                  var overlays = document.querySelectorAll('div[style*="z-index: 2147483647"], div[style*="z-index:2147483647"]');
+                  for (var i = 0; i < overlays.length; i++) {
+                    var el = overlays[i];
+                    if (el.innerText !== '⬇ Download Video' && el.offsetWidth >= window.innerWidth * 0.85 && el.offsetHeight >= window.innerHeight * 0.75) {
+                      var bg = window.getComputedStyle(el).backgroundColor || '';
+                      if (bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') {
+                        el.remove();
+                      }
+                    }
+                  }
+                }, 900);
+              } catch (_) {}
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(js, null)
+    }
+
+    /**
+     * Unified Browser Hub Sheet (`⋮` menu):
+     * Tab 0 = ⭐ Bookmarks
+     * Tab 1 = 🕒 History
+     * Tab 2 = 👤 Account Data & Sign-In Vault (Instagram, Google/YouTube, Facebook, X, TikTok, Reddit, GitHub)
+     * Tab 3 = 🛠 Browser Tools (Find in Page, Copy/Share Link, Scan Page Links, Incognito Mode, Export Cookies, Clear Data)
+     */
+    private fun showBrowserHubSheet(initialTab: Int = 0) {
+        val sheet = BottomSheetDialog(this)
+
+        val stickyHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(16), dp(8))
+            background = roundedRect("#141A2B", 0)
+        }
+        val hdrRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+        }
+        titleCol.addView(TextView(this).apply {
+            text = "🌐 Kestrel Browser Hub"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F4F7FF"))
+        })
+        titleCol.addView(TextView(this).apply {
+            val incogLbl = if (browserIncognitoMode) " · 🕶 Incognito ON" else ""
+            text = "🛡 $adBlockedCountSession ads/trackers blocked$incogLbl"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#84E6D0"))
+            setPadding(0, dp(2), 0, 0)
+        })
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 15.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#C7D0E8"))
+            background = roundedRect("#1D253B", dp(999), "#28FFFFFF")
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener { sheet.dismiss() }
+        }
+        hdrRow.addView(titleCol)
+        hdrRow.addView(closeBtn)
+        stickyHeader.addView(hdrRow)
+
+        val tabStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = roundedRect("#0E1322", dp(12), "#1FFFFFFF")
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) }
+        }
+        val tabLabels = listOf("⭐ Bookmarks", "🕒 History", "👤 Accounts", "🛠 Tools")
+        val tabViews = mutableListOf<TextView>()
+        val bodyCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(26))
+        }
+
+        fun renderHubTab(idx: Int) {
+            tabViews.forEachIndexed { i, tv -> styleNavTab(tv, i == idx) }
+            bodyCol.removeAllViews()
+            when (idx) {
+                0 -> { // BOOKMARKS
+                    val curUrl = currentBrowserPageUrl.trim()
+                    if (curUrl.isNotEmpty() && !curUrl.startsWith("https://kestrel.local")) {
+                        val isStarred = browserBookmarks.any { it.url.equals(curUrl, ignoreCase = true) }
+                        bodyCol.addView(Button(this).apply {
+                            text = if (isStarred) "★ Remove Current Page Bookmark" else "☆ Bookmark Current Page"
+                            isAllCaps = false
+                            textSize = 12.5f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.parseColor("#061C18"))
+                            background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(12))
+                            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
+                            setOnClickListener {
+                                toggleCurrentPageBookmark()
+                                renderHubTab(0)
+                            }
+                        })
+                    }
+                    if (browserBookmarks.isEmpty()) {
+                        bodyCol.addView(TextView(this).apply {
+                            text = "No bookmarks yet. Tap ☆ in the address bar on any site to save it here!"
+                            textSize = 12.5f
+                            setTextColor(Color.parseColor("#8A94B0"))
+                            setPadding(dp(6), dp(24), dp(6), dp(24))
+                        })
+                    } else {
+                        browserBookmarks.forEach { bm ->
+                            val row = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                background = roundedRect("#111728", dp(13), "#22FFFFFF")
+                                setPadding(dp(13), dp(10), dp(10), dp(10))
+                                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                                setOnClickListener {
+                                    sheet.dismiss()
+                                    switchTab(Tab.BROWSER)
+                                    navigateBrowserTo(bm.url)
+                                }
+                            }
+                            val info = LinearLayout(this).apply {
+                                orientation = LinearLayout.VERTICAL
+                                layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                            }
+                            info.addView(TextView(this).apply {
+                                text = "⭐ ${bm.title}"
+                                textSize = 13f
+                                typeface = Typeface.DEFAULT_BOLD
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                                setTextColor(Color.parseColor("#F4F7FF"))
+                            })
+                            info.addView(TextView(this).apply {
+                                text = bm.url
+                                textSize = 11f
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.MIDDLE
+                                setTextColor(Color.parseColor("#7D87A3"))
+                            })
+                            row.addView(info)
+                            row.addView(smallActionBtn("Del", "#F88BA0") {
+                                browserBookmarks.remove(bm)
+                                saveBrowserBookmarks()
+                                syncBookmarkStarIcon()
+                                renderHubTab(0)
+                            })
+                            bodyCol.addView(row)
+                        }
+                    }
+                }
+                1 -> { // HISTORY
+                    if (browserHistory.isNotEmpty()) {
+                        val clearHistBtn = Button(this).apply {
+                            text = "🗑 Clear All Browsing History (${browserHistory.size})"
+                            isAllCaps = false
+                            textSize = 12f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.parseColor("#F88BA0"))
+                            background = roundedRect("#241520", dp(11), "#4DF88BA0")
+                            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
+                            setOnClickListener {
+                                browserHistory.clear()
+                                saveBrowserHistory()
+                                if (::browserWebView.isInitialized) browserWebView.clearHistory()
+                                Toast.makeText(this@MainActivity, "Cleared browsing history", Toast.LENGTH_SHORT).show()
+                                renderHubTab(1)
+                            }
+                        }
+                        bodyCol.addView(clearHistBtn)
+                    }
+                    if (browserHistory.isEmpty()) {
+                        bodyCol.addView(TextView(this).apply {
+                            text = if (browserIncognitoMode) "🕶 Incognito Mode is active — history is not recorded." else "Your browsing history is empty."
+                            textSize = 12.5f
+                            setTextColor(Color.parseColor("#8A94B0"))
+                            setPadding(dp(6), dp(24), dp(6), dp(24))
+                        })
+                    } else {
+                        val sdf = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.US)
+                        browserHistory.take(80).forEach { h ->
+                            val row = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                background = roundedRect("#111728", dp(13), "#1FFFFFFF")
+                                setPadding(dp(13), dp(10), dp(10), dp(10))
+                                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(7) }
+                                setOnClickListener {
+                                    sheet.dismiss()
+                                    switchTab(Tab.BROWSER)
+                                    navigateBrowserTo(h.url)
+                                }
+                            }
+                            val info = LinearLayout(this).apply {
+                                orientation = LinearLayout.VERTICAL
+                                layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                            }
+                            info.addView(TextView(this).apply {
+                                text = h.title
+                                textSize = 12.5f
+                                typeface = Typeface.DEFAULT_BOLD
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                                setTextColor(Color.parseColor("#EEF0F7"))
+                            })
+                            info.addView(TextView(this).apply {
+                                text = "${sdf.format(java.util.Date(h.visitedAt))}  ·  ${h.url}"
+                                textSize = 10.5f
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                                setTextColor(Color.parseColor("#7D87A3"))
+                            })
+                            row.addView(info)
+                            row.addView(smallActionBtn("✕", "#8A94B0") {
+                                browserHistory.remove(h)
+                                saveBrowserHistory()
+                                renderHubTab(1)
+                            })
+                            bodyCol.addView(row)
+                        }
+                    }
+                }
+                2 -> { // ACCOUNT DATA & SIGN-IN VAULT
+                    bodyCol.addView(TextView(this).apply {
+                        text = "How Kestrel Unified Sign-In Works:\n" +
+                            "• Signing into Google automatically logs you into YouTube, Google Drive & enables 1-tap 'Continue with Google' on X, TikTok & Reddit.\n" +
+                            "• Meta (Instagram / Threads / Facebook) uses separate security cookies — tap Connect next to Instagram below once, and Kestrel keeps you logged in across both Browser & Reels/Story downloads!"
+                        textSize = 11.5f
+                        setLineSpacing(dp(2).toFloat(), 1f)
+                        setTextColor(Color.parseColor("#9AA5C4"))
+                        background = roundedRect("#0E1525", dp(13), "#2884E6D0")
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
+                    })
+
+                    val statuses = StandaloneEngine.getDetailedAccountStatuses(this)
+                    statuses.forEach { st ->
+                        val card = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            background = roundedRect("#111728", dp(14), if (st.connected) "#3884E6D0" else "#20FFFFFF")
+                            setPadding(dp(13), dp(11), dp(13), dp(11))
+                            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                        }
+                        val top = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                        }
+                        top.addView(TextView(this).apply {
+                            text = "${st.icon}  ${st.title}"
+                            textSize = 13.5f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.parseColor("#F4F7FF"))
+                            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+                        })
+                        top.addView(TextView(this).apply {
+                            text = if (st.connected) "🟢 Signed In" else "⚪ Not Signed In"
+                            textSize = 11f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.parseColor(if (st.connected) "#9AF5E1" else "#8A94B0"))
+                        })
+                        card.addView(top)
+                        card.addView(TextView(this).apply {
+                            text = st.detail
+                            textSize = 11f
+                            setTextColor(Color.parseColor("#8A94B0"))
+                            setPadding(0, dp(4), 0, dp(8))
+                        })
+                        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                        btnRow.addView(smallActionBtn(if (st.connected) "Open ${st.title.substringBefore(' ')}" else "🔑 Sign In", "#9AF5E1") {
+                            sheet.dismiss()
+                            if (st.connected) {
+                                switchTab(Tab.BROWSER)
+                                navigateBrowserTo(st.homeUrl)
+                            } else {
+                                showSocialAccountsSheet(st.loginUrl)
+                            }
+                        })
+                        if (st.connected) {
+                            btnRow.addView(smallActionBtn("Sign Out", "#F88BA0") {
+                                StandaloneEngine.clearDomainCookies(this@MainActivity, st.domain, st.targetUrls)
+                                updateHeaderEngineBadge(true)
+                                Toast.makeText(this@MainActivity, "Signed out of ${st.title}", Toast.LENGTH_SHORT).show()
+                                renderHubTab(2)
+                            })
+                        }
+                        card.addView(btnRow)
+                        bodyCol.addView(card)
+                    }
+
+                    // Import / Export Cookies Row
+                    val ioRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) }
+                    }
+                    val importBtn = Button(this).apply {
+                        text = "📥 Import cookies.txt"
+                        isAllCaps = false
+                        textSize = 12f
+                        setTextColor(Color.parseColor("#EEF0F7"))
+                        background = roundedRect("#1B2338", dp(11), "#28FFFFFF")
+                        setOnClickListener {
+                            sheet.dismiss()
+                            pickCookiesLauncher.launch("*/*")
+                        }
+                    }
+                    val exportBtn = Button(this).apply {
+                        text = "📤 Export cookies.txt"
+                        isAllCaps = false
+                        textSize = 12f
+                        setTextColor(Color.parseColor("#84E6D0"))
+                        background = roundedRect("#13252B", dp(11), "#3384E6D0")
+                        setOnClickListener {
+                            val count = StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity)
+                            val outFile = File(getSavedDownloadDir(), "kestrel_exported_cookies.txt")
+                            runCatching {
+                                outFile.parentFile?.mkdirs()
+                                StandaloneEngine.cookiesFile(this@MainActivity).copyTo(outFile, overwrite = true)
+                                Toast.makeText(this@MainActivity, "Exported $count cookies to ${outFile.absolutePath}", Toast.LENGTH_LONG).show()
+                            }.onFailure {
+                                Toast.makeText(this@MainActivity, "No cookies to export yet", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    ioRow.addView(importBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+                    ioRow.addView(exportBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                    bodyCol.addView(ioRow)
+                }
+                3 -> { // BROWSER TOOLS
+                    // Find in Page bar
+                    bodyCol.addView(fieldLabel("Find Text on Current Webpage"))
+                    val findRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
+                    }
+                    val findInput = styledInput("", "Type word to highlight on page…").apply { setSingleLine(true) }
+                    val findBtn = Button(this).apply {
+                        text = "Find"
+                        isAllCaps = false
+                        textSize = 12.5f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.parseColor("#061C18"))
+                        background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(11))
+                        setOnClickListener {
+                            val q = findInput.text.toString().trim()
+                            if (q.isNotEmpty() && ::browserWebView.isInitialized) {
+                                browserWebView.findAllAsync(q)
+                                Toast.makeText(this@MainActivity, "Highlighting '$q' on page", Toast.LENGTH_SHORT).show()
+                                sheet.dismiss()
+                            }
+                        }
+                    }
+                    findRow.addView(findInput, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+                    findRow.addView(findBtn, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+                    bodyCol.addView(findRow)
+
+                    bodyCol.addView(buildSettingsToggleRow(
+                        "🕶 Incognito / Private Browsing",
+                        "Pause browsing history & automatic cookie-vault saving during this session",
+                        browserIncognitoMode
+                    ) {
+                        browserIncognitoMode = it
+                        Toast.makeText(this, if (it) "Incognito Mode ON" else "Incognito Mode OFF", Toast.LENGTH_SHORT).show()
+                    })
+
+                    val actions = listOf<Pair<String, () -> Unit>>(
+                        "↻ Reload Current Page" to {
+                            sheet.dismiss()
+                            if (currentBrowserPageUrl.isBlank()) loadBrowserHomeStartPage() else browserWebView.reload()
+                        },
+                        "⬆ Scroll Page Back to Top" to {
+                            sheet.dismiss()
+                            browserWebView.scrollTo(0, 0)
+                            browserWebView.evaluateJavascript("window.scrollTo({top:0,behavior:'smooth'});", null)
+                        },
+                        "🔗 Copy & Share Current Page URL" to {
+                            val u = currentBrowserPageUrl.ifBlank { browserUrlBar.text.toString() }
+                            if (u.isNotBlank()) {
+                                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("URL", u))
+                                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, u)
+                                }, "Share Link"))
+                            }
+                            sheet.dismiss()
+                        },
+                        "🧲 Scan Page for All Magnet / File / Mirror Links" to {
+                            sheet.dismiss()
+                            scanWebpageForDownloadLinks()
+                        },
+                        "⬇ Grab Video / Audio from Current Page" to {
+                            sheet.dismiss()
+                            showGrabbedStreamsSheet()
+                        },
+                        "🧹 Clear WebView Cache (Keep Logins)" to {
+                            browserWebView.clearCache(true)
+                            Toast.makeText(this, "Cleared Browser image & script cache (logins preserved)!", Toast.LENGTH_SHORT).show()
+                            sheet.dismiss()
+                        },
+                        "⚙ Open Full Kestrel App Settings" to {
+                            sheet.dismiss()
+                            showRichSettingsSheet()
+                        }
+                    )
+                    actions.forEach { (lbl, act) ->
+                        bodyCol.addView(Button(this).apply {
+                            text = lbl
+                            isAllCaps = false
+                            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                            textSize = 12.5f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.parseColor("#EEF0F7"))
+                            background = roundedRect("#12192B", dp(12), "#22FFFFFF")
+                            setPadding(dp(14), dp(11), dp(14), dp(11))
+                            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                            setOnClickListener { act() }
+                        })
+                    }
+                }
+            }
+        }
+
+        tabLabels.forEachIndexed { idx, lbl ->
+            val tv = createNavTab(lbl) { renderHubTab(idx) }.apply { textSize = 11.5f }
+            tabViews.add(tv)
+            tabStrip.addView(tv, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        stickyHeader.addView(tabStrip)
+        renderHubTab(initialTab.coerceIn(0, 3))
+
+        attachScrollableSheet(sheet, bodyCol, stickyHeader = stickyHeader)
+        sheet.show()
     }
 
     /**
@@ -3950,12 +4697,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateFloatingGrabberBadge() {
-        if (!::grabberFloatingText.isInitialized) return
+        if (!::grabberFloatingText.isInitialized || !::grabberFloatingPill.isInitialized) return
+        val onRealWebpage = currentBrowserPageUrl.isNotBlank() && !currentBrowserPageUrl.startsWith("https://kestrel.local")
+        grabberFloatingPill.visibility = if (onRealWebpage) View.VISIBLE else View.GONE
         val count = detectedBrowserMedia.size
         grabberFloatingText.text = if (count > 0) {
             "⬇ Download Video ($count)"
         } else {
-            "⬇ Download This Video"
+            "⬇ Download Video"
         }
     }
 
@@ -4946,9 +5695,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun isBlockedAdOrTrackerUrl(rawUrl: String): Boolean {
-        val host = runCatching { Uri.parse(rawUrl).host?.lowercase().orEmpty() }.getOrDefault("")
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase().orEmpty()
         if (host.isEmpty()) return false
-        return AD_BLOCK_DOMAINS.any { host == it || host.endsWith(".$it") }
+        // NEVER block OAuth / Identity / Login CDN hosts (Google, Instagram, Facebook, X, TikTok, Reddit, GitHub)!
+        if (OAUTH_SAFE_DOMAINS.any { host == it || host.endsWith(".$it") }) {
+            val lowerPath = uri.path?.lowercase().orEmpty()
+            // Only block YouTube's dedicated ad-ping endpoints while keeping YouTube playback & auth intact
+            if ((host.endsWith("youtube.com") || host.endsWith("googlevideo.com")) &&
+                (lowerPath.startsWith("/api/stats/ads") || lowerPath.startsWith("/pagead/") || lowerPath.contains("/ptracking"))
+            ) {
+                return true
+            }
+            return false
+        }
+        if (AD_BLOCK_DOMAINS.any { host == it || host.endsWith(".$it") }) return true
+        val lower = rawUrl.lowercase()
+        return AD_URL_PATTERNS.any { lower.contains(it) }
     }
 
     private fun persistTasks() {
@@ -5169,12 +5932,37 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_SEARCH_ENGINE = "browser_search_engine"
         private const val DEFAULT_URL = "http://127.0.0.1:8777"
 
+        private val OAUTH_SAFE_DOMAINS = setOf(
+            "instagram.com", "cdninstagram.com", "fbcdn.net", "facebook.com", "threads.net",
+            "accounts.google.com", "gstatic.com", "googleapis.com", "google.com", "youtube.com",
+            "ytimg.com", "googlevideo.com", "x.com", "twitter.com", "twimg.com", "tiktok.com",
+            "tiktokcdn.com", "reddit.com", "redd.it", "github.com", "githubusercontent.com",
+            "hcaptcha.com", "recaptcha.net"
+        )
+
         private val AD_BLOCK_DOMAINS = setOf(
-            "doubleclick.net", "googlesyndication.com", "googleadservices.com",
-            "adnxs.com", "popads.net", "popcash.net", "propellerads.com",
-            "exoclick.com", "juicyads.com", "trafficjunky.net", "adsterra.com",
-            "clickadu.com", "hilltopads.net", "taboola.com", "outbrain.com",
-            "zedo.com", "mgid.com", "revcontent.com", "bidvertiser.com"
+            "doubleclick.net", "googlesyndication.com", "googleadservices.com", "2mdn.net",
+            "adservice.google.com", "googletagmanager.com", "googletagservices.com",
+            "google-analytics.com", "adnxs.com", "popads.net", "popcash.net", "propellerads.com",
+            "exoclick.com", "exosrv.com", "syndication.exoclick.com", "juicyads.com",
+            "trafficjunky.net", "trafficstars.com", "adsterra.com", "adsterratools.com",
+            "highperformanceformat.com", "profitablecpmrate.com", "clickadu.com", "hilltopads.net",
+            "taboola.com", "outbrain.com", "zedo.com", "mgid.com", "revcontent.com",
+            "bidvertiser.com", "criteo.com", "criteo.net", "pubmatic.com", "rubiconproject.com",
+            "openx.net", "casalemedia.com", "moatads.com", "scorecardresearch.com",
+            "quantserve.com", "amazon-adsystem.com", "adsrvr.org", "smartadserver.com",
+            "teads.tv", "sharethrough.com", "sovrn.com", "lijit.com", "3lift.com",
+            "indexww.com", "yieldmo.com", "richaudience.com", "rtbhouse.com",
+            "a-ads.com", "coinzilla.com", "galaksion.com", "evadav.com", "pushground.com",
+            "mondiad.com", "rollerads.com", "admaven.com", "adcash.com", "onclickmax.com",
+            "onclkds.com", "onmarshtompor.com", "betweendigital.com", "adform.net",
+            "hotjar.com", "clarity.ms", "mixpanel.com", "amplitude.com", "branch.io",
+            "appsflyer.com", "adjust.com"
+        )
+
+        private val AD_URL_PATTERNS = listOf(
+            "/pagead/", "/ads/ga-audiences", "/adserver/", "/popunder", "/clickunder",
+            "ads.js", "popads.js", "adblock-detect", "/banner_ads/", "/sponsored_ads/"
         )
     }
 }
