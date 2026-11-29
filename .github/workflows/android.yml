@@ -69,12 +69,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > release_notes.md
-          Standalone All-in-One Android APK **v2.2** with **built-in IDM Video Grabber Browser + yt-dlp + FFmpeg + Aria2c** (no Termux or external server required!):
-          - **NEW — Built-in IDM Video Grabber Browser (`Browser` tab):** Browse any website inside Kestrel — a floating **`⬇ Download Video`** popup automatically appears right on top of videos (plus live HLS `.m3u8` / `.mpd` / `.mp4` network stream sniffing), so you never have to copy links!
+          Standalone All-in-One Android APK **v2.3** with **built-in IDM Video Grabber Browser + yt-dlp + FFmpeg + Aria2c** (no Termux or external server required!):
+          - **NEW — About Us Section (`ℹ` button & Settings):** Features developer contact cards for **Muhammad Rehan** (+923256981196) & **Muhammad Adnan** (+923096814886) with 1-tap Call & WhatsApp buttons
+          - **Built-in IDM Video Grabber Browser (`Browser` tab):** Browse any website inside Kestrel — a floating **`⬇ Download Video`** popup automatically appears right on top of videos (plus live HLS `.m3u8` / `.mpd` / `.mp4` network stream sniffing), so you never have to copy links!
           - **8K / 4K Media & MP3 (1,800+ Websites):** YouTube, Instagram, TikTok, X/Twitter, Reddit, Facebook, Vimeo, Dailymotion & embedded website players
           - **Instagram Login & Anonymous GraphQL Resolver:** Public Reels resolve automatically + 1-tap **Connect Instagram** session saver inside the app
           - **Standalone BitTorrent & 16x Direct Downloads:** Native `magnet:?` links, **+ .Torrent** file picker, and parallel direct file downloads
-          - **Flagship Safe-Area UI, Falcon Emblem Icon & Rich Settings Sheet** — saves directly to `/storage/emulated/0/Download/Kestrel`
 
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF

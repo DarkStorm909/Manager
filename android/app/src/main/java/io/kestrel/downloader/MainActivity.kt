@@ -380,6 +380,19 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showSocialAccountsSheet() }
         }
 
+        val aboutBtn = TextView(this).apply {
+            text = "ℹ"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#84E6D0"))
+            background = roundedRect("#131929", dp(12), "#26FFFFFF")
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+                marginEnd = dp(8)
+            }
+            setOnClickListener { showAboutUsSheet() }
+        }
+
         val settingsBtn = TextView(this).apply {
             text = "⚙"
             textSize = 17f
@@ -393,6 +406,7 @@ class MainActivity : AppCompatActivity() {
         headerBar.addView(logoCard)
         headerBar.addView(titleCol)
         headerBar.addView(igQuickBtn)
+        headerBar.addView(aboutBtn)
         headerBar.addView(settingsBtn)
         mainCol.addView(headerBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
@@ -1100,7 +1114,14 @@ class MainActivity : AppCompatActivity() {
 
         root.addView(fieldLabel("Optional PC / LAN Server URL (for PC / LAN tab)"))
         val remoteEdit = styledInput(getSavedServerUrl(), DEFAULT_URL)
-        root.addView(remoteEdit, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(20) })
+        root.addView(remoteEdit, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(18) })
+
+        // Section 6: About Us
+        root.addView(sectionHeader("ABOUT US"))
+        root.addView(
+            buildAboutUsCard(compact = true),
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(20) }
+        )
 
         // Save Button
         val saveBtn = Button(this).apply {
@@ -1128,6 +1149,166 @@ class MainActivity : AppCompatActivity() {
 
         sheet.setContentView(ScrollView(this).apply { addView(root) })
         sheet.show()
+    }
+
+    // =========================================================================
+    // About Us Sheet & Contact Cards (Muhammad Rehan & Muhammad Adnan)
+    // =========================================================================
+
+    private fun showAboutUsSheet() {
+        val sheet = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = gradientCard("#141A2C", "#0B0F1A", dp(26), "#3384E6D0")
+            setPadding(dp(20), dp(16), dp(20), dp(28))
+        }
+
+        root.addView(
+            View(this).apply { background = roundedRect("#40FFFFFF", dp(99)) },
+            LinearLayout.LayoutParams(dp(42), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(16)
+            }
+        )
+
+        // Brand Header Row
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(16))
+        }
+        val logoBox = FrameLayout(this).apply {
+            background = gradientCard("#162338", "#0D1322", dp(14), "#4084E6D0")
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(14) }
+        }
+        logoBox.addView(
+            ImageView(this).apply {
+                setImageResource(R.drawable.kestrel_logo)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            },
+            FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply {
+                val p = dp(4)
+                setMargins(p, p, p, p)
+            }
+        )
+        val brandTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+        }
+        brandTextCol.addView(TextView(this).apply {
+            text = "About Us"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F4F7FF"))
+        })
+        brandTextCol.addView(TextView(this).apply {
+            text = "Kestrel All-in-One Downloader · v2.3"
+            textSize = 12f
+            setTextColor(Color.parseColor("#84E6D0"))
+        })
+        brandRow.addView(logoBox)
+        brandRow.addView(brandTextCol)
+        root.addView(brandRow)
+
+        root.addView(buildAboutUsCard(compact = false))
+
+        val closeBtn = Button(this).apply {
+            text = "Close"
+            isAllCaps = false
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#061C18"))
+            background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(14))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                topMargin = dp(18)
+            }
+            setOnClickListener { sheet.dismiss() }
+        }
+        root.addView(closeBtn)
+
+        sheet.setContentView(ScrollView(this).apply { addView(root) })
+        sheet.show()
+    }
+
+    private fun buildAboutUsCard(compact: Boolean): LinearLayout {
+        val wrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val developers = listOf(
+            "Muhammad Rehan" to "+923256981196",
+            "Muhammad Adnan" to "+923096814886"
+        )
+
+        developers.forEachIndexed { idx, (personName, phone) ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedRect("#111728", dp(16), "#2884E6D0")
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                    if (idx < developers.lastIndex) bottomMargin = dp(10)
+                }
+            }
+
+            card.addView(TextView(this).apply {
+                text = personName
+                textSize = if (compact) 15f else 16.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#F4F7FF"))
+            })
+
+            card.addView(TextView(this).apply {
+                text = "Contact : $phone"
+                textSize = 13.5f
+                setTextColor(Color.parseColor("#84E6D0"))
+                setPadding(0, dp(4), 0, dp(10))
+            })
+
+            val actionsRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val callBtn = TextView(this).apply {
+                text = "📞  Call"
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor("#EEF0F7"))
+                background = roundedRect("#1C2438", dp(10), "#2EFFFFFF")
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener {
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")))
+                    }
+                }
+            }
+
+            val waBtn = TextView(this).apply {
+                text = "💬  WhatsApp"
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor("#061C18"))
+                background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(10))
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener {
+                    val digits = phone.trimStart('+')
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits")))
+                    }
+                }
+            }
+
+            actionsRow.addView(callBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+            actionsRow.addView(waBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.2f))
+            card.addView(actionsRow)
+
+            wrapper.addView(card)
+        }
+
+        return wrapper
     }
 
     private fun sectionHeader(title: String): TextView {

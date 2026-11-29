@@ -182,3 +182,12 @@ the files API and settings round-trips.
 - Speed limiting is enforced by aria2 broadly, not per connection, so a very low
   cap on a small file can still overshoot.
 - No queue reordering yet; jobs run in the order added.
+
+## About Us
+
+**Muhammad Rehan**  
+Contact : +923256981196
+
+**Muhammad Adnan**  
+Contact: +923096814886
+
