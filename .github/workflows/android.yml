@@ -69,12 +69,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > release_notes.md
-          Standalone All-in-One Android APK **v2.5** with **Full Magnet/InfoHash + Multi-Mirror Swarming, Built-in Multi-Engine Browser, Kestrel 1-Sign-In Hub & Batch/Checksum Tools**:
-          - **NEW — Magnet, InfoHash & Multi-Mirror Swarming (`🌐 + Add Mirror URLs`):** Full `magnet:?`, `.torrent`, and bare 40-char SHA-1 InfoHash support boosted by 25 public DHT trackers + WebSeeds (`ws=`), plus multi-server HTTP/FTP Mirror swarming with automatic dead-mirror failover
-          - **NEW — Built-in Browser with Multi-Search Engine (`🔍G` / `🦆` / `🦁` / `🅱` / `▶`):** Custom Kestrel Start Page + instant search engine switcher (Google, DuckDuckGo, Brave, Bing, YouTube), `‹`/`›`/`🏠`, Desktop/Mobile site toggle (`🖥`/`📱`), Ad Shield (`🛡`), automatic `magnet:?` click interception, and **1-tap Page Link Scanner (`🧲 Scan Page`)**
-          - **NEW — Kestrel Unified 1-Sign-In (`🔑`):** Sign in ONCE with Google or Meta inside Kestrel to automatically unlock YouTube, Google Drive, Continue-with-Google OAuth, Instagram, Threads, Facebook, X, TikTok & Reddit across the Browser, `yt-dlp`, and `Aria2c`
-          - **NEW — Batch Multi-Link Grabber (`📚 Batch`), SHA-256 / MD5 Checksum Verifier (`Hash`) & 1-Tap File Share**
-          - **Live Progress Bar & Real-Time Speed Meter + Foreground Background Service + Clip Trimmer (`✂`) + About Us (`ℹ`)**
+          Standalone All-in-One Android APK **v2.6** with **Pause & Resume Controls, Download Availability Status & Resume Support Status, Magnet + Multi-Mirror Swarming & IDM Browser**:
+          - **NEW — Pause & Resume Controls (`⏸ Pause` / `▶ Resume` / `Pause All` / `Resume All`):** Cleanly pause and resume active `yt-dlp` 8K/4K media streams, `Aria2c` BitTorrent / multi-connection downloads, and HTTP Range transfers from exact saved `.part` / `.aria2` bytes — including a `Pause All` button right inside the Android Foreground Notification!
+          - **NEW — Live Download Availability & Resume Support Badges:** Instant pre-download and queue-card status pills showing whether links are `🟢 Available Online`, `🧲 Swarm Ready`, `🔑 Sign-In Needed`, or `🔴 Unavailable / Offline`, alongside live `↻ Resume Supported` vs `⚠ No Resume Support` byte-range/piece detection
+          - **Magnet, InfoHash & Multi-Mirror Swarming (`🌐 + Add Mirror URLs`):** Full `magnet:?`, `.torrent`, and bare 40-char SHA-1 InfoHash support boosted by 25 public DHT trackers + WebSeeds (`ws=`), plus multi-server HTTP/FTP Mirror swarming
+          - **Built-in IDM Browser + Multi-Search Engine + Kestrel Unified 1-Sign-In (`🔑`) + Batch Grabber (`📚 Batch`) + SHA-256 / MD5 Checksums (`Hash`)**
 
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF

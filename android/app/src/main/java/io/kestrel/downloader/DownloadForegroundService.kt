@@ -38,6 +38,11 @@ class DownloadForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_PAUSE_ALL -> {
+                StandaloneEngine.pauseAllActive()
+                stopSelfCleanly()
+                return START_NOT_STICKY
+            }
             ACTION_CANCEL_ALL -> {
                 StandaloneEngine.cancelAllActive()
                 stopSelfCleanly()
@@ -107,6 +112,11 @@ class DownloadForegroundService : Service() {
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         val contentPi = PendingIntent.getActivity(this, 0, openIntent, piFlags)
 
+        val pauseIntent = Intent(this, DownloadForegroundService::class.java).apply {
+            action = ACTION_PAUSE_ALL
+        }
+        val pausePi = PendingIntent.getService(this, 2, pauseIntent, piFlags)
+
         val cancelIntent = Intent(this, DownloadForegroundService::class.java).apply {
             action = ACTION_CANCEL_ALL
         }
@@ -122,6 +132,7 @@ class DownloadForegroundService : Service() {
             .setOnlyAlertOnce(true)
             .setContentIntent(contentPi)
             .setProgress(100, progress.coerceIn(0, 100), indeterminate)
+            .addAction(android.R.drawable.ic_media_pause, "Pause All", pausePi)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel All", cancelPi)
             .build()
     }
@@ -131,6 +142,7 @@ class DownloadForegroundService : Service() {
         private const val NOTIF_ID = 8777
         const val ACTION_UPDATE = "io.kestrel.downloader.ACTION_UPDATE"
         const val ACTION_STOP = "io.kestrel.downloader.ACTION_STOP"
+        const val ACTION_PAUSE_ALL = "io.kestrel.downloader.ACTION_PAUSE_ALL"
         const val ACTION_CANCEL_ALL = "io.kestrel.downloader.ACTION_CANCEL_ALL"
 
         private const val EXTRA_TITLE = "extra_title"

@@ -251,6 +251,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        renderTasks(force = true)
         window.decorView.postDelayed({ checkClipboardForLinkBanner() }, 280L)
     }
 
@@ -819,13 +820,97 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#F4F7FF"))
         }
         val probeStatus = TextView(this).apply {
-            text = "Fetching file metadata & resolutions…"
+            text = "Checking download availability & resume support…"
             textSize = 12.5f
             setTextColor(Color.parseColor("#84E6D0"))
-            setPadding(0, dp(4), 0, dp(10))
+            setPadding(0, dp(4), 0, dp(8))
         }
         root.addView(headerTitle)
         root.addView(probeStatus)
+
+        // Live Download Availability Status + Resume Support Status Badges!
+        val statusBadgesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        val availabilityBadgeTv = TextView(this).apply {
+            text = if (detectedKind == TaskKind.TORRENT) "🧲 Swarm Ready" else "⏳ Checking Availability…"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor(if (detectedKind == TaskKind.TORRENT) "#D6C6FF" else "#9AA5C4"))
+            background = roundedRect("#141C2E", dp(9), "#28FFFFFF")
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+        val resumeBadgeTv = TextView(this).apply {
+            text = if (detectedKind == TaskKind.TORRENT) "🟢 Resume Supported" else "⏳ Checking Resume…"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor(if (detectedKind == TaskKind.TORRENT) "#9AF5E1" else "#9AA5C4"))
+            background = roundedRect("#141C2E", dp(9), "#28FFFFFF")
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+        statusBadgesRow.addView(
+            availabilityBadgeTv,
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        )
+        statusBadgesRow.addView(
+            resumeBadgeTv,
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+        )
+        root.addView(statusBadgesRow)
+
+        fun applyAvailabilityAndResumeUi(avail: AvailabilityStatus, availDetail: String, resCap: ResumeCapability, resDetail: String) {
+            when (avail) {
+                AvailabilityStatus.AVAILABLE -> {
+                    availabilityBadgeTv.text = "🟢 ${availDetail.ifBlank { "Available Online" }}"
+                    availabilityBadgeTv.setTextColor(Color.parseColor("#9AF5E1"))
+                    availabilityBadgeTv.background = roundedRect("#102824", dp(9), "#4D84E6D0")
+                }
+                AvailabilityStatus.SWARM_READY -> {
+                    availabilityBadgeTv.text = "🧲 ${availDetail.ifBlank { "Swarm Ready" }}"
+                    availabilityBadgeTv.setTextColor(Color.parseColor("#D6C6FF"))
+                    availabilityBadgeTv.background = roundedRect("#1D1633", dp(9), "#4DB49AFF")
+                }
+                AvailabilityStatus.LOGIN_REQUIRED -> {
+                    availabilityBadgeTv.text = "🔑 ${availDetail.ifBlank { "Sign-In Needed" }}"
+                    availabilityBadgeTv.setTextColor(Color.parseColor("#FFD580"))
+                    availabilityBadgeTv.background = roundedRect("#2B2112", dp(9), "#4DFFD580")
+                    availabilityBadgeTv.setOnClickListener {
+                        sheet.dismiss()
+                        showSocialAccountsSheet()
+                    }
+                }
+                AvailabilityStatus.UNAVAILABLE -> {
+                    availabilityBadgeTv.text = "🔴 ${availDetail.ifBlank { "Unavailable / Offline" }}"
+                    availabilityBadgeTv.setTextColor(Color.parseColor("#F88BA0"))
+                    availabilityBadgeTv.background = roundedRect("#2C141B", dp(9), "#4DF88BA0")
+                }
+                AvailabilityStatus.CHECKING -> {
+                    availabilityBadgeTv.text = "⏳ Checking Availability…"
+                    availabilityBadgeTv.setTextColor(Color.parseColor("#9AA5C4"))
+                }
+            }
+
+            when (resCap) {
+                ResumeCapability.SUPPORTED -> {
+                    resumeBadgeTv.text = "🟢 ${resDetail.ifBlank { "Resume Supported" }}"
+                    resumeBadgeTv.setTextColor(Color.parseColor("#84E6D0"))
+                    resumeBadgeTv.background = roundedRect("#102824", dp(9), "#4D84E6D0")
+                }
+                ResumeCapability.UNSUPPORTED -> {
+                    resumeBadgeTv.text = "🟠 ${resDetail.ifBlank { "No Resume Support" }}"
+                    resumeBadgeTv.setTextColor(Color.parseColor("#FFBE76"))
+                    resumeBadgeTv.background = roundedRect("#2B1F12", dp(9), "#4DFFBE76")
+                }
+                ResumeCapability.CHECKING -> {
+                    resumeBadgeTv.text = "⏳ Checking Resume…"
+                    resumeBadgeTv.setTextColor(Color.parseColor("#9AA5C4"))
+                }
+            }
+        }
 
         // Optional Probed Video Thumbnail Preview!
         var probedThumbUrl: String? = null
@@ -1117,15 +1202,28 @@ class MainActivity : AppCompatActivity() {
                 if (!info.thumbnailUrl.isNullOrBlank()) {
                     loadThumbnailInto(info.thumbnailUrl, previewThumbView, showWhenLoaded = true)
                 }
+                applyAvailabilityAndResumeUi(
+                    info.availability,
+                    info.availabilityDetail,
+                    info.resumeCapability,
+                    info.resumeDetail
+                )
                 refreshProbeSummaryLabel()
             }.onFailure {
-                val hint = if (StandaloneEngine.isInstagramUrl(rawUrl) && !StandaloneEngine.hasSavedCookies(this@MainActivity, "instagram")) {
+                val isIgNoCookie = StandaloneEngine.isInstagramUrl(rawUrl) && !StandaloneEngine.hasSavedCookies(this@MainActivity, "instagram")
+                val hint = if (isIgNoCookie) {
                     "Ready · Tip: tap 🔑 if Instagram asks for login"
                 } else {
                     "Ready to download (filename resolves automatically)"
                 }
                 probeStatus.text = hint
                 probeStatus.setTextColor(Color.parseColor("#A7ADC0"))
+                applyAvailabilityAndResumeUi(
+                    if (isIgNoCookie) AvailabilityStatus.LOGIN_REQUIRED else AvailabilityStatus.AVAILABLE,
+                    if (isIgNoCookie) "Sign-In Recommended" else "Ready Online",
+                    ResumeCapability.SUPPORTED,
+                    "Resume Supported"
+                )
             }
         }
 
@@ -1150,6 +1248,7 @@ class MainActivity : AppCompatActivity() {
                 .filter { it.isNotEmpty() }
                 .distinct()
             val selectedTotal = currentSelectedBytes()
+            val pInfo = probedInfoRef
             urlInput.setText("")
             sheet.dismiss()
             enqueueStandaloneDownload(
@@ -1168,7 +1267,11 @@ class MainActivity : AppCompatActivity() {
                 clipEnd = endTrim,
                 embedSubtitles = embedSubs && detectedKind == TaskKind.MEDIA,
                 thumbnailUrl = probedThumbUrl,
-                initialTotalBytes = selectedTotal
+                initialTotalBytes = selectedTotal,
+                initialAvailability = pInfo?.availability ?: AvailabilityStatus.CHECKING,
+                initialAvailabilityDetail = pInfo?.availabilityDetail.orEmpty(),
+                initialResumeCapability = pInfo?.resumeCapability ?: ResumeCapability.CHECKING,
+                initialResumeDetail = pInfo?.resumeDetail.orEmpty()
             )
         }
 
@@ -1310,7 +1413,11 @@ class MainActivity : AppCompatActivity() {
         clipEnd: String? = null,
         embedSubtitles: Boolean = false,
         thumbnailUrl: String? = null,
-        initialTotalBytes: Long = 0L
+        initialTotalBytes: Long = 0L,
+        initialAvailability: AvailabilityStatus = AvailabilityStatus.CHECKING,
+        initialAvailabilityDetail: String = "",
+        initialResumeCapability: ResumeCapability = ResumeCapability.CHECKING,
+        initialResumeDetail: String = ""
     ) {
         val normUrl = StandaloneEngine.normalizeMagnetOrUrl(url)
         val task = DownloadTask(
@@ -1333,26 +1440,65 @@ class MainActivity : AppCompatActivity() {
             clipEnd = clipEnd,
             embedSubtitles = embedSubtitles,
             thumbnailUrl = thumbnailUrl,
-            totalBytes = initialTotalBytes
+            totalBytes = initialTotalBytes,
+            availability = initialAvailability,
+            availabilityDetail = initialAvailabilityDetail,
+            resumeCapability = initialResumeCapability,
+            resumeDetail = initialResumeDetail
         )
         tasks.add(0, task)
         persistTasks()
         switchTab(Tab.DOWNLOADS)
         renderTasks(force = true)
-        syncForegroundNotification()
+        launchDownloadTaskWorker(task)
+    }
 
+    private fun pauseDownloadTask(task: DownloadTask) {
+        if (task.state !in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)) return
+        task.state = DownloadState.PAUSED
+        task.speedBytesPerSec = 0L
+        task.speedText = ""
+        task.etaSeconds = -1L
+        task.statusLine = "Paused · Tap ▶ Resume to continue"
+        StandaloneEngine.pauseDownload(task.id)
+        persistTasks()
+        renderTasks(force = true)
+        syncForegroundNotification()
+    }
+
+    private fun resumeDownloadTask(task: DownloadTask) {
+        if (task.state != DownloadState.PAUSED) return
+        task.errorMessage = null
+        task.state = DownloadState.QUEUED
+        task.statusLine = if (task.downloadedBytes > 0L) {
+            "Resuming from ${StandaloneEngine.formatBytes(task.downloadedBytes)}…"
+        } else {
+            "Resuming…"
+        }
+        persistTasks()
+        renderTasks(force = true)
+        launchDownloadTaskWorker(task)
+    }
+
+    private fun launchDownloadTaskWorker(task: DownloadTask) {
+        syncForegroundNotification()
         uiScope.launch {
             StandaloneEngine.runDownload(this@MainActivity, task) {
                 val now = System.currentTimeMillis()
-                val terminal = task.state in setOf(DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED)
-                if (now - lastRenderMs >= 250 || terminal) {
+                val settled = task.state in setOf(
+                    DownloadState.PAUSED,
+                    DownloadState.COMPLETE,
+                    DownloadState.ERROR,
+                    DownloadState.CANCELED
+                )
+                if (now - lastRenderMs >= 250 || settled) {
                     lastRenderMs = now
                     runOnUiThread {
                         renderTasks(force = true)
-                        if (terminal) persistTasks()
+                        if (settled) persistTasks()
                     }
                 }
-                if (now - lastNotifMs >= 750 || terminal) {
+                if (now - lastNotifMs >= 750 || settled) {
                     lastNotifMs = now
                     runOnUiThread { syncForegroundNotification() }
                 }
@@ -1998,9 +2144,60 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        // Global Queue Control Bar (Pause All / Resume All / Clear Finished) when applicable!
+        val activeTasks = tasks.filter {
+            it.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING)
+        }
+        val pausedTasks = tasks.filter { it.state == DownloadState.PAUSED }
+        val finishedTasks = tasks.filter {
+            it.state in setOf(DownloadState.COMPLETE, DownloadState.CANCELED, DownloadState.ERROR)
+        }
+        if (activeTasks.size + pausedTasks.size > 0 || finishedTasks.size > 1) {
+            val queueControlBar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundedRect("#0E1422", dp(13), "#1FFFFFFF")
+                setPadding(dp(12), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                    bottomMargin = dp(10)
+                }
+            }
+            val summaryLabel = buildList {
+                if (activeTasks.isNotEmpty()) add("${activeTasks.size} Active")
+                if (pausedTasks.isNotEmpty()) add("${pausedTasks.size} Paused")
+                if (finishedTasks.isNotEmpty()) add("${finishedTasks.size} Done")
+            }.joinToString(" · ")
+            queueControlBar.addView(TextView(this).apply {
+                text = summaryLabel
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#9AA5C4"))
+                layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+            })
+            if (activeTasks.isNotEmpty()) {
+                queueControlBar.addView(smallActionBtn("⏸ Pause All", "#FFD580") {
+                    activeTasks.forEach { pauseDownloadTask(it) }
+                })
+            }
+            if (pausedTasks.isNotEmpty()) {
+                queueControlBar.addView(smallActionBtn("▶ Resume All", "#9AF5E1") {
+                    pausedTasks.forEach { resumeDownloadTask(it) }
+                })
+            }
+            if (finishedTasks.size > 1 && activeTasks.isEmpty() && pausedTasks.isEmpty()) {
+                queueControlBar.addView(smallActionBtn("Clear History", "#8A94B0") {
+                    tasks.removeAll(finishedTasks.toSet())
+                    persistTasks()
+                    renderTasks(force = true)
+                })
+            }
+            tasksListLayout.addView(queueControlBar)
+        }
+
         for (task in tasks) {
             val borderHex = when (task.state) {
                 DownloadState.ERROR -> "#4DF88BA0"
+                DownloadState.PAUSED -> "#4DFFD580"
                 DownloadState.COMPLETE -> "#3884E6D0"
                 else -> "#24FFFFFF"
             }
@@ -2066,6 +2263,80 @@ class MainActivity : AppCompatActivity() {
             topRow.addView(badgeTv)
             card.addView(topRow)
 
+            // Download Availability Status + Resume Support Status Pill Row!
+            val statusCapRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                    topMargin = dp(7)
+                }
+            }
+            val (availText, availHex, availBg) = when (task.availability) {
+                AvailabilityStatus.AVAILABLE -> Triple(
+                    "🟢 ${task.availabilityDetail.ifBlank { "Available" }}",
+                    "#9AF5E1",
+                    "#102824"
+                )
+                AvailabilityStatus.SWARM_READY -> Triple(
+                    "🧲 ${task.availabilityDetail.ifBlank { "Swarm Ready" }}",
+                    "#D6C6FF",
+                    "#1D1633"
+                )
+                AvailabilityStatus.LOGIN_REQUIRED -> Triple(
+                    "🔑 ${task.availabilityDetail.ifBlank { "Sign-In Needed" }}",
+                    "#FFD580",
+                    "#2B2112"
+                )
+                AvailabilityStatus.UNAVAILABLE -> Triple(
+                    "🔴 ${task.availabilityDetail.ifBlank { "Unavailable" }}",
+                    "#F88BA0",
+                    "#2C141B"
+                )
+                AvailabilityStatus.CHECKING -> Triple(
+                    if (task.state == DownloadState.COMPLETE) "🟢 Saved Offline" else "⏳ Checking Link…",
+                    if (task.state == DownloadState.COMPLETE) "#9AF5E1" else "#9AA5C4",
+                    "#141C2E"
+                )
+            }
+            val (resText, resHex, resBg) = when (task.resumeCapability) {
+                ResumeCapability.SUPPORTED -> Triple(
+                    "↻ Resume Supported",
+                    "#84E6D0",
+                    "#102824"
+                )
+                ResumeCapability.UNSUPPORTED -> Triple(
+                    "⚠ No Resume Support",
+                    "#FFBE76",
+                    "#2B1F12"
+                )
+                ResumeCapability.CHECKING -> Triple(
+                    if (task.kind == TaskKind.TORRENT) "↻ Piece Resume" else "↻ Resume Ready",
+                    "#84E6D0",
+                    "#141C2E"
+                )
+            }
+            statusCapRow.addView(TextView(this).apply {
+                text = availText
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(Color.parseColor(availHex))
+                background = roundedRect(availBg, dp(6), "#24FFFFFF")
+                setPadding(dp(7), dp(3), dp(7), dp(3))
+                layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+            })
+            statusCapRow.addView(TextView(this).apply {
+                text = resText
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                setTextColor(Color.parseColor(resHex))
+                background = roundedRect(resBg, dp(6), "#24FFFFFF")
+                setPadding(dp(7), dp(3), dp(7), dp(3))
+            })
+            card.addView(statusCapRow)
+
             // Status + Combined Downloaded / Total File Size + Speed + Peers + ETA
             val metaParts = mutableListOf<String>()
             val liveSpeedLabel = when {
@@ -2082,7 +2353,7 @@ class MainActivity : AppCompatActivity() {
             }
             when (task.state) {
                 DownloadState.QUEUED, DownloadState.FETCHING -> {
-                    metaParts.add("Starting…")
+                    metaParts.add(task.statusLine.ifBlank { "Starting…" })
                     if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
                 }
                 DownloadState.DOWNLOADING -> {
@@ -2091,6 +2362,11 @@ class MainActivity : AppCompatActivity() {
                     if (liveSpeedLabel.isNotBlank()) metaParts.add("⬇ $liveSpeedLabel")
                     if (task.peersText.isNotBlank()) metaParts.add(task.peersText)
                     if (task.etaSeconds > 0) metaParts.add("ETA ${formatEta(task.etaSeconds)}")
+                }
+                DownloadState.PAUSED -> {
+                    metaParts.add("⏸ Paused (${"%.1f".format(task.progress)}%)")
+                    if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
+                    metaParts.add("Ready to Resume")
                 }
                 DownloadState.MERGING -> {
                     metaParts.add(task.statusLine)
@@ -2112,6 +2388,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(
                     when (task.state) {
                         DownloadState.ERROR -> Color.parseColor("#F88BA0")
+                        DownloadState.PAUSED -> Color.parseColor("#FFD580")
                         DownloadState.COMPLETE -> Color.parseColor("#9AF5E1")
                         else -> Color.parseColor("#9AA5C4")
                     }
@@ -2120,30 +2397,62 @@ class MainActivity : AppCompatActivity() {
             }
             card.addView(metaTv)
 
-            if (task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)) {
+            if (task.state in setOf(
+                    DownloadState.QUEUED,
+                    DownloadState.FETCHING,
+                    DownloadState.DOWNLOADING,
+                    DownloadState.PAUSED,
+                    DownloadState.MERGING
+                )
+            ) {
                 val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                     max = 1000
-                    val showIndeterminate = task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.MERGING) ||
-                        (task.progress <= 0f && task.downloadedBytes <= 0L)
+                    val showIndeterminate = task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.MERGING) &&
+                        task.progress <= 0f && task.downloadedBytes <= 0L
                     isIndeterminate = showIndeterminate
                     if (!showIndeterminate) {
                         progress = (task.progress * 10f).toInt().coerceIn(0, 1000)
                     }
-                    progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#84E6D0"))
-                    indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#84E6D0"))
+                    val tintHex = if (task.state == DownloadState.PAUSED) "#FFD580" else "#84E6D0"
+                    progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(tintHex))
+                    indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(tintHex))
                     progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#26FFFFFF"))
                 }
                 card.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(7)).apply { bottomMargin = dp(8) })
             }
 
-            // Action Buttons
+            // Action Buttons (Prominent ⏸ Pause, ▶ Resume, Cancel, Open, Share, Retry, Remove)
             val actRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
             }
-            if (task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)) {
-                actRow.addView(smallActionBtn("Cancel", "#F88BA0") {
-                    StandaloneEngine.cancelDownload(task.id)
+            if (task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING)) {
+                actRow.addView(smallActionBtn("⏸ Pause", "#FFD580") {
+                    pauseDownloadTask(task)
+                })
+            }
+            if (task.state == DownloadState.PAUSED) {
+                actRow.addView(smallActionBtn("▶ Resume", "#9AF5E1") {
+                    resumeDownloadTask(task)
+                })
+            }
+            if (task.state in setOf(
+                    DownloadState.QUEUED,
+                    DownloadState.FETCHING,
+                    DownloadState.DOWNLOADING,
+                    DownloadState.PAUSED,
+                    DownloadState.MERGING
+                )
+            ) {
+                actRow.addView(smallActionBtn("✕ Cancel", "#F88BA0") {
+                    if (task.state == DownloadState.PAUSED) {
+                        task.state = DownloadState.CANCELED
+                        task.statusLine = "Canceled"
+                        persistTasks()
+                        renderTasks(force = true)
+                    } else {
+                        StandaloneEngine.cancelDownload(task.id)
+                    }
                 })
             }
             if (task.state == DownloadState.COMPLETE && !task.outputPath.isNullOrBlank()) {
@@ -3778,6 +4087,10 @@ class MainActivity : AppCompatActivity() {
         runCatching {
             val arr = JSONArray()
             tasks.take(60).forEach { t ->
+                val persistedState = when (t.state) {
+                    DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED, DownloadState.PAUSED -> t.state.name
+                    else -> DownloadState.PAUSED.name // Interrupted active downloads safely recover as PAUSED!
+                }
                 val obj = JSONObject().apply {
                     put("id", t.id)
                     put("url", t.url)
@@ -3785,14 +4098,29 @@ class MainActivity : AppCompatActivity() {
                     put("kind", t.kind.name)
                     put("quality", t.quality)
                     put("audioOnly", t.audioOnly)
+                    put("container", t.container)
+                    put("connections", t.connections)
+                    put("speedLimit", t.speedLimit)
                     put("downloadDir", t.downloadDir)
-                    put("state", if (t.state in setOf(DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED)) t.state.name else DownloadState.CANCELED.name)
+                    put("localTorrentPath", t.localTorrentPath ?: "")
+                    put("refererUrl", t.refererUrl ?: "")
+                    put("customCookies", t.customCookies ?: "")
+                    put("clipStart", t.clipStart ?: "")
+                    put("clipEnd", t.clipEnd ?: "")
+                    put("embedSubtitles", t.embedSubtitles)
+                    put("mirrorUrls", JSONArray(t.mirrorUrls))
+                    put("extraTrackers", JSONArray(t.extraTrackers))
+                    put("state", persistedState)
                     put("progress", if (t.state == DownloadState.COMPLETE) 100.0 else t.progress.toDouble())
                     put("totalBytes", t.totalBytes)
                     put("downloadedBytes", t.downloadedBytes)
                     put("outputPath", t.outputPath ?: "")
                     put("thumbnailUrl", t.thumbnailUrl ?: "")
                     put("errorMessage", t.errorMessage ?: "")
+                    put("availability", t.availability.name)
+                    put("availabilityDetail", t.availabilityDetail)
+                    put("resumeCapability", t.resumeCapability.name)
+                    put("resumeDetail", t.resumeDetail)
                 }
                 arr.put(obj)
             }
@@ -3810,6 +4138,14 @@ class MainActivity : AppCompatActivity() {
                 val savedState = runCatching { DownloadState.valueOf(o.optString("state")) }
                     .getOrDefault(DownloadState.COMPLETE)
                 val outPath = o.optString("outputPath").takeIf { it.isNotBlank() }
+                val mirrors = mutableListOf<String>()
+                o.optJSONArray("mirrorUrls")?.let { ma ->
+                    for (j in 0 until ma.length()) ma.optString(j).takeIf { it.isNotBlank() }?.let { mirrors.add(it) }
+                }
+                val trackers = mutableListOf<String>()
+                o.optJSONArray("extraTrackers")?.let { ta ->
+                    for (j in 0 until ta.length()) ta.optString(j).takeIf { it.isNotBlank() }?.let { trackers.add(it) }
+                }
                 tasks.add(
                     DownloadTask(
                         id = o.optString("id", "hist_$i"),
@@ -3818,14 +4154,31 @@ class MainActivity : AppCompatActivity() {
                         kind = runCatching { TaskKind.valueOf(o.optString("kind")) }.getOrDefault(TaskKind.MEDIA),
                         quality = o.optString("quality", "best"),
                         audioOnly = o.optBoolean("audioOnly", false),
+                        container = o.optString("container", getSavedContainer()),
+                        connections = o.optInt("connections", getSavedConnections()).coerceIn(1, 16),
+                        speedLimit = o.optString("speedLimit", getSavedSpeedLimit()),
                         downloadDir = o.optString("downloadDir", StandaloneEngine.defaultDownloadDir),
+                        localTorrentPath = o.optString("localTorrentPath").takeIf { it.isNotBlank() },
+                        mirrorUrls = mirrors,
+                        extraTrackers = trackers,
+                        refererUrl = o.optString("refererUrl").takeIf { it.isNotBlank() },
+                        customCookies = o.optString("customCookies").takeIf { it.isNotBlank() },
+                        clipStart = o.optString("clipStart").takeIf { it.isNotBlank() },
+                        clipEnd = o.optString("clipEnd").takeIf { it.isNotBlank() },
+                        embedSubtitles = o.optBoolean("embedSubtitles", false),
                         thumbnailUrl = o.optString("thumbnailUrl").takeIf { it.isNotBlank() },
                         state = savedState,
-                        progress = o.optDouble("progress", 100.0).toFloat(),
+                        progress = o.optDouble("progress", if (savedState == DownloadState.COMPLETE) 100.0 else 0.0).toFloat(),
                         totalBytes = o.optLong("totalBytes", 0L),
                         downloadedBytes = o.optLong("downloadedBytes", 0L),
                         outputPath = outPath,
-                        errorMessage = o.optString("errorMessage").takeIf { it.isNotBlank() }
+                        errorMessage = o.optString("errorMessage").takeIf { it.isNotBlank() },
+                        availability = runCatching { AvailabilityStatus.valueOf(o.optString("availability")) }
+                            .getOrDefault(AvailabilityStatus.AVAILABLE),
+                        availabilityDetail = o.optString("availabilityDetail", ""),
+                        resumeCapability = runCatching { ResumeCapability.valueOf(o.optString("resumeCapability")) }
+                            .getOrDefault(ResumeCapability.SUPPORTED),
+                        resumeDetail = o.optString("resumeDetail", "")
                     )
                 )
             }

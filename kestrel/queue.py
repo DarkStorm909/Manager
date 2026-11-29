@@ -382,6 +382,34 @@ class Job:
         data["total_h"] = human_size(self.total)
         data["speed_h"] = human_size(self.speed) + "/s" if self.speed else "—"
         data["is_active"] = self.state in ACTIVE_STATES
+
+        # Download Availability & Resume Support Status
+        ext = self.extra or {}
+        if self.kind in {"magnet", "torrent"}:
+            avail = str(ext.get("availability") or "swarm_ready")
+            avail_label = str(ext.get("availability_label") or "Swarm Ready")
+            resumable = bool(ext.get("resumable", True))
+            resume_label = str(ext.get("resume_label") or "Resume Supported (Pieces)")
+        else:
+            avail = str(ext.get("availability") or "available")
+            avail_label = str(ext.get("availability_label") or "Available Online")
+            resumable = bool(ext.get("resumable", True))
+            resume_label = str(
+                ext.get("resume_label")
+                or ("Resume Supported" if resumable else "No Resume Support")
+            )
+            if self.state == "error" and self.error:
+                err_low = self.error.lower()
+                if any(k in err_low for k in ("login", "sign in", "cookie", "members-only")):
+                    avail = "login_required"
+                    avail_label = "Sign-In Required"
+                elif any(k in err_low for k in ("404", "not found", "private video", "unavailable")):
+                    avail = "unavailable"
+                    avail_label = "Unavailable"
+        data["availability"] = avail
+        data["availability_label"] = avail_label
+        data["resumable"] = resumable
+        data["resume_label"] = resume_label
         return data
 
 
@@ -679,10 +707,11 @@ class Queue:
         # Pre-flight probe for ambiguous HTTP links (no file extension) so redirect
         # shorteners or social/HTML pages never save an 'index.html' via aria2.
         probed_name: str | None = None
+        probe: dict[str, Any] = {}
         if engine == "aria2" and kind == "url" and HTTP_URL_RE.match(target):
             parsed_ext = Path(unquote(urlparse(target).path or "")).suffix.lower()
+            probe = await self._probe_http_target(target)
             if parsed_ext not in DIRECT_FILE_EXTS and not _explicitly_requests_html(target):
-                probe = await self._probe_http_target(target)
                 if probe.get("is_media_or_html"):
                     engine = "ytdlp"
                 elif probe.get("filename"):
@@ -692,6 +721,27 @@ class Queue:
             raise ValueError("aria2c is not installed, so this link cannot be downloaded.")
 
         extra: dict[str, Any] = {}
+        if kind in {"magnet", "torrent"}:
+            extra["availability"] = "swarm_ready"
+            extra["availability_label"] = "Swarm Ready"
+            extra["resumable"] = True
+            extra["resume_label"] = "Resume Supported (Pieces)"
+        elif probe:
+            if probe.get("availability"):
+                extra["availability"] = probe["availability"]
+                extra["availability_label"] = probe.get("availability_label", "Available Online")
+            if "resumable" in probe:
+                extra["resumable"] = bool(probe["resumable"])
+                extra["resume_label"] = probe.get(
+                    "resume_label",
+                    "Resume Supported (Byte-Range)" if probe["resumable"] else "No Resume Support",
+                )
+        else:
+            extra["availability"] = "available"
+            extra["availability_label"] = "Available Online"
+            extra["resumable"] = True
+            extra["resume_label"] = "Resume Supported"
+
         if torrent_b64:
             extra["torrent_b64"] = torrent_b64
         if clean_mirrors:
@@ -732,7 +782,7 @@ class Queue:
         return job
 
     async def _probe_http_target(self, url: str) -> dict[str, Any]:
-        """Quickly inspect response headers/redirect URL for extensionless HTTP links."""
+        """Quickly inspect response headers/redirect URL, availability, and byte-range resume support."""
         parsed = urlparse(url)
         host = (parsed.hostname or "").lower().strip("[]")
         if host in {"localhost", "127.0.0.1", "::1"}:
@@ -744,11 +794,17 @@ class Queue:
                 headers={"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36"},
             ) as client:
                 resp = await client.head(url)
-                if resp.status_code in {403, 405}:
-                    async with client.stream("GET", url) as stream:
+                status_code = resp.status_code
+                accept_ranges = (resp.headers.get("accept-ranges") or "").lower()
+                content_range = resp.headers.get("content-range")
+                if status_code in {403, 405} or ("bytes" not in accept_ranges and "none" not in accept_ranges and status_code < 400):
+                    async with client.stream("GET", url, headers={"Range": "bytes=0-0"}) as stream:
                         final_url = str(stream.url)
+                        status_code = stream.status_code
                         ctype = (stream.headers.get("content-type") or "").lower()
                         disp = stream.headers.get("content-disposition")
+                        accept_ranges = (stream.headers.get("accept-ranges") or accept_ranges).lower()
+                        content_range = stream.headers.get("content-range") or content_range
                 else:
                     final_url = str(resp.url)
                     ctype = (resp.headers.get("content-type") or "").lower()
@@ -756,14 +812,44 @@ class Queue:
         except Exception:  # noqa: BLE001
             return {}
 
+        if status_code in {401, 403}:
+            return {
+                "availability": "login_required",
+                "availability_label": f"Sign-In / Cookie Required (HTTP {status_code})",
+                "resumable": False,
+                "resume_label": "Resume Pending Auth",
+            }
+        if status_code >= 400:
+            return {
+                "availability": "unavailable",
+                "availability_label": f"Unavailable (HTTP {status_code})",
+                "resumable": False,
+                "resume_label": "Resume Unavailable",
+            }
+
+        resumable = status_code == 206 or "bytes" in accept_ranges or bool(content_range)
         if is_media_url(final_url) or "text/html" in ctype or "application/xhtml" in ctype:
-            return {"is_media_or_html": True, "final_url": final_url}
+            return {
+                "is_media_or_html": True,
+                "final_url": final_url,
+                "availability": "available",
+                "availability_label": "Available Online",
+                "resumable": True,
+                "resume_label": "Resume Supported",
+            }
         fname = _filename_from_disposition(disp)
         if not fname:
             tail = Path(unquote(urlparse(final_url).path or "")).name
             if tail and "." in tail and tail.lower() not in {"index.html", "index.htm"}:
                 fname = tail
-        return {"filename": fname, "final_url": final_url}
+        return {
+            "filename": fname,
+            "final_url": final_url,
+            "availability": "available",
+            "availability_label": "Available Online",
+            "resumable": resumable,
+            "resume_label": "Resume Supported (Byte-Range)" if resumable else "No Resume Support",
+        }
 
     def _guess_title(self, target: str) -> str:
         if MAGNET_RE.match(target):
@@ -1164,6 +1250,24 @@ class Queue:
             with contextlib.suppress(Exception):
                 await self.rpc("aria2.removeDownloadResult", [job.gid])
         self.store.delete_job(job_id)
+
+    async def pause_all(self) -> int:
+        count = 0
+        for jid, job in list(self.jobs.items()):
+            if job.state in ACTIVE_STATES | {"queued"}:
+                with contextlib.suppress(Exception):
+                    await self.pause(jid)
+                    count += 1
+        return count
+
+    async def resume_all(self) -> int:
+        count = 0
+        for jid, job in list(self.jobs.items()):
+            if job.state == "paused":
+                with contextlib.suppress(Exception):
+                    await self.resume(jid)
+                    count += 1
+        return count
 
     async def clear_finished(self) -> int:
         finished_ids = [

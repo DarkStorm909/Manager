@@ -949,3 +949,46 @@ def test_bare_infohash_normalizes_to_magnet_and_mirrors_saved(client):
     client.post(f"/api/jobs/{job['id']}/forget", headers=HEADERS)
 
 
+def test_probe_and_job_availability_resume_and_pause_resume_all(client):
+    # 1. Magnet probe returns Swarm Ready + Resume Supported
+    mag = "magnet:?xt=urn:btih:a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2&dn=Ubuntu+ISO"
+    resp = client.get(f"/api/probe?target={mag}")
+    assert resp.status_code == 200, resp.text
+    probe_data = resp.json()
+    assert probe_data["availability"] == "swarm_ready"
+    assert probe_data["resumable"] is True
+    assert "Resume Supported" in probe_data["resume_label"]
+
+    # 2. Job public serialization exposes availability, resumable & error inference
+    torrent_job = Job(
+        id="av1",
+        target=mag,
+        kind="magnet",
+        engine="aria2",
+    )
+    pub_bt = torrent_job.public()
+    assert pub_bt["availability"] == "swarm_ready"
+    assert pub_bt["resumable"] is True
+
+    login_err_job = Job(
+        id="av2",
+        target="https://www.instagram.com/reel/abc/",
+        kind="url",
+        engine="ytdlp",
+        state="error",
+        error="ERROR: Login required to view this reel",
+    )
+    pub_err = login_err_job.public()
+    assert pub_err["availability"] == "login_required"
+
+    # 3. Pause All & Resume All endpoints work cleanly
+    p_resp = client.post("/api/jobs/pause-all", headers={"x-kestrel": "1"})
+    assert p_resp.status_code == 200
+    assert p_resp.json()["ok"] is True
+
+    r_resp = client.post("/api/jobs/resume-all", headers={"x-kestrel": "1"})
+    assert r_resp.status_code == 200
+    assert r_resp.json()["ok"] is True
+
+
+

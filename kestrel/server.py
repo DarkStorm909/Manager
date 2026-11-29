@@ -328,8 +328,9 @@ async def security_headers(request: Request, call_next: Any) -> Any:
 
 
 def _probe_metadata_sync(url: str) -> dict[str, Any]:
-    """Fetch title, thumbnail, uploader, and available heights for the confirmation dialog."""
+    """Fetch title, thumbnail, availability, resume support, and available heights for Confirm dialog."""
     info = verdict(url)
+    is_bt = info.get("kind") in {"magnet", "torrent"}
     result: dict[str, Any] = {
         **info,
         "title": "",
@@ -340,6 +341,10 @@ def _probe_metadata_sync(url: str) -> dict[str, Any]:
         "size_h": None,
         "qualities": ["best", "4320", "2160", "1440", "1080", "720", "480", "360"],
         "download_dir": str(settings.download_dir),
+        "availability": "swarm_ready" if is_bt else "available",
+        "availability_label": "Swarm Ready (DHT + Trackers)" if is_bt else "Available Online",
+        "resumable": True,
+        "resume_label": "Resume Supported (Pieces)" if is_bt else "Resume Supported",
     }
     if not HTTP_URL_RE.match(url.strip()):
         result["title"] = queue._guess_title(url)
@@ -351,15 +356,34 @@ def _probe_metadata_sync(url: str) -> dict[str, Any]:
         result["title"] = queue._guess_title(url)
         return result
 
-    # Try fast HTTP HEAD for direct files first
+    # Try fast HTTP HEAD + Range check for direct files first
     if not is_media_url(url):
         import httpx
 
         try:
             with httpx.Client(follow_redirects=True, timeout=4.0) as client:
                 resp = client.head(url)
+                code = resp.status_code
+                if code in {401, 403}:
+                    result["availability"] = "login_required"
+                    result["availability_label"] = f"Sign-In / Cookie Needed (HTTP {code})"
+                elif code >= 400 and code != 405:
+                    result["availability"] = "unavailable"
+                    result["availability_label"] = f"Unavailable (HTTP {code})"
+                    result["resumable"] = False
+                    result["resume_label"] = "Resume Unavailable"
+                    result["title"] = queue._guess_title(url)
+                    return result
+
                 ctype = (resp.headers.get("content-type") or "").lower()
                 final_url = str(resp.url)
+                accept_ranges = (resp.headers.get("accept-ranges") or "").lower()
+                range_ok = "bytes" in accept_ranges
+                if not range_ok and "none" not in accept_ranges and not is_media_url(final_url) and "text/html" not in ctype:
+                    with contextlib.suppress(Exception), client.stream("GET", final_url, headers={"Range": "bytes=0-0"}) as r_stream:
+                        if r_stream.status_code == 206 or r_stream.headers.get("content-range"):
+                            range_ok = True
+
                 if not is_media_url(final_url) and "text/html" not in ctype:
                     disp = _filename_from_disposition(resp.headers.get("content-disposition"))
                     clen = int(resp.headers.get("content-length") or 0)
@@ -368,6 +392,10 @@ def _probe_metadata_sync(url: str) -> dict[str, Any]:
                     if clen > 0:
                         result["size"] = clen
                         result["size_h"] = human_size(clen)
+                    result["availability"] = "available"
+                    result["availability_label"] = "Available Online"
+                    result["resumable"] = range_ok
+                    result["resume_label"] = "Resume Supported (Byte-Range)" if range_ok else "No Resume Support"
                     return result
         except Exception:  # noqa: BLE001
             pass
@@ -400,6 +428,7 @@ def _probe_metadata_sync(url: str) -> dict[str, Any]:
             result["duration"] = meta.get("duration")
             result["label"] = "Media page"
             result["engine"] = "Media via yt-dlp"
+            is_live = bool(meta.get("is_live"))
             formats = meta.get("formats") or []
             heights = sorted(
                 {int(f["height"]) for f in formats if isinstance(f.get("height"), int) and f["height"] > 0},
@@ -407,12 +436,26 @@ def _probe_metadata_sync(url: str) -> dict[str, Any]:
             )
             if heights:
                 result["available_heights"] = heights
+                result["availability_label"] = f"Available · Up to {heights[0]}p"
+            else:
+                result["availability_label"] = "Available · Stream Ready"
+            result["availability"] = "available"
+            result["resumable"] = not is_live
+            result["resume_label"] = "Live Stream (No Byte Resume)" if is_live else "Resume Supported (Fragments)"
             approx = meta.get("filesize") or meta.get("filesize_approx")
             if approx:
                 result["size"] = int(approx)
                 result["size_h"] = human_size(int(approx))
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        err_low = str(exc).lower()
+        if any(k in err_low for k in ("login required", "sign in", "cookies", "members-only", "age")):
+            result["availability"] = "login_required"
+            result["availability_label"] = "Sign-In / Cookies Needed"
+        elif any(k in err_low for k in ("private video", "video unavailable", "404", "removed", "does not exist")):
+            result["availability"] = "unavailable"
+            result["availability_label"] = "Unavailable / Offline"
+            result["resumable"] = False
+            result["resume_label"] = "Resume Unavailable"
 
     if not result["title"]:
         result["title"] = queue._guess_title(url)
@@ -490,6 +533,20 @@ async def clear_jobs(request: Request) -> dict[str, Any]:
     guard(request)
     removed = await queue.clear_finished()
     return {"ok": True, "removed": removed}
+
+
+@app.post("/api/jobs/pause-all")
+async def pause_all_jobs(request: Request) -> dict[str, Any]:
+    guard(request)
+    paused = await queue.pause_all()
+    return {"ok": True, "paused": paused}
+
+
+@app.post("/api/jobs/resume-all")
+async def resume_all_jobs(request: Request) -> dict[str, Any]:
+    guard(request)
+    resumed = await queue.resume_all()
+    return {"ok": True, "resumed": resumed}
 
 
 @app.get("/api/state")

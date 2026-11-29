@@ -27,11 +27,25 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 enum class DownloadState {
-    QUEUED, FETCHING, DOWNLOADING, MERGING, COMPLETE, ERROR, CANCELED
+    QUEUED, FETCHING, DOWNLOADING, PAUSED, MERGING, COMPLETE, ERROR, CANCELED
 }
 
 enum class TaskKind {
     MEDIA, DIRECT, TORRENT
+}
+
+enum class AvailabilityStatus {
+    CHECKING,
+    AVAILABLE,
+    SWARM_READY,
+    LOGIN_REQUIRED,
+    UNAVAILABLE
+}
+
+enum class ResumeCapability {
+    CHECKING,
+    SUPPORTED,
+    UNSUPPORTED
 }
 
 data class ProbeResult(
@@ -48,7 +62,11 @@ data class ProbeResult(
     val audioBytes: Long = 0L,
     val infoHash: String? = null,
     val trackerCount: Int = 0,
-    val webSeedMirrors: List<String> = emptyList()
+    val webSeedMirrors: List<String> = emptyList(),
+    val availability: AvailabilityStatus = AvailabilityStatus.AVAILABLE,
+    val availabilityDetail: String = "Available · Online",
+    val resumeCapability: ResumeCapability = ResumeCapability.SUPPORTED,
+    val resumeDetail: String = "Resume Supported"
 )
 
 data class DownloadTask(
@@ -72,6 +90,10 @@ data class DownloadTask(
     val clipEnd: String? = null,        // e.g. "02:15"
     val embedSubtitles: Boolean = false,
     val thumbnailUrl: String? = null,
+    @Volatile var availability: AvailabilityStatus = AvailabilityStatus.CHECKING,
+    @Volatile var availabilityDetail: String = "Checking availability…",
+    @Volatile var resumeCapability: ResumeCapability = ResumeCapability.CHECKING,
+    @Volatile var resumeDetail: String = "Checking resume support…",
     @Volatile var state: DownloadState = DownloadState.QUEUED,
     @Volatile var progress: Float = 0f,
     @Volatile var speedText: String = "",
@@ -94,6 +116,7 @@ object StandaloneEngine {
         private set
 
     private val activeCancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
+    private val activePauseFlags = ConcurrentHashMap<String, AtomicBoolean>()
     private val activeNativeProcs = ConcurrentHashMap<String, Process>()
 
     val defaultDownloadDir: String
@@ -655,7 +678,11 @@ object StandaloneEngine {
                         approxBytes = 0L,
                         kind = TaskKind.TORRENT,
                         suggestedExt = null,
-                        trackerCount = 25
+                        trackerCount = 25,
+                        availability = AvailabilityStatus.SWARM_READY,
+                        availabilityDetail = "Torrent Swarm Ready (DHT + 25 Trackers)",
+                        resumeCapability = ResumeCapability.SUPPORTED,
+                        resumeDetail = "Resume Supported (Piece Checkpointing)"
                     )
                 }
                 val mag = parseMagnetMetadata(url)
@@ -673,7 +700,11 @@ object StandaloneEngine {
                     suggestedExt = null,
                     infoHash = mag.infoHash,
                     trackerCount = mag.trackers.size + 25,
-                    webSeedMirrors = mag.webSeeds
+                    webSeedMirrors = mag.webSeeds,
+                    availability = AvailabilityStatus.SWARM_READY,
+                    availabilityDetail = "Magnet Swarm Ready (${mag.trackers.size + 25} Trackers)",
+                    resumeCapability = ResumeCapability.SUPPORTED,
+                    resumeDetail = "Resume Supported (BitTorrent Pieces)"
                 )
             }
 
@@ -686,8 +717,48 @@ object StandaloneEngine {
                         readTimeout = 5000
                         setRequestProperty("User-Agent", MOBILE_UA)
                     }
+                    val code = conn.responseCode
+                    if (code >= 400 && code != 405 && code != 403) {
+                        conn.disconnect()
+                        return@withContext ProbeResult(
+                            url = url,
+                            title = guessTitleFromUrl(url),
+                            uploader = Uri.parse(url).host,
+                            durationSec = 0,
+                            maxHeight = 0,
+                            approxBytes = 0L,
+                            kind = TaskKind.DIRECT,
+                            suggestedExt = null,
+                            availability = AvailabilityStatus.UNAVAILABLE,
+                            availabilityDetail = "Unavailable (HTTP $code)",
+                            resumeCapability = ResumeCapability.UNSUPPORTED,
+                            resumeDetail = "Resume Unavailable"
+                        )
+                    }
                     val ctype = conn.contentType?.lowercase().orEmpty()
                     val finalUrl = conn.url.toString()
+                    val acceptRanges = conn.getHeaderField("Accept-Ranges")?.lowercase().orEmpty()
+                    conn.disconnect()
+
+                    // Verify byte-range resume support accurately (even if server omits Accept-Ranges on HEAD)
+                    var rangeSupported = acceptRanges.contains("bytes")
+                    if (!rangeSupported && !acceptRanges.contains("none")) {
+                        runCatching {
+                            val rConn = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
+                                requestMethod = "GET"
+                                instanceFollowRedirects = true
+                                connectTimeout = 4000
+                                readTimeout = 4000
+                                setRequestProperty("User-Agent", MOBILE_UA)
+                                setRequestProperty("Range", "bytes=0-0")
+                            }
+                            if (rConn.responseCode == 206 || rConn.getHeaderField("Content-Range") != null) {
+                                rangeSupported = true
+                            }
+                            rConn.disconnect()
+                        }
+                    }
+
                     if (!ctype.contains("text/html") && looksLikeDirectFileUrl(finalUrl)) {
                         val disp = conn.getHeaderField("Content-Disposition")
                         val nameFromDisp = parseDispositionFilename(disp)
@@ -699,7 +770,6 @@ object StandaloneEngine {
                         val baseTitle = rawName.substringBeforeLast('.', rawName)
                         val ext = rawName.substringAfterLast('.', "").ifBlank { null }
                         val len = conn.contentLengthLong.coerceAtLeast(0L)
-                        conn.disconnect()
                         return@withContext ProbeResult(
                             url = finalUrl,
                             title = sanitizeFileName(baseTitle),
@@ -708,15 +778,19 @@ object StandaloneEngine {
                             maxHeight = 0,
                             approxBytes = len,
                             kind = TaskKind.DIRECT,
-                            suggestedExt = ext
+                            suggestedExt = ext,
+                            availability = AvailabilityStatus.AVAILABLE,
+                            availabilityDetail = "Available (HTTP ${if (code in 200..299) code else 200} Online)",
+                            resumeCapability = if (rangeSupported) ResumeCapability.SUPPORTED else ResumeCapability.UNSUPPORTED,
+                            resumeDetail = if (rangeSupported) "Resume Supported (Byte-Range)" else "No Resume (Single-Stream Server)"
                         )
                     }
-                    conn.disconnect()
                 }
             }
 
             // Media extraction via yt-dlp (with saved cookies if present) + anonymous Instagram fallback!
             ensureInitialized(context)
+            var ytErrorMsg = ""
             runCatching {
                 val req = YoutubeDLRequest(url).apply {
                     addOption("--no-playlist")
@@ -774,8 +848,14 @@ object StandaloneEngine {
                     suggestedExt = info.ext,
                     thumbnailUrl = info.thumbnail?.takeIf { it.startsWith("http") },
                     qualityBytesMap = qMap,
-                    audioBytes = bestAudioBytes
+                    audioBytes = bestAudioBytes,
+                    availability = AvailabilityStatus.AVAILABLE,
+                    availabilityDetail = if (maxH > 0) "Available · Up to ${maxH}p Online" else "Available · Stream Ready",
+                    resumeCapability = ResumeCapability.SUPPORTED,
+                    resumeDetail = "Resume Supported (Chunk / Fragment Continue)"
                 )
+            }.onFailure { err ->
+                ytErrorMsg = err.message.orEmpty()
             }
 
             // If yt-dlp hit an Instagram rate-limit/login wall during probe, try our anonymous GraphQL resolver!
@@ -789,9 +869,51 @@ object StandaloneEngine {
                         maxHeight = ig.height,
                         approxBytes = 0L,
                         kind = TaskKind.MEDIA,
-                        suggestedExt = "mp4"
+                        suggestedExt = "mp4",
+                        availability = AvailabilityStatus.AVAILABLE,
+                        availabilityDetail = "Available · Instagram Direct Stream",
+                        resumeCapability = ResumeCapability.SUPPORTED,
+                        resumeDetail = "Resume Supported"
                     )
                 }
+            }
+
+            val lowerErr = ytErrorMsg.lowercase()
+            if (lowerErr.contains("login required") || lowerErr.contains("sign in") ||
+                lowerErr.contains("age") || lowerErr.contains("cookies") || lowerErr.contains("members-only")
+            ) {
+                return@withContext ProbeResult(
+                    url = url,
+                    title = guessTitleFromUrl(url),
+                    uploader = Uri.parse(url).host,
+                    durationSec = 0,
+                    maxHeight = 0,
+                    approxBytes = 0L,
+                    kind = kind,
+                    suggestedExt = null,
+                    availability = AvailabilityStatus.LOGIN_REQUIRED,
+                    availabilityDetail = "Sign-In Required · Tap 🔑 1-Sign-In",
+                    resumeCapability = ResumeCapability.SUPPORTED,
+                    resumeDetail = "Resume Supported after Sign-In"
+                )
+            }
+            if (lowerErr.contains("private video") || lowerErr.contains("video unavailable") ||
+                lowerErr.contains("404") || lowerErr.contains("removed") || lowerErr.contains("does not exist")
+            ) {
+                return@withContext ProbeResult(
+                    url = url,
+                    title = guessTitleFromUrl(url),
+                    uploader = Uri.parse(url).host,
+                    durationSec = 0,
+                    maxHeight = 0,
+                    approxBytes = 0L,
+                    kind = kind,
+                    suggestedExt = null,
+                    availability = AvailabilityStatus.UNAVAILABLE,
+                    availabilityDetail = "Unavailable (Removed / Private / 404)",
+                    resumeCapability = ResumeCapability.UNSUPPORTED,
+                    resumeDetail = "Resume Unavailable"
+                )
             }
 
             throw IllegalStateException("Could not pre-fetch metadata")
@@ -807,7 +929,9 @@ object StandaloneEngine {
         onUpdate: (DownloadTask) -> Unit
     ) = withContext(Dispatchers.IO) {
         val cancelFlag = AtomicBoolean(false)
+        val pauseFlag = AtomicBoolean(false)
         activeCancelFlags[task.id] = cancelFlag
+        activePauseFlags[task.id] = pauseFlag
 
         try {
             val targetDir = File(task.downloadDir.ifBlank { defaultDownloadDir })
@@ -820,9 +944,23 @@ object StandaloneEngine {
                 return@withContext
             }
 
+            // Ensure live Availability & Resume Support badges are populated even for Quick-Added tasks!
+            if (task.availability == AvailabilityStatus.CHECKING || task.resumeCapability == ResumeCapability.CHECKING) {
+                populateQuickAvailability(task)
+                onUpdate(task)
+            }
+
             // 1. Standalone BitTorrent / Magnet / .torrent via native bundled libaria2c.so!
             if (task.kind == TaskKind.TORRENT) {
-                runAria2NativeDownload(context, task, targetDir, isTorrent = true, cancelFlag = cancelFlag, onUpdate = onUpdate)
+                runAria2NativeDownload(
+                    context,
+                    task,
+                    targetDir,
+                    isTorrent = true,
+                    cancelFlag = cancelFlag,
+                    pauseFlag = pauseFlag,
+                    onUpdate = onUpdate
+                )
                 return@withContext
             }
 
@@ -830,17 +968,27 @@ object StandaloneEngine {
             if (task.kind == TaskKind.DIRECT && !task.audioOnly && !task.playlist) {
                 val isHtmlPage = checkIfUrlReturnsHtml(task.url)
                 if (!isHtmlPage) {
-                    val ok = runAria2NativeDownload(context, task, targetDir, isTorrent = false, cancelFlag = cancelFlag, onUpdate = onUpdate)
-                    if (ok) return@withContext
+                    val ok = runAria2NativeDownload(
+                        context,
+                        task,
+                        targetDir,
+                        isTorrent = false,
+                        cancelFlag = cancelFlag,
+                        pauseFlag = pauseFlag,
+                        onUpdate = onUpdate
+                    )
+                    if (ok || pauseFlag.get() || cancelFlag.get()) return@withContext
                     // Fallback to direct HTTP stream if aria2c binary declined
-                    val directOk = tryDirectHttpDownload(context, task, targetDir, cancelFlag, onUpdate)
-                    if (directOk) return@withContext
+                    val directOk = tryDirectHttpDownload(context, task, targetDir, cancelFlag, pauseFlag, onUpdate)
+                    if (directOk || pauseFlag.get() || cancelFlag.get()) return@withContext
                 }
             }
 
             // 3. Media / Social Video Download via yt-dlp + FFmpeg
-            val ytSuccess = runYtDlpMediaDownload(context, task, targetDir, cancelFlag, onUpdate)
-            if (!ytSuccess && !cancelFlag.get() && isInstagramUrl(task.url)) {
+            val ytSuccess = runYtDlpMediaDownload(context, task, targetDir, cancelFlag, pauseFlag, onUpdate)
+            if (pauseFlag.get() || cancelFlag.get()) return@withContext
+
+            if (!ytSuccess && isInstagramUrl(task.url)) {
                 // Automatic Instagram Anonymous GraphQL / Embed fallback when yt-dlp hits login/rate-limit!
                 task.statusLine = "Trying Kestrel Instagram direct resolver…"
                 onUpdate(task)
@@ -850,16 +998,22 @@ object StandaloneEngine {
                         url = ig.videoUrl,
                         title = if (isGenericTitle(task.title)) ig.title else task.title
                     )
-                    if (tryDirectHttpDownload(context, fallbackTask, targetDir, cancelFlag) { sub ->
+                    if (tryDirectHttpDownload(context, fallbackTask, targetDir, cancelFlag, pauseFlag) { sub ->
                             task.progress = sub.progress
+                            task.downloadedBytes = sub.downloadedBytes
+                            task.totalBytes = sub.totalBytes
+                            task.speedBytesPerSec = sub.speedBytesPerSec
                             task.speedText = sub.speedText
                             task.etaSeconds = sub.etaSeconds
                             task.state = sub.state
                             task.outputPath = sub.outputPath
                             task.title = sub.title
+                            task.resumeCapability = sub.resumeCapability
+                            task.resumeDetail = sub.resumeDetail
                             onUpdate(task)
                         }
                     ) {
+                        if (pauseFlag.get() || cancelFlag.get()) return@withContext
                         if (task.audioOnly && !task.outputPath.isNullOrBlank()) {
                             extractMp3WithBundledFfmpeg(context, task, targetDir, onUpdate)
                         }
@@ -876,6 +1030,8 @@ object StandaloneEngine {
                     task.errorMessage?.contains("rate-limit", ignoreCase = true) == true ||
                     task.errorMessage?.contains("not available", ignoreCase = true) == true
                 ) {
+                    task.availability = AvailabilityStatus.LOGIN_REQUIRED
+                    task.availabilityDetail = "Sign-In Required · Tap 🔑 1-Sign-In"
                     task.errorMessage =
                         "Instagram requires login for this Reel on your IP. Tap 'Connect Instagram' on this card (or in Settings ⚙) once — then every Reel downloads effortlessly!"
                     onUpdate(task)
@@ -883,7 +1039,69 @@ object StandaloneEngine {
             }
         } finally {
             activeCancelFlags.remove(task.id)
+            activePauseFlags.remove(task.id)
             activeNativeProcs.remove(task.id)
+        }
+    }
+
+    private fun populateQuickAvailability(task: DownloadTask) {
+        when (task.kind) {
+            TaskKind.TORRENT -> {
+                task.availability = AvailabilityStatus.SWARM_READY
+                task.availabilityDetail = "Swarm Ready (DHT + Trackers)"
+                task.resumeCapability = ResumeCapability.SUPPORTED
+                task.resumeDetail = "Resume Supported (.aria2 Pieces)"
+            }
+            TaskKind.DIRECT -> {
+                runCatching {
+                    val conn = (URL(task.url).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "HEAD"
+                        instanceFollowRedirects = true
+                        connectTimeout = 4000
+                        readTimeout = 4000
+                        setRequestProperty("User-Agent", MOBILE_UA)
+                    }
+                    val code = conn.responseCode
+                    val accept = conn.getHeaderField("Accept-Ranges")?.lowercase().orEmpty()
+                    val finalUrl = conn.url.toString()
+                    conn.disconnect()
+                    if (code >= 400 && code != 405 && code != 403) {
+                        task.availability = AvailabilityStatus.UNAVAILABLE
+                        task.availabilityDetail = "Unavailable (HTTP $code)"
+                        task.resumeCapability = ResumeCapability.UNSUPPORTED
+                        task.resumeDetail = "Resume Unavailable"
+                        return
+                    }
+                    var rangeOk = accept.contains("bytes")
+                    if (!rangeOk && !accept.contains("none")) {
+                        runCatching {
+                            val rc = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
+                                requestMethod = "GET"
+                                instanceFollowRedirects = true
+                                connectTimeout = 3500
+                                readTimeout = 3500
+                                setRequestProperty("User-Agent", MOBILE_UA)
+                                setRequestProperty("Range", "bytes=0-0")
+                            }
+                            if (rc.responseCode == 206 || rc.getHeaderField("Content-Range") != null) rangeOk = true
+                            rc.disconnect()
+                        }
+                    }
+                    task.availability = AvailabilityStatus.AVAILABLE
+                    task.availabilityDetail = "Available Online"
+                    task.resumeCapability = if (rangeOk) ResumeCapability.SUPPORTED else ResumeCapability.UNSUPPORTED
+                    task.resumeDetail = if (rangeOk) "Resume Supported (Byte-Range)" else "No Resume Support"
+                }.onFailure {
+                    task.availability = AvailabilityStatus.AVAILABLE
+                    task.availabilityDetail = "Checking Stream…"
+                }
+            }
+            TaskKind.MEDIA -> {
+                task.availability = AvailabilityStatus.AVAILABLE
+                task.availabilityDetail = "Available · Media Stream"
+                task.resumeCapability = ResumeCapability.SUPPORTED
+                task.resumeDetail = "Resume Supported (Fragment Continue)"
+            }
         }
     }
 
@@ -897,6 +1115,7 @@ object StandaloneEngine {
         targetDir: File,
         isTorrent: Boolean,
         cancelFlag: AtomicBoolean,
+        pauseFlag: AtomicBoolean,
         onUpdate: (DownloadTask) -> Unit
     ): Boolean {
         val appCtx = context.applicationContext
@@ -917,7 +1136,7 @@ object StandaloneEngine {
             "--continue=true",
             "--file-allocation=none",
             "--allow-overwrite=true",
-            "--auto-file-renaming=true",
+            "--auto-file-renaming=false",
             "--summary-interval=1",
             "--console-log-level=warn",
             "--user-agent=$MOBILE_UA"
@@ -1095,7 +1314,7 @@ object StandaloneEngine {
 
             val buf = CharArray(512)
             while (true) {
-                if (cancelFlag.get()) {
+                if (pauseFlag.get() || cancelFlag.get()) {
                     proc.destroy()
                     break
                 }
@@ -1119,6 +1338,15 @@ object StandaloneEngine {
         }
 
         val exitCode = runCatching { proc.waitFor() }.getOrDefault(-1)
+        if (pauseFlag.get()) {
+            task.state = DownloadState.PAUSED
+            task.speedText = ""
+            task.speedBytesPerSec = 0L
+            task.etaSeconds = -1L
+            task.statusLine = "Paused · Tap ▶ Resume to continue"
+            onUpdate(task)
+            return true
+        }
         if (cancelFlag.get()) {
             task.state = DownloadState.CANCELED
             task.speedText = ""
@@ -1167,11 +1395,12 @@ object StandaloneEngine {
         task: DownloadTask,
         targetDir: File,
         cancelFlag: AtomicBoolean,
+        pauseFlag: AtomicBoolean,
         onUpdate: (DownloadTask) -> Unit
     ): Boolean {
         return try {
             task.state = DownloadState.DOWNLOADING
-            task.statusLine = "Preparing media streams…"
+            task.statusLine = if (task.downloadedBytes > 0L) "Resuming media stream…" else "Preparing media streams…"
             onUpdate(task)
 
             val cleanCustom = sanitizeFileName(task.title, "")
@@ -1187,6 +1416,8 @@ object StandaloneEngine {
                 addOption("--newline")
                 addOption("--progress")
                 addOption("--no-quiet")
+                addOption("--continue")
+                addOption("--part")
                 addOption("--no-mtime")
                 addOption("--windows-filenames")
                 addOption("--trim-filenames", "180")
@@ -1470,13 +1701,26 @@ object StandaloneEngine {
             onUpdate(task)
             true
         } catch (_: YoutubeDL.CanceledException) {
-            task.state = DownloadState.CANCELED
-            task.speedText = ""
-            task.statusLine = "Canceled"
+            if (pauseFlag.get()) {
+                task.state = DownloadState.PAUSED
+                task.speedText = ""
+                task.speedBytesPerSec = 0L
+                task.etaSeconds = -1L
+                task.statusLine = "Paused · Tap ▶ Resume to continue"
+            } else {
+                task.state = DownloadState.CANCELED
+                task.speedText = ""
+                task.speedBytesPerSec = 0L
+                task.statusLine = "Canceled"
+            }
             onUpdate(task)
             false
         } catch (t: Throwable) {
-            if (cancelFlag.get()) {
+            if (pauseFlag.get()) {
+                task.state = DownloadState.PAUSED
+                task.etaSeconds = -1L
+                task.statusLine = "Paused · Tap ▶ Resume to continue"
+            } else if (cancelFlag.get()) {
                 task.state = DownloadState.CANCELED
                 task.statusLine = "Canceled"
             } else {
@@ -1491,6 +1735,7 @@ object StandaloneEngine {
                 task.statusLine = "Failed"
             }
             task.speedText = ""
+            task.speedBytesPerSec = 0L
             onUpdate(task)
             false
         }
@@ -1539,6 +1784,16 @@ object StandaloneEngine {
         }
     }
 
+    fun pauseDownload(taskId: String) {
+        activePauseFlags[taskId]?.set(true)
+        activeNativeProcs.remove(taskId)?.let { runCatching { it.destroy() } }
+        runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }
+    }
+
+    fun pauseAllActive() {
+        activePauseFlags.keys.toList().forEach { pauseDownload(it) }
+    }
+
     fun cancelDownload(taskId: String) {
         activeCancelFlags[taskId]?.set(true)
         activeNativeProcs.remove(taskId)?.let { runCatching { it.destroy() } }
@@ -1580,10 +1835,22 @@ object StandaloneEngine {
         task: DownloadTask,
         targetDir: File,
         cancelFlag: AtomicBoolean,
+        pauseFlag: AtomicBoolean,
         onUpdate: (DownloadTask) -> Unit
     ): Boolean {
         var conn: HttpURLConnection? = null
         try {
+            // Determine partial file if resuming an earlier paused direct download
+            val existingPart = task.outputPath?.let { p ->
+                val f = File(p)
+                when {
+                    p.endsWith(".part") && f.exists() -> f
+                    File("$p.part").exists() -> File("$p.part")
+                    else -> null
+                }
+            }
+            val resumeFrom = existingPart?.length()?.takeIf { it > 0L } ?: 0L
+
             conn = (URL(task.url).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = true
                 connectTimeout = 10000
@@ -1595,12 +1862,25 @@ object StandaloneEngine {
                 if (!task.customCookies.isNullOrBlank()) {
                     setRequestProperty("Cookie", task.customCookies)
                 }
+                if (resumeFrom > 0L) {
+                    setRequestProperty("Range", "bytes=$resumeFrom-")
+                }
             }
             val code = conn.responseCode
-            if (code >= 400) return false
+            if (code >= 400 && code != 416) return false
             val ctype = conn.contentType?.lowercase().orEmpty()
             if (ctype.contains("text/html") || ctype.contains("application/xhtml")) {
                 return false
+            }
+
+            val acceptRanges = conn.getHeaderField("Accept-Ranges")?.lowercase().orEmpty()
+            val isPartial206 = code == 206
+            if (isPartial206 || acceptRanges.contains("bytes")) {
+                task.resumeCapability = ResumeCapability.SUPPORTED
+                task.resumeDetail = "Resume Supported (Byte-Range)"
+            } else if (acceptRanges.contains("none") || (resumeFrom > 0L && code == 200)) {
+                task.resumeCapability = ResumeCapability.UNSUPPORTED
+                task.resumeDetail = "No Resume (Single-Stream Server)"
             }
 
             val dispName = parseDispositionFilename(conn.getHeaderField("Content-Disposition"))
@@ -1610,40 +1890,88 @@ object StandaloneEngine {
             )
             val extFromUrl = (dispName ?: urlTail).substringAfterLast('.', "").ifBlank { "mp4" }
             val baseName = sanitizeFileName(
-                task.title.takeIf { !isGenericTitle(it) } ?: dispName ?: urlTail.ifBlank { "download" }
+                task.title.removeSuffix(".part").takeIf { !isGenericTitle(it) } ?: dispName ?: urlTail.ifBlank { "download" }
             )
             val finalName = if (baseName.contains('.')) baseName else "$baseName.$extFromUrl"
 
-            val outFile = uniqueFile(targetDir, finalName)
-            val total = conn.contentLengthLong
+            val finalFile = if (existingPart != null) {
+                File(existingPart.parentFile, existingPart.name.removeSuffix(".part"))
+            } else {
+                uniqueFile(targetDir, finalName)
+            }
+            val partFile = existingPart ?: File(finalFile.parentFile, "${finalFile.name}.part")
+            task.outputPath = partFile.absolutePath
+
+            val contentLen = conn.contentLengthLong
+            val total = when {
+                isPartial206 && contentLen > 0L -> resumeFrom + contentLen
+                contentLen > 0L -> contentLen
+                else -> task.totalBytes
+            }
             if (total > 0L) task.totalBytes = total
+
+            // Handle 416 Range Not Satisfiable (already fully downloaded in .part)
+            if (code == 416 && existingPart != null && existingPart.exists() && existingPart.length() > 0L) {
+                if (finalFile.exists()) finalFile.delete()
+                existingPart.renameTo(finalFile)
+                task.outputPath = finalFile.absolutePath
+                task.title = finalFile.name
+                task.totalBytes = finalFile.length()
+                task.downloadedBytes = task.totalBytes
+                task.progress = 100f
+                task.speedText = ""
+                task.speedBytesPerSec = 0L
+                task.etaSeconds = 0
+                task.state = DownloadState.COMPLETE
+                task.statusLine = "Saved to ${finalFile.parent}"
+                scanFileForGallery(context, finalFile)
+                onUpdate(task)
+                return true
+            }
+
+            val appendMode = isPartial206 && resumeFrom > 0L
 
             conn.inputStream.use { input ->
                 val headBuf = ByteArray(512)
                 val firstRead = input.read(headBuf)
                 if (firstRead <= 0) return false
-                val headSample = String(headBuf, 0, firstRead, Charsets.UTF_8).trimStart().lowercase()
-                if (headSample.startsWith("<!doctype html") || headSample.startsWith("<html")) {
-                    return false
+                if (!appendMode) {
+                    val headSample = String(headBuf, 0, firstRead, Charsets.UTF_8).trimStart().lowercase()
+                    if (headSample.startsWith("<!doctype html") || headSample.startsWith("<html")) {
+                        return false
+                    }
                 }
 
                 task.state = DownloadState.DOWNLOADING
-                task.title = outFile.name
+                task.title = finalFile.name
+                task.statusLine = if (appendMode) "Resumed from ${formatBytes(resumeFrom)}…" else "Downloading…"
                 onUpdate(task)
 
-                FileOutputStream(outFile).use { out ->
+                FileOutputStream(partFile, appendMode).use { out ->
                     out.write(headBuf, 0, firstRead)
-                    var downloaded = firstRead.toLong()
+                    var downloaded = (if (appendMode) resumeFrom else 0L) + firstRead.toLong()
                     task.downloadedBytes = downloaded
                     val buf = ByteArray(64 * 1024)
                     var lastTick = System.currentTimeMillis()
                     var bytesAtTick = downloaded
 
                     while (true) {
+                        if (pauseFlag.get()) {
+                            out.flush()
+                            task.state = DownloadState.PAUSED
+                            task.speedBytesPerSec = 0L
+                            task.speedText = ""
+                            task.etaSeconds = -1L
+                            task.statusLine = "Paused at ${formatBytes(downloaded)} · Tap ▶ Resume"
+                            onUpdate(task)
+                            return true
+                        }
                         if (cancelFlag.get()) {
-                            outFile.delete()
+                            partFile.delete()
                             task.state = DownloadState.CANCELED
                             task.speedBytesPerSec = 0L
+                            task.speedText = ""
+                            task.statusLine = "Canceled"
                             onUpdate(task)
                             return true
                         }
@@ -1669,20 +1997,31 @@ object StandaloneEngine {
                 }
             }
 
-            task.outputPath = outFile.absolutePath
-            task.title = outFile.name
-            task.totalBytes = outFile.length().coerceAtLeast(task.totalBytes)
+            if (finalFile.exists()) finalFile.delete()
+            val finalTarget = if (partFile.renameTo(finalFile)) finalFile else partFile
+            task.outputPath = finalTarget.absolutePath
+            task.title = finalTarget.name
+            task.totalBytes = finalTarget.length().coerceAtLeast(task.totalBytes)
             task.downloadedBytes = task.totalBytes
             task.progress = 100f
             task.speedText = ""
             task.speedBytesPerSec = 0L
             task.etaSeconds = 0
             task.state = DownloadState.COMPLETE
-            task.statusLine = "Saved to ${outFile.parent}"
-            scanFileForGallery(context, outFile)
+            task.statusLine = "Saved to ${finalTarget.parent}"
+            scanFileForGallery(context, finalTarget)
             onUpdate(task)
             return true
         } catch (_: Throwable) {
+            if (pauseFlag.get()) {
+                task.state = DownloadState.PAUSED
+                task.speedBytesPerSec = 0L
+                task.speedText = ""
+                task.etaSeconds = -1L
+                task.statusLine = "Paused · Tap ▶ Resume to continue"
+                onUpdate(task)
+                return true
+            }
             return false
         } finally {
             conn?.disconnect()

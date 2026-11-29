@@ -376,15 +376,33 @@ a:hover { text-decoration:underline; }
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
 }
 
-.job-actions { display:flex; align-items:center; gap:2px; }
+.job-actions { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
 .job-actions button {
   width:28px; height:28px; display:grid; place-items:center;
   border-radius:7px; color:var(--text-3);
-  transition:background .14s, color .14s;
+  transition:background .14s, color .14s, border-color .14s;
 }
+.job-actions button.act-pill {
+  width:auto; height:28px; display:inline-flex; align-items:center; gap:5px;
+  padding:0 10px; font-size:11.5px; font-weight:600;
+  border:1px solid var(--line-strong); background:var(--panel-2);
+}
+.job-actions button.act-pause { color:var(--amber); border-color:color-mix(in srgb,var(--amber) 35%,var(--line)); }
+.job-actions button.act-pause:hover { background:color-mix(in srgb,var(--amber) 15%,var(--panel)); color:var(--amber); }
+.job-actions button.act-resume { color:var(--mint); border-color:color-mix(in srgb,var(--mint) 40%,var(--line)); }
+.job-actions button.act-resume:hover { background:color-mix(in srgb,var(--mint) 16%,var(--panel)); color:var(--mint); }
 .job-actions button:hover { background:var(--panel-3); color:var(--text); }
 .job-actions button[data-danger]:hover { color:var(--rose); }
 .job-actions svg { width:13px; height:13px; }
+.status-pills { display:flex; gap:7px; flex-wrap:wrap; margin-top:4px; }
+.status-pill {
+  display:inline-flex; align-items:center; gap:5px; font-size:10.5px; font-weight:600;
+  padding:3px 8px; border-radius:6px; border:1px solid var(--line); background:var(--panel-2); color:var(--text-2);
+}
+.status-pill.ok { color:var(--mint); border-color:color-mix(in srgb,var(--mint) 35%,var(--line)); background:color-mix(in srgb,var(--mint) 12%,var(--panel)); }
+.status-pill.swarm { color:var(--violet); border-color:color-mix(in srgb,var(--violet) 35%,var(--line)); background:color-mix(in srgb,var(--violet) 12%,var(--panel)); }
+.status-pill.warn { color:var(--amber); border-color:color-mix(in srgb,var(--amber) 35%,var(--line)); background:color-mix(in srgb,var(--amber) 12%,var(--panel)); }
+.status-pill.bad { color:var(--rose); border-color:color-mix(in srgb,var(--rose) 35%,var(--line)); background:color-mix(in srgb,var(--rose) 12%,var(--panel)); }
 
 /* ==========================================================================
    Files
@@ -694,7 +712,11 @@ code.inline {
       <div id="jobArea">
         <div class="list-head" id="jobListHead" hidden>
           <span id="jobListLabel">Queue</span>
-          <button type="button" id="clearFinished">Clear finished</button>
+          <div style="margin-left:auto;display:flex;align-items:center;gap:12px">
+            <button type="button" id="pauseAllBtn" hidden style="color:var(--amber);font-weight:600">⏸ Pause all</button>
+            <button type="button" id="resumeAllBtn" hidden style="color:var(--mint);font-weight:600">▶ Resume all</button>
+            <button type="button" id="clearFinished" hidden>Clear finished</button>
+          </div>
         </div>
         <div class="empty" id="empty">
           <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" style="opacity:.5">
@@ -857,6 +879,10 @@ code.inline {
         <div style="min-width:0;flex:1">
           <div style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="confirmStatus">Fetching file info…</div>
           <div style="font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="confirmSub">Checking resolution &amp; file name</div>
+          <div class="status-pills" id="confirmStatusPills">
+            <span class="status-pill" id="confirmAvailBadge">⏳ Checking Availability…</span>
+            <span class="status-pill" id="confirmResumeBadge">⏳ Checking Resume…</span>
+          </div>
         </div>
       </div>
 
@@ -1086,13 +1112,32 @@ function ring(pct, state_) {
   </svg>`;
 }
 
+function jobStatusPills(job) {
+  const avail = job.availability || (job.kind === "magnet" || job.kind === "torrent" ? "swarm_ready" : "available");
+  const availLabel = job.availability_label || (avail === "swarm_ready" ? "Swarm Ready" : "Available Online");
+  const resumable = job.resumable !== false;
+  const resumeLabel = job.resume_label || (resumable ? "Resume Supported" : "No Resume Support");
+
+  let aCls = "ok", aIcon = "●";
+  if (avail === "swarm_ready") { aCls = "swarm"; aIcon = "🧲"; }
+  else if (avail === "login_required") { aCls = "warn"; aIcon = "🔑"; }
+  else if (avail === "unavailable") { aCls = "bad"; aIcon = "✕"; }
+
+  const rCls = resumable ? "ok" : "warn";
+  const rIcon = resumable ? "↻" : "⚠";
+  return `<div class="status-pills">
+    <span class="status-pill ${aCls}">${aIcon} ${esc(availLabel)}</span>
+    <span class="status-pill ${rCls}">${rIcon} ${esc(resumeLabel)}</span>
+  </div>`;
+}
+
 function jobCard(job, animate = false) {
   const [badgeText, badgeClass] = KIND_BADGE[job.kind === "url" && job.engine === "ytdlp" ? "media" : job.kind] || ["LINK", ""];
   const isActive = ["active", "queued", "seeding"].includes(job.state);
 
   const actions = [];
-  if (isActive) actions.push(`<button data-act="pause" title="Pause" aria-label="Pause">${ICON.pause}</button>`);
-  if (job.state === "paused") actions.push(`<button data-act="resume" title="Resume" aria-label="Resume">${ICON.play}</button>`);
+  if (isActive) actions.push(`<button class="act-pill act-pause" data-act="pause" title="Pause download" aria-label="Pause">${ICON.pause}<span>Pause</span></button>`);
+  if (job.state === "paused") actions.push(`<button class="act-pill act-resume" data-act="resume" title="Resume download" aria-label="Resume">${ICON.play}<span>Resume</span></button>`);
   if (["error", "complete", "paused", "removed"].includes(job.state)) {
     actions.push(`<button data-act="retry" title="Retry" aria-label="Retry">${ICON.retry}</button>`);
   }
@@ -1134,6 +1179,7 @@ function jobCard(job, animate = false) {
         ${job.playlist ? '<span class="badge">PLAYLIST</span>' : ""}
         ${job.audio_only ? '<span class="badge">AUDIO</span>' : ""}
       </div>
+      ${jobStatusPills(job)}
       <div class="job-meta">${meta.map(m => `<span>${m}</span>`).join("")}</div>
       ${showBar ? `<div class="bar-wrap"><div class="bar-fill ${indeterminate ? "indeterminate" : ""}" style="width:${indeterminate ? 34 : job.progress}%"></div></div>` : ""}
       ${job.error && job.state === "error" ? `<div class="job-error">${esc(job.error)}</div>` : ""}
@@ -1149,7 +1195,12 @@ function renderJobs() {
   const list = $("list");
 
   const hasFinished = state.jobs.some(j => ["complete", "error", "removed"].includes(j.state));
-  $("jobListHead").hidden = !hasFinished || jobs.length === 0;
+  const hasActive = state.jobs.some(j => ["active", "queued", "seeding"].includes(j.state));
+  const hasPaused = state.jobs.some(j => j.state === "paused");
+  $("jobListHead").hidden = !(jobs.length > 0 && (hasFinished || hasActive || hasPaused));
+  if ($("pauseAllBtn")) $("pauseAllBtn").hidden = !hasActive;
+  if ($("resumeAllBtn")) $("resumeAllBtn").hidden = !hasPaused;
+  if ($("clearFinished")) $("clearFinished").hidden = !hasFinished;
   $("empty").hidden = !(state.view === "all" && jobs.length === 0);
 
   // Keyed update: reuse nodes so progress bars animate instead of restarting.
@@ -1356,6 +1407,14 @@ async function openConfirmDialog(raw) {
   $("confirmStatus").textContent = "Fetching file information…";
   $("confirmSub").textContent = target;
   $("confirmThumb").innerHTML = ICON.video;
+  if ($("confirmAvailBadge")) {
+    $("confirmAvailBadge").className = "status-pill";
+    $("confirmAvailBadge").textContent = /^magnet:\?/i.test(target) ? "🧲 Swarm Ready" : "⏳ Checking Availability…";
+  }
+  if ($("confirmResumeBadge")) {
+    $("confirmResumeBadge").className = "status-pill";
+    $("confirmResumeBadge").textContent = /^magnet:\?/i.test(target) ? "↻ Resume Supported" : "⏳ Checking Resume…";
+  }
   setConfirmMode(state.audioOnly);
   setConfirmQuality(state.quality || "best");
   $("confirmModal").classList.add("show");
@@ -1377,6 +1436,22 @@ async function openConfirmDialog(raw) {
       metaParts.push(`Up to ${info.available_heights[0]}p`);
     }
     $("confirmSub").textContent = metaParts.filter(Boolean).join(" · ");
+    if ($("confirmAvailBadge")) {
+      const av = info.availability || "available";
+      const avLabel = info.availability_label || "Available Online";
+      let cls = "ok", ico = "●";
+      if (av === "swarm_ready") { cls = "swarm"; ico = "🧲"; }
+      else if (av === "login_required") { cls = "warn"; ico = "🔑"; }
+      else if (av === "unavailable") { cls = "bad"; ico = "✕"; }
+      $("confirmAvailBadge").className = `status-pill ${cls}`;
+      $("confirmAvailBadge").textContent = `${ico} ${avLabel}`;
+    }
+    if ($("confirmResumeBadge")) {
+      const resOk = info.resumable !== false;
+      const resLabel = info.resume_label || (resOk ? "Resume Supported" : "No Resume Support");
+      $("confirmResumeBadge").className = `status-pill ${resOk ? "ok" : "warn"}`;
+      $("confirmResumeBadge").textContent = `${resOk ? "↻" : "⚠"} ${resLabel}`;
+    }
     if (info.thumbnail) {
       $("confirmThumb").innerHTML = `<img src="${esc(info.thumbnail)}" alt="" onerror="this.remove()">`;
     }
@@ -1384,6 +1459,14 @@ async function openConfirmDialog(raw) {
     if (pendingConfirmTarget === target) {
       $("confirmStatus").textContent = "Ready to download";
       $("confirmSub").textContent = target;
+      if ($("confirmAvailBadge")) {
+        $("confirmAvailBadge").className = "status-pill ok";
+        $("confirmAvailBadge").textContent = "● Ready Online";
+      }
+      if ($("confirmResumeBadge")) {
+        $("confirmResumeBadge").className = "status-pill ok";
+        $("confirmResumeBadge").textContent = "↻ Resume Supported";
+      }
     }
   }
 }
@@ -1691,6 +1774,24 @@ document.querySelectorAll("#nav button").forEach(button => {
   button.addEventListener("click", () => setView(button.dataset.view));
 });
 
+$("pauseAllBtn").addEventListener("click", async () => {
+  try {
+    await api("/api/jobs/pause-all", { method: "POST" });
+    toast("Paused all active downloads", "ok");
+    applyState(await api("/api/state"));
+  } catch (err) {
+    toast(err.message, "error");
+  }
+});
+$("resumeAllBtn").addEventListener("click", async () => {
+  try {
+    await api("/api/jobs/resume-all", { method: "POST" });
+    toast("Resumed paused downloads", "ok");
+    applyState(await api("/api/state"));
+  } catch (err) {
+    toast(err.message, "error");
+  }
+});
 $("clearFinished").addEventListener("click", async () => {
   try {
     await api("/api/jobs/clear", { method: "POST" });
