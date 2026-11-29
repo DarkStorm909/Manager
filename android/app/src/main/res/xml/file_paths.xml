@@ -3,4 +3,10 @@
     <external-path
         name="external_storage"
         path="." />
+    <cache-path
+        name="app_cache"
+        path="." />
+    <files-path
+        name="app_files"
+        path="." />
 </paths>

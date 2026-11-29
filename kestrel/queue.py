@@ -832,6 +832,7 @@ class Queue:
             "--print", "after_move:__KESTREL_FILE__%(filepath)s",
             "--print", "before_dl:__KESTREL_TITLE__%(title)s",
             "--print", "before_dl:__KESTREL_RES__%(height)s",
+            "--print", "before_dl:__KESTREL_TOTAL__%(filesize,filesize_approx)s",
         ]
         if not job.audio_only:
             sort_keys: list[str] = [f"res:{quality}"] if quality != "best" else ["res"]
@@ -921,6 +922,11 @@ class Queue:
                         res = line[len("__KESTREL_RES__") :].strip()
                         if res and res.isdigit():
                             job.extra["height"] = int(res)
+                    elif line.startswith("__KESTREL_TOTAL__"):
+                        tot = line[len("__KESTREL_TOTAL__") :].strip()
+                        if tot and tot.isdigit() and int(tot) > 0:
+                            job.extra["full_total"] = int(tot)
+                            job.total = int(tot)
                     elif line.startswith("__KESTREL_FILE__"):
                         job.file_path = line[len("__KESTREL_FILE__") :].strip()
                     elif line.startswith("ERROR:"):
@@ -947,11 +953,16 @@ class Queue:
 
             if code == 0:
                 job.state = "complete"
+                if not job.file_path:
+                    job.file_path = await asyncio.to_thread(self._find_output, job)
+                if job.file_path and Path(job.file_path).is_file():
+                    with contextlib.suppress(OSError):
+                        actual_sz = Path(job.file_path).stat().st_size
+                        if actual_sz > 0:
+                            job.total = actual_sz
                 job.completed = job.total or job.completed
                 job.speed = 0
                 job.finished_at = time.time()
-                if not job.file_path:
-                    job.file_path = await asyncio.to_thread(self._find_output, job)
             else:
                 job.state = "error"
                 job.speed = 0
@@ -965,19 +976,38 @@ class Queue:
             self.store.save_job(job)
 
     def _apply_progress(self, job: Job, line: str) -> None:
-        """Parse yt-dlp progress lines without depending on a single format."""
+        """Parse yt-dlp progress lines and accumulate multi-part (DASH video+audio) sizes."""
+        if "[download] Destination:" in line:
+            prev_part = int(job.extra.get("_cur_part_total", 0))
+            prev_done = int(job.extra.get("_cur_part_done", 0))
+            job.extra["_done_parts"] = int(job.extra.get("_done_parts", 0)) + max(prev_part, prev_done)
+            job.extra["_cur_part_total"] = 0
+            job.extra["_cur_part_done"] = 0
+
+        done_parts = int(job.extra.get("_done_parts", 0))
+        full_total = int(job.extra.get("full_total", 0))
+
         size = re.search(r"of\s+~?\s*([\d.]+)([KMGT]?)i?B", line)
         if size:
             num, unit = size.groups()
             factor = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}[unit]
-            job.total = int(float(num) * factor)
+            part_bytes = int(float(num) * factor)
+            job.extra["_cur_part_total"] = part_bytes
+            combined_total = done_parts + part_bytes
+            job.total = max(full_total, combined_total, job.total if job.total != 10000 else 0)
+
         m = re.search(r"(\d+(?:\.\d+)?)%", line)
         if m:
             pct = float(m.group(1))
-            # yt-dlp does not always report a total; keep a nominal 100 basis.
-            base = job.total or 0
-            if base:
-                job.completed = int(base * pct / 100)
+            cur_part_total = int(job.extra.get("_cur_part_total", 0))
+            if cur_part_total > 0:
+                cur_done = int(cur_part_total * pct / 100)
+                job.extra["_cur_part_done"] = cur_done
+                job.completed = done_parts + cur_done
+                if job.total < job.completed:
+                    job.total = job.completed
+            elif job.total and job.total != 10000:
+                job.completed = int(job.total * pct / 100)
             else:
                 job.completed = int(pct * 100)
                 job.total = 10000

@@ -58,8 +58,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 class MainActivity : AppCompatActivity() {
@@ -94,14 +101,23 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var currentBrowserPageUrl: String = ""
 
     private lateinit var heroCardView: LinearLayout
+    private lateinit var liveMeterBar: LinearLayout
+    private lateinit var liveMeterSpeedTv: TextView
+    private lateinit var liveMeterTotalsTv: TextView
+    private lateinit var clipboardBanner: LinearLayout
+    private lateinit var clipboardBannerUrlTv: TextView
+    private var lastPromptedClipboardUrl: String = ""
+
     private lateinit var downloadsScroll: ScrollView
     private lateinit var tasksListLayout: LinearLayout
     private lateinit var filesScroll: ScrollView
     private lateinit var filesListLayout: LinearLayout
 
+    private val thumbCache = ConcurrentHashMap<String, android.graphics.Bitmap>()
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var pendingRetryTask: DownloadTask? = null
     private var lastRenderMs: Long = 0L
+    private var lastNotifMs: Long = 0L
 
     private enum class Tab { DOWNLOADS, BROWSER, FILES, REMOTE }
 
@@ -205,6 +221,7 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
+        loadPersistedTasks()
         switchTab(Tab.DOWNLOADS)
 
         // Pre-warm embedded yt-dlp + FFmpeg + Aria2c engine
@@ -230,6 +247,11 @@ class MainActivity : AppCompatActivity() {
 
         renderTasks(force = true)
         handleIncomingIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        window.decorView.postDelayed({ checkClipboardForLinkBanner() }, 280L)
     }
 
     private fun updateHeaderEngineBadge(ok: Boolean = true) {
@@ -537,7 +559,82 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showRichSettingsSheet() }
         }
         heroCard.addView(dirHintLabel)
+
+        // Auto-Clipboard Detection Banner (1-tap download when returning with a copied link!)
+        clipboardBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            background = roundedRect("#112328", dp(12), "#4D84E6D0")
+            setPadding(dp(12), dp(9), dp(10), dp(9))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        }
+        clipboardBannerUrlTv = TextView(this).apply {
+            text = ""
+            textSize = 11.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(Color.parseColor("#C7F7EC"))
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        }
+        val clipGrabBtn = TextView(this).apply {
+            text = "⬇ Grab Link"
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#061C18"))
+            background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(9))
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            setOnClickListener {
+                val u = lastPromptedClipboardUrl
+                clipboardBanner.visibility = View.GONE
+                if (u.isNotBlank()) showDownloadConfirmSheet(u)
+            }
+        }
+        val clipDismissBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 13f
+            setTextColor(Color.parseColor("#8A94B0"))
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            setOnClickListener { clipboardBanner.visibility = View.GONE }
+        }
+        clipboardBanner.addView(clipboardBannerUrlTv)
+        clipboardBanner.addView(clipGrabBtn)
+        clipboardBanner.addView(clipDismissBtn)
+        heroCard.addView(clipboardBanner)
+
         mainCol.addView(heroCard, heroParams)
+
+        // Live Global Speed & Combined Total File Size Meter Bar!
+        liveMeterBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            background = gradientCard("#11212B", "#0D1824", dp(15), "#4D84E6D0")
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        val meterParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            marginStart = dp(16)
+            marginEnd = dp(16)
+            bottomMargin = dp(10)
+        }
+        liveMeterSpeedTv = TextView(this).apply {
+            text = "⬇ 0 B/s"
+            textSize = 13.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#9AF5E1"))
+        }
+        liveMeterTotalsTv = TextView(this).apply {
+            text = ""
+            textSize = 12f
+            gravity = Gravity.END
+            setTextColor(Color.parseColor("#D5DFF5"))
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(10) }
+        }
+        liveMeterBar.addView(liveMeterSpeedTv)
+        liveMeterBar.addView(liveMeterTotalsTv)
+        mainCol.addView(liveMeterBar, meterParams)
 
         // 3. Segmented Navigation Bar (Queue | Browser (IDM) | Files | PC)
         val navRow = LinearLayout(this).apply {
@@ -706,10 +803,24 @@ class MainActivity : AppCompatActivity() {
             text = "Fetching file metadata & resolutions…"
             textSize = 12.5f
             setTextColor(Color.parseColor("#84E6D0"))
-            setPadding(0, dp(4), 0, dp(12))
+            setPadding(0, dp(4), 0, dp(10))
         }
         root.addView(headerTitle)
         root.addView(probeStatus)
+
+        // Optional Probed Video Thumbnail Preview!
+        var probedThumbUrl: String? = null
+        var probedApproxBytes: Long = 0L
+        val previewThumbView = ImageView(this).apply {
+            visibility = View.GONE
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = roundedRect("#090C15", dp(14), "#28FFFFFF")
+            clipToOutline = true
+        }
+        root.addView(
+            previewThumbView,
+            LinearLayout.LayoutParams(MATCH_PARENT, dp(145)).apply { bottomMargin = dp(12) }
+        )
 
         // Editable File Name
         root.addView(fieldLabel("Save File Name As"))
@@ -793,6 +904,47 @@ class MainActivity : AppCompatActivity() {
         }
         refreshQualitySelection()
         mediaOptionsContainer.addView(qualitySection)
+
+        // Clip Trimmer (Start – End) & Embed Subtitles!
+        var embedSubs = false
+        var trimExpanded = false
+        val extraRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(10)
+            }
+        }
+        val trimBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+        }
+        val trimStartInput = styledInput("", "Start (e.g. 00:30)").apply { setSingleLine(true) }
+        val trimEndInput = styledInput("", "End (e.g. 02:15)").apply { setSingleLine(true) }
+        trimBox.addView(trimStartInput, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        trimBox.addView(trimEndInput, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+
+        lateinit var trimToggleChip: TextView
+        lateinit var subsToggleChip: TextView
+        trimToggleChip = createChoiceChip("✂ Trim Clip") {
+            trimExpanded = !trimExpanded
+            styleChoiceChip(trimToggleChip, trimExpanded)
+            trimBox.visibility = if (trimExpanded) View.VISIBLE else View.GONE
+        }
+        subsToggleChip = createChoiceChip("💬 Embed Subtitles") {
+            embedSubs = !embedSubs
+            styleChoiceChip(subsToggleChip, embedSubs)
+        }
+        styleChoiceChip(trimToggleChip, false)
+        styleChoiceChip(subsToggleChip, false)
+        extraRow.addView(trimToggleChip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        extraRow.addView(subsToggleChip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.15f))
+        mediaOptionsContainer.addView(extraRow)
+        mediaOptionsContainer.addView(trimBox)
+
         updateModeUi()
         root.addView(mediaOptionsContainer)
 
@@ -856,6 +1008,11 @@ class MainActivity : AppCompatActivity() {
                 if (!userEditedName && info.title.isNotBlank()) {
                     nameInput.setText(info.title)
                 }
+                probedApproxBytes = info.approxBytes
+                probedThumbUrl = info.thumbnailUrl
+                if (!info.thumbnailUrl.isNullOrBlank()) {
+                    loadThumbnailInto(info.thumbnailUrl, previewThumbView, showWhenLoaded = true)
+                }
                 val details = buildList {
                     if (!info.uploader.isNullOrBlank()) add(info.uploader)
                     if (info.maxHeight > 0) add("Up to ${info.maxHeight}p")
@@ -886,6 +1043,8 @@ class MainActivity : AppCompatActivity() {
             saveDownloadDir(chosenDir)
             dirHintLabel.text = "📁 $chosenDir"
             val chosenTitle = nameInput.text.toString().trim().ifBlank { initialTitle }
+            val startTrim = if (trimExpanded) trimStartInput.text.toString().trim().takeIf { it.isNotEmpty() } else null
+            val endTrim = if (trimExpanded) trimEndInput.text.toString().trim().takeIf { it.isNotEmpty() } else null
             urlInput.setText("")
             sheet.dismiss()
             enqueueStandaloneDownload(
@@ -897,7 +1056,12 @@ class MainActivity : AppCompatActivity() {
                 downloadDir = chosenDir,
                 localTorrentPath = localTorrentPath,
                 refererUrl = refererUrl,
-                customCookies = customCookies
+                customCookies = customCookies,
+                clipStart = startTrim,
+                clipEnd = endTrim,
+                embedSubtitles = embedSubs && detectedKind == TaskKind.MEDIA,
+                thumbnailUrl = probedThumbUrl,
+                initialTotalBytes = probedApproxBytes
             )
         }
 
@@ -913,7 +1077,12 @@ class MainActivity : AppCompatActivity() {
         downloadDir: String,
         localTorrentPath: String? = null,
         refererUrl: String? = null,
-        customCookies: String? = null
+        customCookies: String? = null,
+        clipStart: String? = null,
+        clipEnd: String? = null,
+        embedSubtitles: Boolean = false,
+        thumbnailUrl: String? = null,
+        initialTotalBytes: Long = 0L
     ) {
         val task = DownloadTask(
             url = url,
@@ -928,20 +1097,33 @@ class MainActivity : AppCompatActivity() {
             downloadDir = downloadDir,
             localTorrentPath = localTorrentPath,
             refererUrl = refererUrl,
-            customCookies = customCookies
+            customCookies = customCookies,
+            clipStart = clipStart,
+            clipEnd = clipEnd,
+            embedSubtitles = embedSubtitles,
+            thumbnailUrl = thumbnailUrl,
+            totalBytes = initialTotalBytes
         )
         tasks.add(0, task)
+        persistTasks()
         switchTab(Tab.DOWNLOADS)
         renderTasks(force = true)
+        syncForegroundNotification()
 
         uiScope.launch {
             StandaloneEngine.runDownload(this@MainActivity, task) {
                 val now = System.currentTimeMillis()
-                if (now - lastRenderMs >= 250 ||
-                    task.state in setOf(DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED)
-                ) {
+                val terminal = task.state in setOf(DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED)
+                if (now - lastRenderMs >= 250 || terminal) {
                     lastRenderMs = now
-                    runOnUiThread { renderTasks(force = true) }
+                    runOnUiThread {
+                        renderTasks(force = true)
+                        if (terminal) persistTasks()
+                    }
+                }
+                if (now - lastNotifMs >= 750 || terminal) {
+                    lastNotifMs = now
+                    runOnUiThread { syncForegroundNotification() }
                 }
             }
         }
@@ -1112,6 +1294,38 @@ class MainActivity : AppCompatActivity() {
         updateRow.addView(btnNightly, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(updateRow)
 
+        val btnAppUpdate = Button(this).apply {
+            text = "⬆ Check for Kestrel App Update (GitHub Release)"
+            isAllCaps = false
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#7CC4F5"))
+            background = roundedRect("#132036", dp(12), "#4D7CC4F5")
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
+            setOnClickListener {
+                Toast.makeText(this@MainActivity, "Checking GitHub Releases for Kestrel updates…", Toast.LENGTH_SHORT).show()
+                uiScope.launch {
+                    val latest = StandaloneEngine.checkLatestReleaseApk()
+                    if (latest == null) {
+                        Toast.makeText(this@MainActivity, "Could not reach GitHub Releases right now.", Toast.LENGTH_LONG).show()
+                    } else {
+                        val (apkUrl, _) = latest
+                        sheet.dismiss()
+                        Toast.makeText(this@MainActivity, "Downloading latest Kestrel APK — tap Open File when complete!", Toast.LENGTH_LONG).show()
+                        enqueueStandaloneDownload(
+                            url = apkUrl,
+                            title = "Kestrel-Android-Latest",
+                            kind = TaskKind.DIRECT,
+                            quality = "best",
+                            audioOnly = false,
+                            downloadDir = getSavedDownloadDir()
+                        )
+                    }
+                }
+            }
+        }
+        root.addView(btnAppUpdate)
+
         root.addView(fieldLabel("Optional PC / LAN Server URL (for PC / LAN tab)"))
         val remoteEdit = styledInput(getSavedServerUrl(), DEFAULT_URL)
         root.addView(remoteEdit, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(18) })
@@ -1202,7 +1416,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#F4F7FF"))
         })
         brandTextCol.addView(TextView(this).apply {
-            text = "Kestrel All-in-One Downloader · v2.3"
+            text = "Kestrel All-in-One Downloader · v2.4"
             textSize = 12f
             setTextColor(Color.parseColor("#84E6D0"))
         })
@@ -1451,6 +1665,7 @@ class MainActivity : AppCompatActivity() {
     // =========================================================================
 
     private fun renderTasks(force: Boolean = false) {
+        updateLiveSpeedAndSizeMeter()
         if (!force && currentTab != Tab.DOWNLOADS) return
         tasksListLayout.removeAllViews()
 
@@ -1515,6 +1730,18 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
+
+            if (!task.thumbnailUrl.isNullOrBlank()) {
+                val thumbImg = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = roundedRect("#090C15", dp(10), "#24FFFFFF")
+                    clipToOutline = true
+                    layoutParams = LinearLayout.LayoutParams(dp(56), dp(42)).apply { marginEnd = dp(10) }
+                }
+                loadThumbnailInto(task.thumbnailUrl, thumbImg, showWhenLoaded = false)
+                topRow.addView(thumbImg)
+            }
+
             val titleTv = TextView(this).apply {
                 text = task.title
                 textSize = 14f
@@ -1552,18 +1779,37 @@ class MainActivity : AppCompatActivity() {
             topRow.addView(badgeTv)
             card.addView(topRow)
 
-            // Status + Speed + Peers + ETA
+            // Status + Combined Downloaded / Total File Size + Speed + Peers + ETA
             val metaParts = mutableListOf<String>()
+            val sizeSummary = when {
+                task.totalBytes > 0L && task.downloadedBytes > 0L ->
+                    "${StandaloneEngine.formatBytes(task.downloadedBytes)} / ${StandaloneEngine.formatBytes(task.totalBytes)}"
+                task.totalBytes > 0L -> StandaloneEngine.formatBytes(task.totalBytes)
+                task.downloadedBytes > 0L -> StandaloneEngine.formatBytes(task.downloadedBytes)
+                else -> ""
+            }
             when (task.state) {
-                DownloadState.QUEUED, DownloadState.FETCHING -> metaParts.add("Starting…")
+                DownloadState.QUEUED, DownloadState.FETCHING -> {
+                    metaParts.add("Starting…")
+                    if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
+                }
                 DownloadState.DOWNLOADING -> {
                     metaParts.add("${"%.1f".format(task.progress)}%")
+                    if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
                     if (task.speedText.isNotBlank()) metaParts.add(task.speedText)
                     if (task.peersText.isNotBlank()) metaParts.add(task.peersText)
-                    if (task.etaSeconds > 0) metaParts.add("ETA ${task.etaSeconds}s")
+                    if (task.etaSeconds > 0) metaParts.add("ETA ${formatEta(task.etaSeconds)}")
                 }
-                DownloadState.MERGING -> metaParts.add(task.statusLine)
-                DownloadState.COMPLETE -> metaParts.add("✓ Saved to Kestrel")
+                DownloadState.MERGING -> {
+                    metaParts.add(task.statusLine)
+                    if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
+                }
+                DownloadState.COMPLETE -> {
+                    val finalSz = task.outputPath?.let { File(it).takeIf { f -> f.exists() }?.length() }
+                        ?: task.totalBytes
+                    if (finalSz > 0L) metaParts.add(StandaloneEngine.formatBytes(finalSz))
+                    metaParts.add("✓ Saved to Kestrel")
+                }
                 DownloadState.ERROR -> metaParts.add(task.errorMessage ?: "Download failed")
                 DownloadState.CANCELED -> metaParts.add("Canceled")
             }
@@ -1624,13 +1870,21 @@ class MainActivity : AppCompatActivity() {
                         quality = task.quality,
                         audioOnly = task.audioOnly,
                         downloadDir = task.downloadDir,
-                        localTorrentPath = task.localTorrentPath
+                        localTorrentPath = task.localTorrentPath,
+                        refererUrl = task.refererUrl,
+                        customCookies = task.customCookies,
+                        clipStart = task.clipStart,
+                        clipEnd = task.clipEnd,
+                        embedSubtitles = task.embedSubtitles,
+                        thumbnailUrl = task.thumbnailUrl,
+                        initialTotalBytes = task.totalBytes
                     )
                 })
             }
             if (task.state in setOf(DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED)) {
                 actRow.addView(smallActionBtn("Remove", "#8A94B0") {
                     tasks.remove(task)
+                    persistTasks()
                     renderTasks(force = true)
                 })
             }
@@ -1793,18 +2047,40 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { navigateBrowserTo(browserUrlBar.text.toString()) }
         }
 
+        val shieldBtn = TextView(this).apply {
+            fun syncLabel(t: TextView) {
+                val on = getAdBlockEnabled()
+                t.text = if (on) "🛡" else "🛡✕"
+                t.setTextColor(Color.parseColor(if (on) "#84E6D0" else "#7D87A3"))
+            }
+            textSize = 14f
+            setPadding(dp(8), dp(6), dp(6), dp(6))
+            syncLabel(this)
+            setOnClickListener {
+                val next = !getAdBlockEnabled()
+                saveAdBlockEnabled(next)
+                syncLabel(this)
+                Toast.makeText(
+                    this@MainActivity,
+                    if (next) "Ad & Popup Blocker ON" else "Ad & Popup Blocker OFF",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
         val reloadBtn = TextView(this).apply {
             text = "↻"
             textSize = 16f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#A7ADC0"))
-            setPadding(dp(9), dp(6), dp(6), dp(6))
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             setOnClickListener { browserWebView.reload() }
         }
 
         addressRow.addView(backBtn)
         addressRow.addView(browserUrlBar)
         addressRow.addView(goBtn)
+        addressRow.addView(shieldBtn)
         addressRow.addView(reloadBtn)
         root.addView(addressRow, addressLp)
 
@@ -1863,6 +2139,8 @@ class MainActivity : AppCompatActivity() {
                 databaseEnabled = true
                 mediaPlaybackRequiresUserGesture = false
                 loadsImagesAutomatically = true
+                setSupportMultipleWindows(true)
+                javaScriptCanOpenWindowsAutomatically = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 userAgentString = settings.userAgentString
                     .replace("; wv", "")
@@ -1914,6 +2192,13 @@ class MainActivity : AppCompatActivity() {
                 ): WebResourceResponse? {
                     val reqUrl = request?.url?.toString()
                     if (!reqUrl.isNullOrBlank()) {
+                        if (getAdBlockEnabled() && isBlockedAdOrTrackerUrl(reqUrl)) {
+                            return WebResourceResponse(
+                                "text/plain",
+                                "UTF-8",
+                                ByteArrayInputStream(ByteArray(0))
+                            )
+                        }
                         inspectNetworkMediaStream(reqUrl)
                     }
                     return super.shouldInterceptRequest(view, request)
@@ -1921,6 +2206,19 @@ class MainActivity : AppCompatActivity() {
             }
 
             webChromeClient = object : WebChromeClient() {
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: android.os.Message?
+                ): Boolean {
+                    // Block invisible ad/clickjacking popups when AdBlock Shield is enabled!
+                    if (getAdBlockEnabled()) {
+                        return false
+                    }
+                    return super.onCreateWindow(view, isDialog, isUserGesture, resultMsg)
+                }
+
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     browserProgress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
                     browserProgress.progress = newProgress
@@ -2546,6 +2844,191 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    // =========================================================================
+    // Live Speed + Combined Total Size Meter, Foreground Service, AdBlock & History
+    // =========================================================================
+
+    private fun updateLiveSpeedAndSizeMeter() {
+        if (!::liveMeterBar.isInitialized) return
+        val active = tasks.filter {
+            it.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)
+        }
+        if (active.isEmpty()) {
+            liveMeterBar.visibility = View.GONE
+            return
+        }
+        liveMeterBar.visibility = View.VISIBLE
+        val sumSpeed = active.sumOf { it.speedBytesPerSec }
+        val sumDone = active.sumOf { it.downloadedBytes }
+        val sumTotal = active.sumOf { it.totalBytes }
+
+        liveMeterSpeedTv.text = if (sumSpeed > 0L) {
+            "⬇ ${StandaloneEngine.formatBytes(sumSpeed)}/s"
+        } else if (active.any { it.state == DownloadState.MERGING }) {
+            "⚡ Merging FFmpeg…"
+        } else {
+            "⬇ Connecting…"
+        }
+
+        val sizePart = when {
+            sumTotal > 0L -> "${StandaloneEngine.formatBytes(sumDone)} / ${StandaloneEngine.formatBytes(sumTotal)} Total"
+            sumDone > 0L -> "${StandaloneEngine.formatBytes(sumDone)} Downloaded"
+            else -> "Calculating total size…"
+        }
+        liveMeterTotalsTv.text = "${active.size} active  ·  $sizePart"
+    }
+
+    private fun syncForegroundNotification() {
+        val active = tasks.filter {
+            it.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)
+        }
+        if (active.isEmpty()) {
+            DownloadForegroundService.stop(this)
+            return
+        }
+        val sumSpeed = active.sumOf { it.speedBytesPerSec }
+        val sumDone = active.sumOf { it.downloadedBytes }
+        val sumTotal = active.sumOf { it.totalBytes }
+        val avgProgress = if (sumTotal > 0L) {
+            ((sumDone * 100L) / sumTotal).toInt().coerceIn(0, 100)
+        } else {
+            active.map { it.progress }.average().toInt().coerceIn(0, 100)
+        }
+        val title = if (active.size == 1) {
+            active.first().title
+        } else {
+            "Downloading ${active.size} files"
+        }
+        val sizeText = if (sumTotal > 0L) {
+            "${StandaloneEngine.formatBytes(sumDone)} / ${StandaloneEngine.formatBytes(sumTotal)}"
+        } else if (sumDone > 0L) {
+            StandaloneEngine.formatBytes(sumDone)
+        } else {
+            "$avgProgress%"
+        }
+        val spdText = if (sumSpeed > 0L) " · ${StandaloneEngine.formatBytes(sumSpeed)}/s" else ""
+        DownloadForegroundService.update(this, title, "$sizeText$spdText", avgProgress)
+    }
+
+    private fun formatEta(sec: Long): String {
+        if (sec < 60L) return "${sec}s"
+        val m = sec / 60L
+        val s = sec % 60L
+        if (m < 60L) return "${m}m ${s}s"
+        return "${m / 60L}h ${m % 60L}m"
+    }
+
+    private fun checkClipboardForLinkBanner() {
+        if (!::clipboardBanner.isInitialized || currentTab == Tab.BROWSER) return
+        val clip = runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
+        }.getOrNull() ?: return
+
+        val found = Regex("""(https?://\S+|magnet:\?\S+)""", RegexOption.IGNORE_CASE)
+            .find(clip)?.value ?: return
+
+        if (found == lastPromptedClipboardUrl || tasks.any { it.url == found }) return
+        lastPromptedClipboardUrl = found
+        clipboardBannerUrlTv.text = "📋 Copied link: $found"
+        clipboardBanner.visibility = View.VISIBLE
+    }
+
+    private fun loadThumbnailInto(url: String, imageView: ImageView, showWhenLoaded: Boolean) {
+        thumbCache[url]?.let { bmp ->
+            imageView.setImageBitmap(bmp)
+            if (showWhenLoaded) imageView.visibility = View.VISIBLE
+            return
+        }
+        uiScope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                runCatching {
+                    val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = true
+                        connectTimeout = 5000
+                        readTimeout = 6000
+                        setRequestProperty("User-Agent", StandaloneEngine.MOBILE_UA)
+                    }
+                    val decoded = conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                    conn.disconnect()
+                    decoded
+                }.getOrNull()
+            }
+            if (bmp != null) {
+                thumbCache[url] = bmp
+                imageView.setImageBitmap(bmp)
+                if (showWhenLoaded) imageView.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun isBlockedAdOrTrackerUrl(rawUrl: String): Boolean {
+        val host = runCatching { Uri.parse(rawUrl).host?.lowercase().orEmpty() }.getOrDefault("")
+        if (host.isEmpty()) return false
+        return AD_BLOCK_DOMAINS.any { host == it || host.endsWith(".$it") }
+    }
+
+    private fun persistTasks() {
+        runCatching {
+            val arr = JSONArray()
+            tasks.take(60).forEach { t ->
+                val obj = JSONObject().apply {
+                    put("id", t.id)
+                    put("url", t.url)
+                    put("title", t.title)
+                    put("kind", t.kind.name)
+                    put("quality", t.quality)
+                    put("audioOnly", t.audioOnly)
+                    put("downloadDir", t.downloadDir)
+                    put("state", if (t.state in setOf(DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED)) t.state.name else DownloadState.CANCELED.name)
+                    put("progress", if (t.state == DownloadState.COMPLETE) 100.0 else t.progress.toDouble())
+                    put("totalBytes", t.totalBytes)
+                    put("downloadedBytes", t.downloadedBytes)
+                    put("outputPath", t.outputPath ?: "")
+                    put("thumbnailUrl", t.thumbnailUrl ?: "")
+                    put("errorMessage", t.errorMessage ?: "")
+                }
+                arr.put(obj)
+            }
+            File(filesDir, "kestrel_tasks_history.json").writeText(arr.toString())
+        }
+    }
+
+    private fun loadPersistedTasks() {
+        runCatching {
+            val f = File(filesDir, "kestrel_tasks_history.json")
+            if (!f.exists()) return
+            val arr = JSONArray(f.readText())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val savedState = runCatching { DownloadState.valueOf(o.optString("state")) }
+                    .getOrDefault(DownloadState.COMPLETE)
+                val outPath = o.optString("outputPath").takeIf { it.isNotBlank() }
+                tasks.add(
+                    DownloadTask(
+                        id = o.optString("id", "hist_$i"),
+                        url = o.optString("url"),
+                        title = o.optString("title", "Saved Download"),
+                        kind = runCatching { TaskKind.valueOf(o.optString("kind")) }.getOrDefault(TaskKind.MEDIA),
+                        quality = o.optString("quality", "best"),
+                        audioOnly = o.optBoolean("audioOnly", false),
+                        downloadDir = o.optString("downloadDir", StandaloneEngine.defaultDownloadDir),
+                        thumbnailUrl = o.optString("thumbnailUrl").takeIf { it.isNotBlank() },
+                        state = savedState,
+                        progress = o.optDouble("progress", 100.0).toFloat(),
+                        totalBytes = o.optLong("totalBytes", 0L),
+                        downloadedBytes = o.optLong("downloadedBytes", 0L),
+                        outputPath = outPath,
+                        errorMessage = o.optString("errorMessage").takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+        }
+    }
+
+    private fun getAdBlockEnabled(): Boolean = prefs().getBoolean(KEY_ADBLOCK, true)
+    private fun saveAdBlockEnabled(enabled: Boolean) = prefs().edit().putBoolean(KEY_ADBLOCK, enabled).apply()
+
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun getSavedDownloadDir(): String =
@@ -2581,6 +3064,15 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_CONTAINER = "default_container"
         private const val KEY_CONNECTIONS = "parallel_connections"
         private const val KEY_SPEED_LIMIT = "speed_limit"
+        private const val KEY_ADBLOCK = "browser_adblock"
         private const val DEFAULT_URL = "http://127.0.0.1:8777"
+
+        private val AD_BLOCK_DOMAINS = setOf(
+            "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+            "adnxs.com", "popads.net", "popcash.net", "propellerads.com",
+            "exoclick.com", "juicyads.com", "trafficjunky.net", "adsterra.com",
+            "clickadu.com", "hilltopads.net", "taboola.com", "outbrain.com",
+            "zedo.com", "mgid.com", "revcontent.com", "bidvertiser.com"
+        )
     }
 }

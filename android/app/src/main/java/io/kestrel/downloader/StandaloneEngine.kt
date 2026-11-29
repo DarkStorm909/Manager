@@ -42,7 +42,8 @@ data class ProbeResult(
     val maxHeight: Int,
     val approxBytes: Long,
     val kind: TaskKind,
-    val suggestedExt: String?
+    val suggestedExt: String?,
+    val thumbnailUrl: String? = null
 )
 
 data class DownloadTask(
@@ -60,9 +61,17 @@ data class DownloadTask(
     val localTorrentPath: String? = null,
     val refererUrl: String? = null,
     val customCookies: String? = null,
+    val clipStart: String? = null,      // e.g. "00:30" or "01:12:00"
+    val clipEnd: String? = null,        // e.g. "02:15"
+    val embedSubtitles: Boolean = false,
+    val thumbnailUrl: String? = null,
     @Volatile var state: DownloadState = DownloadState.QUEUED,
     @Volatile var progress: Float = 0f,
     @Volatile var speedText: String = "",
+    @Volatile var speedBytesPerSec: Long = 0L,
+    @Volatile var downloadedBytes: Long = 0L,
+    @Volatile var totalBytes: Long = 0L,
+    @Volatile var streamIndex: Int = 0,
     @Volatile var etaSeconds: Long = -1L,
     @Volatile var peersText: String = "",
     @Volatile var statusLine: String = "Starting…",
@@ -594,7 +603,8 @@ object StandaloneEngine {
                     maxHeight = maxH,
                     approxBytes = bytes,
                     kind = TaskKind.MEDIA,
-                    suggestedExt = info.ext
+                    suggestedExt = info.ext,
+                    thumbnailUrl = info.thumbnail?.takeIf { it.startsWith("http") }
                 )
             }
 
@@ -813,6 +823,7 @@ object StandaloneEngine {
         activeNativeProcs[task.id] = proc
 
         // Parse aria2c live summary lines: [#abc 12MiB/45MiB(26%) CN:8 SD:4 DL:5.2MiB ETA:6s]
+        val sizePairRe = Regex("""([\d.]+[KMGT]?i?B)/([\d.]+[KMGT]?i?B)\((\d{1,3})%\)""")
         val pctRe = Regex("""\((\d{1,3})%\)""")
         val dlRe = Regex("""DL:([0-9.]+[KMGT]?i?B)""")
         val etaRe = Regex("""ETA:([0-9hms]+)""")
@@ -831,15 +842,22 @@ object StandaloneEngine {
                 val ln = line?.trim().orEmpty()
                 if (ln.isEmpty()) continue
 
+                sizePairRe.find(ln)?.let { m ->
+                    val dlB = parseSizeToBytes(m.groupValues[1])
+                    val totB = parseSizeToBytes(m.groupValues[2])
+                    if (dlB >= 0) task.downloadedBytes = dlB
+                    if (totB > 0) task.totalBytes = totB
+                }
                 pctRe.find(ln)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.let {
                     task.progress = it.coerceIn(0f, 100f)
                 }
                 dlRe.find(ln)?.groupValues?.getOrNull(1)?.let {
                     task.speedText = "$it/s"
+                    task.speedBytesPerSec = parseSizeToBytes(it)
                 }
                 cnRe.find(ln)?.groupValues?.getOrNull(1)?.let { cn ->
                     val sd = sdRe.find(ln)?.groupValues?.getOrNull(1)
-                    task.peersText = if (sd != null) "${cn} peers (${sd} seeds)" else "${cn}× conn"
+                    task.peersText = if (sd != null) "${cn} peers (${sd} seeds)" else "${cn}× parts"
                 }
                 etaRe.find(ln)?.groupValues?.getOrNull(1)?.let { rawEta ->
                     task.etaSeconds = parseAriaEta(rawEta)
@@ -863,6 +881,7 @@ object StandaloneEngine {
         if (cancelFlag.get()) {
             task.state = DownloadState.CANCELED
             task.speedText = ""
+            task.speedBytesPerSec = 0L
             task.statusLine = "Canceled"
             onUpdate(task)
             return true
@@ -878,10 +897,13 @@ object StandaloneEngine {
                 }
                 task.outputPath = resolved.absolutePath
                 task.title = resolved.name
+                task.totalBytes = resolved.length().coerceAtLeast(task.totalBytes)
+                task.downloadedBytes = task.totalBytes
                 scanFileForGallery(context, resolved)
             }
             task.progress = 100f
             task.speedText = ""
+            task.speedBytesPerSec = 0L
             task.etaSeconds = 0
             task.state = DownloadState.COMPLETE
             task.statusLine = "Saved to ${targetDir.absolutePath}"
@@ -950,6 +972,24 @@ object StandaloneEngine {
                     addOption("--no-playlist")
                 }
 
+                // Print total combined size (video stream + audio stream) BEFORE downloading so
+                // multi-part 4K/8K DASH downloads show the true full file size instead of single-piece size!
+                addOption("--print", "before_dl:__KESTREL_TOTAL__%(filesize,filesize_approx)s")
+
+                // Optional Clip Trimmer (e.g. 01:15 to 02:45) using bundled FFmpeg
+                if (!task.clipStart.isNullOrBlank() || !task.clipEnd.isNullOrBlank()) {
+                    val startVal = task.clipStart?.trim()?.takeIf { it.isNotEmpty() } ?: "0"
+                    val endVal = task.clipEnd?.trim()?.takeIf { it.isNotEmpty() } ?: "inf"
+                    addOption("--download-sections", "*$startVal-$endVal")
+                    addOption("--force-keyframes-at-cuts")
+                }
+
+                // Optional Subtitle / Caption Embedding
+                if (task.embedSubtitles && !task.audioOnly) {
+                    addOption("--embed-subs")
+                    addOption("--sub-langs", "en.*,all,-live_chat")
+                }
+
                 if (task.audioOnly) {
                     addOption("-f", "bestaudio/best")
                     addOption("--extract-audio")
@@ -969,38 +1009,94 @@ object StandaloneEngine {
                 }
             }
 
-            val speedRegex = Regex("""at\s+([\d.]+\s*[KMGT]?i?B/s)""", RegexOption.IGNORE_CASE)
+            val speedRegex = Regex("""at\s+([\d.]+\s*[KMGT]?i?B)/s""", RegexOption.IGNORE_CASE)
+            val sizeOfRegex = Regex("""of\s+~?\s*([\d.]+\s*[KMGT]?i?B)""", RegexOption.IGNORE_CASE)
             val destRegex = Regex("""(?:Destination:\s*|Merging formats into\s+"?)([^"\r\n]+)""")
+
+            // Track multi-part DASH streams (Part 1 = Video, Part 2 = Audio) so total & downloaded bytes
+            // accumulate cleanly instead of resetting to the small audio piece size!
+            var completedPartsBytes = 0L
+            var currentPartTotal = 0L
+            var currentPartDone = 0L
+            var knownFullTotal = task.totalBytes
 
             val response = YoutubeDL.getInstance().execute(
                 req,
                 task.id
             ) { progress, etaInSeconds, line ->
-                if (progress >= 0f) {
-                    task.progress = progress.coerceIn(0f, 100f)
-                }
                 if (etaInSeconds >= 0L) {
                     task.etaSeconds = etaInSeconds
                 }
                 if (!line.isNullOrBlank()) {
-                    speedRegex.find(line)?.groupValues?.getOrNull(1)?.let { spd ->
-                        task.speedText = spd
+                    if (line.contains("__KESTREL_TOTAL__")) {
+                        val rawTotal = line.substringAfter("__KESTREL_TOTAL__").trim().toLongOrNull()
+                        if (rawTotal != null && rawTotal > 0L) {
+                            knownFullTotal = rawTotal
+                            task.totalBytes = rawTotal
+                        }
                     }
+
+                    if (line.contains("[download] Destination:")) {
+                        completedPartsBytes += currentPartTotal.coerceAtLeast(currentPartDone)
+                        currentPartTotal = 0L
+                        currentPartDone = 0L
+                        task.streamIndex += 1
+                    }
+
+                    sizeOfRegex.find(line)?.groupValues?.getOrNull(1)?.let { szStr ->
+                        val parsedPart = parseSizeToBytes(szStr)
+                        if (parsedPart > 0L) {
+                            currentPartTotal = parsedPart
+                            val combined = completedPartsBytes + currentPartTotal
+                            if (combined > task.totalBytes) {
+                                task.totalBytes = combined
+                            } else if (knownFullTotal > 0L && task.totalBytes < knownFullTotal) {
+                                task.totalBytes = knownFullTotal
+                            }
+                        }
+                    }
+
+                    speedRegex.find(line)?.groupValues?.getOrNull(1)?.let { spdUnit ->
+                        val cleanSpd = spdUnit.replace(" ", "")
+                        task.speedText = "$cleanSpd/s"
+                        task.speedBytesPerSec = parseSizeToBytes(cleanSpd)
+                    }
+
                     if (line.contains("[Merger]") || line.contains("[ExtractAudio]")) {
                         task.state = DownloadState.MERGING
-                        task.statusLine = "Merging high-res streams with FFmpeg…"
+                        task.speedBytesPerSec = 0L
+                        task.statusLine = "Merging Video + Audio streams with FFmpeg…"
                     } else if (line.contains("[download]")) {
                         task.state = DownloadState.DOWNLOADING
-                        task.statusLine = "Downloading…"
+                        task.statusLine = if (task.streamIndex > 1) "Downloading Stream Part ${task.streamIndex}…" else "Downloading…"
                     }
+
                     destRegex.find(line)?.groupValues?.getOrNull(1)?.trim()?.trim('"')?.let { pathCandidate ->
                         val f = File(pathCandidate)
                         if (f.parentFile != null) {
                             task.outputPath = f.absolutePath
-                            if (generic) {
+                            if (generic && !f.nameWithoutExtension.matches(Regex(""".*\.[fa]\d+$"""))) {
                                 task.title = f.nameWithoutExtension
                             }
                         }
+                    }
+                }
+
+                if (progress >= 0f) {
+                    val partPct = progress.coerceIn(0f, 100f)
+                    if (currentPartTotal > 0L) {
+                        currentPartDone = ((currentPartTotal * partPct) / 100.0).toLong()
+                    }
+                    val combinedDone = completedPartsBytes + currentPartDone
+                    if (combinedDone > 0L) {
+                        task.downloadedBytes = combinedDone
+                    }
+                    if (task.totalBytes > 0L && task.downloadedBytes > 0L) {
+                        task.progress = ((task.downloadedBytes * 100.0) / task.totalBytes)
+                            .toFloat()
+                            .coerceIn(0f, 99.9f)
+                    } else {
+                        task.progress = partPct
                     }
                 }
                 onUpdate(task)
@@ -1010,6 +1106,8 @@ object StandaloneEngine {
             if (resolvedFile != null) {
                 task.outputPath = resolvedFile.absolutePath
                 task.title = resolvedFile.name
+                task.totalBytes = resolvedFile.length().coerceAtLeast(task.totalBytes)
+                task.downloadedBytes = task.totalBytes
                 scanFileForGallery(context, resolvedFile)
             } else if (response.out.isNotBlank()) {
                 response.out.lineSequence().lastOrNull { it.isNotBlank() }?.let {
@@ -1017,6 +1115,8 @@ object StandaloneEngine {
                     if (f.exists()) {
                         task.outputPath = f.absolutePath
                         task.title = f.name
+                        task.totalBytes = f.length().coerceAtLeast(task.totalBytes)
+                        task.downloadedBytes = task.totalBytes
                         scanFileForGallery(context, f)
                     }
                 }
@@ -1024,6 +1124,7 @@ object StandaloneEngine {
 
             task.progress = 100f
             task.speedText = ""
+            task.speedBytesPerSec = 0L
             task.etaSeconds = 0
             task.state = DownloadState.COMPLETE
             task.statusLine = "Saved to ${targetDir.absolutePath}"
@@ -1105,6 +1206,10 @@ object StandaloneEngine {
         runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }
     }
 
+    fun cancelAllActive() {
+        activeCancelFlags.keys.toList().forEach { cancelDownload(it) }
+    }
+
     private fun checkIfUrlReturnsHtml(url: String): Boolean {
         return runCatching {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -1172,6 +1277,7 @@ object StandaloneEngine {
 
             val outFile = uniqueFile(targetDir, finalName)
             val total = conn.contentLengthLong
+            if (total > 0L) task.totalBytes = total
 
             conn.inputStream.use { input ->
                 val headBuf = ByteArray(512)
@@ -1189,6 +1295,7 @@ object StandaloneEngine {
                 FileOutputStream(outFile).use { out ->
                     out.write(headBuf, 0, firstRead)
                     var downloaded = firstRead.toLong()
+                    task.downloadedBytes = downloaded
                     val buf = ByteArray(64 * 1024)
                     var lastTick = System.currentTimeMillis()
                     var bytesAtTick = downloaded
@@ -1197,6 +1304,7 @@ object StandaloneEngine {
                         if (cancelFlag.get()) {
                             outFile.delete()
                             task.state = DownloadState.CANCELED
+                            task.speedBytesPerSec = 0L
                             onUpdate(task)
                             return true
                         }
@@ -1204,9 +1312,11 @@ object StandaloneEngine {
                         if (n == -1) break
                         out.write(buf, 0, n)
                         downloaded += n
+                        task.downloadedBytes = downloaded
                         val now = System.currentTimeMillis()
                         if (now - lastTick >= 300) {
                             val bps = ((downloaded - bytesAtTick) * 1000L) / (now - lastTick).coerceAtLeast(1L)
+                            task.speedBytesPerSec = bps
                             task.speedText = "${formatBytes(bps)}/s"
                             if (total > 0) {
                                 task.progress = ((downloaded * 100f) / total).coerceIn(0f, 100f)
@@ -1222,8 +1332,11 @@ object StandaloneEngine {
 
             task.outputPath = outFile.absolutePath
             task.title = outFile.name
+            task.totalBytes = outFile.length().coerceAtLeast(task.totalBytes)
+            task.downloadedBytes = task.totalBytes
             task.progress = 100f
             task.speedText = ""
+            task.speedBytesPerSec = 0L
             task.etaSeconds = 0
             task.state = DownloadState.COMPLETE
             task.statusLine = "Saved to ${outFile.parent}"
@@ -1339,6 +1452,49 @@ object StandaloneEngine {
             host.isNotBlank() -> "$host media"
             else -> "Media download"
         }
+    }
+
+    fun parseSizeToBytes(raw: String): Long {
+        val m = Regex("""([\d.]+)\s*([KMGT]?)i?B""", RegexOption.IGNORE_CASE).find(raw.trim()) ?: return 0L
+        val num = m.groupValues[1].toDoubleOrNull() ?: return 0L
+        val mult = when (m.groupValues[2].uppercase()) {
+            "K" -> 1024.0
+            "M" -> 1024.0 * 1024.0
+            "G" -> 1024.0 * 1024.0 * 1024.0
+            "T" -> 1024.0 * 1024.0 * 1024.0 * 1024.0
+            else -> 1.0
+        }
+        return (num * mult).toLong()
+    }
+
+    /**
+     * Checks GitHub Releases for a newer Kestrel Android APK and returns its download URL + release notes!
+     */
+    suspend fun checkLatestReleaseApk(): Pair<String, String>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = (URL("https://api.github.com/repos/DarkStorm909/Kestrel/releases/tags/latest-android")
+                .openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "Kestrel-Android")
+            }
+            if (conn.responseCode >= 400) return@runCatching null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val json = JSONObject(body)
+            val notes = json.optString("body", "")
+            val assets = json.optJSONArray("assets") ?: return@runCatching null
+            var apkUrl = ""
+            for (i in 0 until assets.length()) {
+                val a = assets.optJSONObject(i) ?: continue
+                if (a.optString("name") == "Kestrel-Android.apk") {
+                    apkUrl = a.optString("browser_download_url")
+                    break
+                }
+            }
+            if (apkUrl.isNotBlank()) apkUrl to notes else null
+        }.getOrNull()
     }
 
     fun formatBytes(bytes: Long): String {
