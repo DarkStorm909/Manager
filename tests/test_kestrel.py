@@ -923,3 +923,29 @@ def test_ytdlp_cmd_includes_no_quiet_and_progress(tmp_path):
     assert job.speed == int(11.2 * 1024 * 1024)
     store.close()
 
+
+def test_bare_infohash_normalizes_to_magnet_and_mirrors_saved(client):
+    hex_hash = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+    assert detect_kind(hex_hash) == "magnet"
+    if not Settings.find_tool("aria2c"):
+        pytest.skip("aria2c binary not installed in local test sandbox")
+
+    resp = client.post(
+        "/api/jobs",
+        json={
+            "target": "http://127.0.0.1:8777/archive.iso",
+            "mirrors": [
+                "https://mirror1.example.org/archive.iso",
+                "https://mirror2.example.org/archive.iso",
+            ],
+        },
+        headers=HEADERS,
+    )
+    assert resp.status_code == 200, resp.text
+    job = resp.json()
+    assert job["engine"] == "aria2"
+    assert len(job["extra"].get("mirrors", [])) == 2
+    client.post(f"/api/jobs/{job['id']}/cancel", headers=HEADERS)
+    client.post(f"/api/jobs/{job['id']}/forget", headers=HEADERS)
+
+

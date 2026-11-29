@@ -45,7 +45,10 @@ data class ProbeResult(
     val suggestedExt: String?,
     val thumbnailUrl: String? = null,
     val qualityBytesMap: Map<String, Long> = emptyMap(),
-    val audioBytes: Long = 0L
+    val audioBytes: Long = 0L,
+    val infoHash: String? = null,
+    val trackerCount: Int = 0,
+    val webSeedMirrors: List<String> = emptyList()
 )
 
 data class DownloadTask(
@@ -61,6 +64,8 @@ data class DownloadTask(
     val speedLimit: String = "0",
     val downloadDir: String,
     val localTorrentPath: String? = null,
+    val mirrorUrls: List<String> = emptyList(),
+    val extraTrackers: List<String> = emptyList(),
     val refererUrl: String? = null,
     val customCookies: String? = null,
     val clipStart: String? = null,      // e.g. "00:30" or "01:12:00"
@@ -147,9 +152,67 @@ object StandaloneEngine {
         return if (cleaned.isEmpty()) fallback else cleaned.take(160).trim()
     }
 
+    fun normalizeMagnetOrUrl(raw: String): String {
+        val trimmed = raw.trim()
+        // Support bare 40-char hex SHA-1 BitTorrent InfoHash (or 32-char Base32 InfoHash) pasted directly!
+        if (Regex("""^[0-9a-fA-F]{40}$""").matches(trimmed)) {
+            return "magnet:?xt=urn:btih:${trimmed.lowercase()}"
+        }
+        if (Regex("""^[A-Z2-7]{32}$""", RegexOption.IGNORE_CASE).matches(trimmed) && !trimmed.contains('.')) {
+            return "magnet:?xt=urn:btih:${trimmed.uppercase()}"
+        }
+        return trimmed
+    }
+
+    data class MagnetMetadata(
+        val displayName: String,
+        val infoHash: String?,
+        val trackers: List<String>,
+        val webSeeds: List<String>,
+        val exactBytes: Long
+    )
+
+    fun parseMagnetMetadata(magnetUri: String): MagnetMetadata {
+        val norm = normalizeMagnetOrUrl(magnetUri)
+        val query = norm.substringAfter("?", "")
+        var dn = ""
+        var btih: String? = null
+        var xl = 0L
+        val trackers = mutableListOf<String>()
+        val webSeeds = mutableListOf<String>()
+
+        for (param in query.split("&")) {
+            val eq = param.indexOf('=')
+            if (eq <= 0) continue
+            val k = param.substring(0, eq).lowercase()
+            val vRaw = param.substring(eq + 1)
+            val v = runCatching { URLDecoder.decode(vRaw.replace("+", "%2B"), "UTF-8") }
+                .getOrDefault(vRaw)
+                .trim()
+            if (v.isEmpty()) continue
+            when {
+                k == "dn" && dn.isEmpty() -> dn = URLDecoder.decode(vRaw.replace("+", " "), "UTF-8").trim()
+                (k == "xt" || k.startsWith("xt.")) && v.contains("urn:btih:", ignoreCase = true) -> {
+                    btih = v.substringAfter("urn:btih:", "").substringBefore('&').trim()
+                }
+                k == "xl" -> xl = v.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                k == "tr" || k.startsWith("tr.") -> if (v !in trackers) trackers.add(v)
+                k == "ws" || k == "as" || k.startsWith("ws.") || k.startsWith("as.") -> {
+                    if (v.startsWith("http", ignoreCase = true) && v !in webSeeds) webSeeds.add(v)
+                }
+            }
+        }
+        val title = when {
+            dn.isNotBlank() -> sanitizeFileName(dn)
+            !btih.isNullOrBlank() -> "Magnet_${btih.take(12)}"
+            else -> "Magnet_Torrent"
+        }
+        return MagnetMetadata(title, btih, trackers, webSeeds, xl)
+    }
+
     fun classifyTarget(url: String, localTorrentPath: String? = null): TaskKind {
         if (!localTorrentPath.isNullOrBlank()) return TaskKind.TORRENT
-        val trimmed = url.trim()
+        val trimmed = normalizeMagnetOrUrl(url)
         if (trimmed.startsWith("magnet:?", ignoreCase = true)) return TaskKind.TORRENT
         val path = runCatching { Uri.parse(trimmed).path.orEmpty() }.getOrDefault("")
         if (path.endsWith(".torrent", ignoreCase = true)) return TaskKind.TORRENT
@@ -259,16 +322,30 @@ object StandaloneEngine {
             }
         }
 
-        // 2. Also merge CookieManager.getCookie() for major social domains
+        // 2. Also merge CookieManager.getCookie() across Google SSO + all major social/cloud/video apps!
         val targetUrls = listOf(
+            "https://accounts.google.com" to ".google.com",
+            "https://www.google.com" to ".google.com",
+            "https://www.youtube.com" to ".youtube.com",
+            "https://m.youtube.com" to ".youtube.com",
+            "https://music.youtube.com" to ".youtube.com",
+            "https://drive.google.com" to ".google.com",
             "https://www.instagram.com" to ".instagram.com",
             "https://i.instagram.com" to ".instagram.com",
-            "https://www.youtube.com" to ".youtube.com",
+            "https://www.threads.net" to ".threads.net",
+            "https://www.facebook.com" to ".facebook.com",
+            "https://m.facebook.com" to ".facebook.com",
             "https://www.tiktok.com" to ".tiktok.com",
             "https://x.com" to ".x.com",
             "https://twitter.com" to ".twitter.com",
-            "https://www.facebook.com" to ".facebook.com",
-            "https://www.reddit.com" to ".reddit.com"
+            "https://www.reddit.com" to ".reddit.com",
+            "https://www.twitch.tv" to ".twitch.tv",
+            "https://vimeo.com" to ".vimeo.com",
+            "https://www.dailymotion.com" to ".dailymotion.com",
+            "https://soundcloud.com" to ".soundcloud.com",
+            "https://www.pinterest.com" to ".pinterest.com",
+            "https://www.linkedin.com" to ".linkedin.com",
+            "https://github.com" to ".github.com"
         )
         for ((siteUrl, domain) in targetUrls) {
             val raw = CookieManager.getInstance().getCookie(siteUrl) ?: continue
@@ -285,10 +362,57 @@ object StandaloneEngine {
         }
 
         if (entries.isEmpty()) return 0
-        val sb = StringBuilder("# Netscape HTTP Cookie File\n# Exported from Kestrel Social Login\n\n")
+        val sb = StringBuilder("# Netscape HTTP Cookie File\n# Exported from Kestrel Unified Sign-In\n\n")
         entries.values.forEach { sb.append(it).append("\n") }
         cookiesFile(context).writeText(sb.toString())
         return entries.size
+    }
+
+    /**
+     * Returns which major ecosystems/apps are currently authenticated via Kestrel's
+     * Unified Sign-In cookie vault (e.g., Google + YouTube + Drive, Meta + Instagram + Facebook + Threads, X, TikTok, Reddit, GitHub).
+     */
+    fun getConnectedAppsSummary(context: Context): List<String> {
+        val cf = cookiesFile(context)
+        val rawFile = if (cf.exists()) runCatching { cf.readText().lowercase() }.getOrDefault("") else ""
+        val cm = CookieManager.getInstance()
+
+        fun hasDomainCookie(domain: String, url: String, requiredKeyHint: String? = null): Boolean {
+            val webCookie = runCatching { cm.getCookie(url).orEmpty() }.getOrDefault("")
+            if (requiredKeyHint != null) {
+                return webCookie.contains(requiredKeyHint, ignoreCase = true) ||
+                    (rawFile.contains(domain) && rawFile.contains(requiredKeyHint.lowercase()))
+            }
+            return webCookie.contains("=") || rawFile.contains(domain)
+        }
+
+        val connected = mutableListOf<String>()
+        if (hasDomainCookie("google.com", "https://accounts.google.com", "SID") ||
+            hasDomainCookie("youtube.com", "https://www.youtube.com", "SAPISID")
+        ) {
+            connected.add("Google · YouTube · Drive")
+        }
+        if (hasDomainCookie("instagram.com", "https://www.instagram.com", "sessionid")) {
+            connected.add("Instagram · Threads")
+        }
+        if (hasDomainCookie("facebook.com", "https://www.facebook.com", "c_user")) {
+            connected.add("Facebook")
+        }
+        if (hasDomainCookie("x.com", "https://x.com", "auth_token") ||
+            hasDomainCookie("twitter.com", "https://twitter.com", "auth_token")
+        ) {
+            connected.add("X / Twitter")
+        }
+        if (hasDomainCookie("tiktok.com", "https://www.tiktok.com", "sessionid")) {
+            connected.add("TikTok")
+        }
+        if (hasDomainCookie("reddit.com", "https://www.reddit.com", "reddit_session")) {
+            connected.add("Reddit")
+        }
+        if (hasDomainCookie("github.com", "https://github.com", "user_session")) {
+            connected.add("GitHub")
+        }
+        return connected
     }
 
     // =========================================================================
@@ -514,27 +638,42 @@ object StandaloneEngine {
     // Probe Info (Metadata, Title, Height, File Size)
     // =========================================================================
 
-    suspend fun probeInfo(context: Context, url: String, localTorrentPath: String? = null): ProbeResult =
+    suspend fun probeInfo(context: Context, rawInputUrl: String, localTorrentPath: String? = null): ProbeResult =
         withContext(Dispatchers.IO) {
+            val url = normalizeMagnetOrUrl(rawInputUrl)
             val kind = classifyTarget(url, localTorrentPath)
 
             if (kind == TaskKind.TORRENT) {
-                val title = if (!localTorrentPath.isNullOrBlank()) {
-                    File(localTorrentPath).nameWithoutExtension
-                } else {
-                    Regex("""[?&]dn=([^&]+)""").find(url)?.groupValues?.getOrNull(1)?.let {
-                        URLDecoder.decode(it.replace("+", " "), "UTF-8")
-                    } ?: "Torrent Download"
+                if (!localTorrentPath.isNullOrBlank()) {
+                    val title = File(localTorrentPath).nameWithoutExtension
+                    return@withContext ProbeResult(
+                        url = url,
+                        title = sanitizeFileName(title),
+                        uploader = "BitTorrent / DHT + 25 Public Trackers",
+                        durationSec = 0,
+                        maxHeight = 0,
+                        approxBytes = 0L,
+                        kind = TaskKind.TORRENT,
+                        suggestedExt = null,
+                        trackerCount = 25
+                    )
                 }
+                val mag = parseMagnetMetadata(url)
+                val hashTag = mag.infoHash?.take(10)?.let { "Hash $it…" } ?: "BitTorrent / DHT"
+                val trSummary = "${mag.trackers.size + 25} Trackers" +
+                    if (mag.webSeeds.isNotEmpty()) " + ${mag.webSeeds.size} Mirror Seeds" else ""
                 return@withContext ProbeResult(
                     url = url,
-                    title = sanitizeFileName(title),
-                    uploader = "BitTorrent / DHT (Aria2c)",
+                    title = mag.displayName,
+                    uploader = "$hashTag · $trSummary",
                     durationSec = 0,
                     maxHeight = 0,
-                    approxBytes = 0L,
+                    approxBytes = mag.exactBytes,
                     kind = TaskKind.TORRENT,
-                    suggestedExt = null
+                    suggestedExt = null,
+                    infoHash = mag.infoHash,
+                    trackerCount = mag.trackers.size + 25,
+                    webSeedMirrors = mag.webSeeds
                 )
             }
 
@@ -794,28 +933,64 @@ object StandaloneEngine {
         }
 
         if (isTorrent) {
+            val normTarget = normalizeMagnetOrUrl(task.url)
+            val combinedTrackers = buildList {
+                addAll(PUBLIC_BT_TRACKERS.split(",").filter { it.isNotBlank() })
+                task.extraTrackers.map { it.trim() }.filter { it.isNotEmpty() }.forEach { add(it) }
+            }.distinct().joinToString(",")
+
             cmd.addAll(
                 listOf(
                     "--enable-dht=true",
+                    "--enable-dht6=true",
                     "--bt-enable-lpd=true",
                     "--enable-peer-exchange=true",
                     "--bt-save-metadata=true",
+                    "--bt-load-saved-metadata=true",
                     "--follow-torrent=true",
                     "--seed-time=0",
-                    "--bt-max-peers=80",
-                    "--bt-tracker=$PUBLIC_BT_TRACKERS"
+                    "--bt-max-peers=120",
+                    "--bt-request-peer-speed-limit=2M",
+                    "--bt-tracker=$combinedTrackers"
                 )
             )
+            // Combine Magnet WebSeeds (ws=/as=) + any user-supplied HTTP/FTP Mirror URLs so Aria2c
+            // pulls from HTTP mirrors AND BitTorrent peers simultaneously!
+            val webSeeds = buildList {
+                if (normTarget.startsWith("magnet:?", ignoreCase = true)) {
+                    addAll(parseMagnetMetadata(normTarget).webSeeds)
+                }
+                task.mirrorUrls.map { it.trim() }
+                    .filter { it.startsWith("http://", true) || it.startsWith("https://", true) || it.startsWith("ftp://", true) }
+                    .forEach { add(it) }
+            }.distinct()
+
             if (!task.localTorrentPath.isNullOrBlank()) {
                 cmd.add(task.localTorrentPath)
+                webSeeds.forEach { cmd.add(it) }
             } else {
-                cmd.add(task.url)
+                // Inject extra HTTP mirror URLs as &ws= WebSeeds on the magnet URI so aria2c swarms them together!
+                val enrichedMagnet = if (webSeeds.isNotEmpty() && normTarget.startsWith("magnet:?", true)) {
+                    val existingWs = parseMagnetMetadata(normTarget).webSeeds.toSet()
+                    val extraWs = webSeeds.filter { it !in existingWs }
+                        .joinToString("") { "&ws=${URLEncoder.encode(it, "UTF-8")}" }
+                    "$normTarget$extraWs"
+                } else {
+                    normTarget
+                }
+                cmd.add(enrichedMagnet)
             }
         } else {
+            val cleanMirrors = task.mirrorUrls
+                .map { it.trim() }
+                .filter { it.startsWith("http://", true) || it.startsWith("https://", true) || it.startsWith("ftp://", true) }
+                .filter { !it.equals(task.url.trim(), ignoreCase = true) }
+                .distinct()
             val conns = task.connections.coerceIn(1, 16)
+            val totalSplits = (conns + cleanMirrors.size * 4).coerceIn(1, 32)
             cmd.addAll(
                 listOf(
-                    "--split=$conns",
+                    "--split=$totalSplits",
                     "--max-connection-per-server=$conns",
                     "--min-split-size=1M"
                 )
@@ -832,11 +1007,20 @@ object StandaloneEngine {
             if (!task.customCookies.isNullOrBlank()) {
                 cmd.add("--header=Cookie: ${task.customCookies}")
             }
-            cmd.add(task.url)
+            // Passing primary URL + all Mirror URLs to a single aria2c invocation tells aria2c
+            // to swarm chunks across ALL mirrors simultaneously with automatic dead-mirror failover!
+            cmd.add(task.url.trim())
+            cleanMirrors.forEach { cmd.add(it) }
         }
 
+        val mirrorCount = task.mirrorUrls.count { it.isNotBlank() }
         task.state = DownloadState.DOWNLOADING
-        task.statusLine = if (isTorrent) "Connecting to BitTorrent peers & DHT…" else "Downloading (${task.connections}× parallel connections)…"
+        task.statusLine = when {
+            isTorrent && mirrorCount > 0 -> "Connecting to BitTorrent DHT + $mirrorCount WebSeed mirror(s)…"
+            isTorrent -> "Connecting to BitTorrent peers & 25 DHT trackers…"
+            mirrorCount > 0 -> "Downloading across ${1 + mirrorCount} mirrors (${task.connections}× parallel)…"
+            else -> "Downloading (${task.connections}× parallel connections)…"
+        }
         onUpdate(task)
 
         val pb = ProcessBuilder(cmd).redirectErrorStream(true)
@@ -1666,8 +1850,33 @@ object StandaloneEngine {
 
     const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
-    private const val DESKTOP_UA =
+    const val DESKTOP_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
-    private const val PUBLIC_BT_TRACKERS =
-        "udp://tracker.opentrackr.org:1337/announce,udp://open.stealth.si:80/announce,udp://tracker.torrent.eu.org:451/announce,udp://exodus.desync.com:6969/announce,http://tracker.openbittorrent.com:80/announce"
+    private val PUBLIC_BT_TRACKERS = listOf(
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "udp://tracker.openbittorrent.com:6969/announce",
+        "http://tracker.openbittorrent.com:80/announce",
+        "udp://open.demonii.com:1337/announce",
+        "udp://explodie.org:6969/announce",
+        "udp://tracker.moeking.me:6969/announce",
+        "udp://uploads.gamecoast.net:6969/announce",
+        "udp://tracker1.bt.moack.co.kr:80/announce",
+        "udp://tracker.tiny-vps.com:6969/announce",
+        "udp://tracker.theoks.net:6969/announce",
+        "udp://tracker.dler.org:6969/announce",
+        "udp://p4p.arenabg.com:1337/announce",
+        "udp://movies.zsw.ca:6969/announce",
+        "https://tracker.tamersunion.org:443/announce",
+        "https://tracker.gbitt.info:443/announce",
+        "https://tracker.loligirl.cn:443/announce",
+        "https://tracker.lilithraws.org:443/announce",
+        "udp://retracker.lanta.me:2710/announce",
+        "udp://bt1.archive.org:6969/announce",
+        "udp://bt2.archive.org:6969/announce",
+        "http://bt1.archive.org:6969/announce",
+        "http://bt2.archive.org:6969/announce"
+    ).joinToString(",")
 }

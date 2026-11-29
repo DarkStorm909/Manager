@@ -243,9 +243,33 @@ def _file_url_to_path(target: str) -> Path:
     return Path(target).expanduser()
 
 
+PUBLIC_BT_TRACKERS = (
+    "udp://tracker.opentrackr.org:1337/announce,"
+    "udp://open.stealth.si:80/announce,"
+    "udp://tracker.torrent.eu.org:451/announce,"
+    "udp://exodus.desync.com:6969/announce,"
+    "udp://tracker.openbittorrent.com:6969/announce,"
+    "http://tracker.openbittorrent.com:80/announce,"
+    "udp://open.demonii.com:1337/announce,"
+    "udp://explodie.org:6969/announce,"
+    "https://tracker.tamersunion.org:443/announce,"
+    "https://tracker.gbitt.info:443/announce"
+)
+
+
+def normalize_magnet_or_target(target: str) -> str:
+    """Upgrade bare 40-char hex / 32-char base32 BitTorrent infohashes into magnet:? URIs."""
+    val = target.strip()
+    if re.fullmatch(r"[0-9a-fA-F]{40}", val):
+        return f"magnet:?xt=urn:btih:{val.lower()}"
+    if re.fullmatch(r"[A-Za-z2-7]{32}", val) and "." not in val:
+        return f"magnet:?xt=urn:btih:{val.upper()}"
+    return val
+
+
 def detect_kind(target: str) -> str:
     """Classify a user-supplied target without touching the network."""
-    value = target.strip()
+    value = normalize_magnet_or_target(target)
     if MAGNET_RE.match(value):
         return "magnet"
     if value.lower().startswith("file://"):
@@ -615,12 +639,18 @@ class Queue:
         torrent_b64: str | None = None,
         custom_title: str | None = None,
         download_dir: Path | None = None,
+        mirrors: list[str] | None = None,
     ) -> Job:
-        target = target.strip()
+        target = normalize_magnet_or_target(target)
         if not target and not torrent_b64:
             raise ValueError("Nothing to download.")
 
         quality = normalize_quality(quality or self.cfg.media_quality)
+        clean_mirrors = [
+            m.strip()
+            for m in (mirrors or [])
+            if m and m.strip().lower().startswith(("http://", "https://", "ftp://"))
+        ]
 
         if torrent_b64:
             try:
@@ -639,7 +669,7 @@ class Queue:
 
         if force_engine:
             engine: Engine = force_engine
-        elif kind in {"magnet", "torrent"}:
+        elif kind in {"magnet", "torrent"} or clean_mirrors:
             engine = "aria2"
         elif kind == "url" and (playlist or audio_only or is_media_url(target)):
             engine = "ytdlp"
@@ -664,6 +694,8 @@ class Queue:
         extra: dict[str, Any] = {}
         if torrent_b64:
             extra["torrent_b64"] = torrent_b64
+        if clean_mirrors:
+            extra["mirrors"] = clean_mirrors
         if custom_title and custom_title.strip():
             extra["custom_title"] = _sanitize_filename(custom_title.strip())
         elif probed_name:
@@ -756,9 +788,14 @@ class Queue:
 
     async def _enqueue_aria2(self, job: Job) -> None:
         target_dir = self._job_download_dir(job)
+        job_mirrors = [
+            str(m).strip()
+            for m in (job.extra.get("mirrors") or [])
+            if str(m).strip() and str(m).strip() != job.target
+        ]
         options: dict[str, str] = {
             "dir": str(target_dir),
-            "split": str(self.cfg.split),
+            "split": str(min(32, self.cfg.split + len(job_mirrors) * 4)),
             "max-connection-per-server": str(self.cfg.max_connections_per_server),
             "min-split-size": self.cfg.min_split_size,
         }
@@ -771,18 +808,26 @@ class Queue:
             options["out"] = out_name
         try:
             if job.kind == "magnet":
-                job.title = self._guess_title(job.target)
-                job.gid = await self.rpc("aria2.addUri", [[job.target], options])
+                options["bt-tracker"] = PUBLIC_BT_TRACKERS
+                job.title = job.extra.get("custom_title") or self._guess_title(job.target)
+                mag_uri = job.target
+                if job_mirrors:
+                    from urllib.parse import quote as _urlquote
+                    ws_qs = "".join(f"&ws={_urlquote(m, safe='')}" for m in job_mirrors)
+                    mag_uri = f"{mag_uri}{ws_qs}"
+                job.gid = await self.rpc("aria2.addUri", [[mag_uri], options])
             elif job.kind == "torrent":
+                options["bt-tracker"] = PUBLIC_BT_TRACKERS
                 if job.extra.get("torrent_b64"):
                     payload = str(job.extra["torrent_b64"])
                 else:
                     raw = _file_url_to_path(job.target)
                     data = await asyncio.to_thread(raw.read_bytes)
                     payload = base64.b64encode(data).decode()
-                job.gid = await self.rpc("aria2.addTorrent", [payload, [], options])
+                job.gid = await self.rpc("aria2.addTorrent", [payload, job_mirrors, options])
             else:
-                job.gid = await self.rpc("aria2.addUri", [[job.target], options])
+                uris = [job.target, *job_mirrors]
+                job.gid = await self.rpc("aria2.addUri", [uris, options])
             job.state = "active"
         except Exception as exc:  # noqa: BLE001
             job.state = "error"

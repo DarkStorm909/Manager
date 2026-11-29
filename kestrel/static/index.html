@@ -888,6 +888,11 @@ code.inline {
       </div>
 
       <div class="field" style="margin:0">
+        <label for="confirmMirrors">Mirror URLs / WebSeed Mirrors (optional — one per line)</label>
+        <textarea id="confirmMirrors" rows="2" spellcheck="false" placeholder="https://mirror2.example.com/file.iso&#10;https://mirror3.example.com/file.iso" style="width:100%;background:var(--bg-2);border:1px solid var(--line-strong);border-radius:var(--r-s);padding:8px 11px;resize:vertical"></textarea>
+      </div>
+
+      <div class="field" style="margin:0">
         <label for="confirmDir">Download directory</label>
         <input id="confirmDir" type="text" spellcheck="false">
       </div>
@@ -1346,6 +1351,7 @@ async function openConfirmDialog(raw) {
   if (!target) { $("target").focus(); return; }
   pendingConfirmTarget = target;
   $("confirmTitle").value = "";
+  if ($("confirmMirrors")) $("confirmMirrors").value = "";
   $("confirmDir").value = state.settings.download_dir || "";
   $("confirmStatus").textContent = "Fetching file information…";
   $("confirmSub").textContent = target;
@@ -1399,6 +1405,7 @@ async function addTarget(raw, overrides = null) {
     };
     if (overrides && overrides.title) body.title = overrides.title;
     if (overrides && overrides.download_dir) body.download_dir = overrides.download_dir;
+    if (overrides && overrides.mirrors && overrides.mirrors.length) body.mirrors = overrides.mirrors;
     const job = await api("/api/jobs", { method: "POST", body });
     $("target").value = "";
     updateHint();
@@ -1600,11 +1607,16 @@ $("confirmStart").addEventListener("click", () => {
   const chosenAudio = $("modeAudio").getAttribute("aria-pressed") === "true";
   const chosenTitle = $("confirmTitle").value.trim();
   const chosenDir = $("confirmDir").value.trim();
+  const chosenMirrors = ($("confirmMirrors") ? $("confirmMirrors").value : "")
+    .split(/[\r\n,\s]+/)
+    .map(s => s.trim())
+    .filter(s => /^https?:\/\/|^ftp:\/\//i.test(s));
   addTarget(pendingConfirmTarget, {
     quality: chosenQuality,
     audio_only: chosenAudio,
     title: chosenTitle || undefined,
     download_dir: chosenDir || undefined,
+    mirrors: chosenMirrors.length ? chosenMirrors : undefined,
   });
 });
 $("target").addEventListener("input", updateHint);

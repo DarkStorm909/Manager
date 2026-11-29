@@ -73,6 +73,7 @@ class AddRequest(BaseModel):
     torrent_b64: str | None = Field(default=None, max_length=16_000_000)
     title: str | None = Field(default=None, max_length=300)
     download_dir: str | None = Field(default=None, max_length=1024)
+    mirrors: list[str] | None = Field(default=None, max_length=32)
 
 
 class SettingsRequest(BaseModel):
@@ -469,6 +470,7 @@ async def add_job(request: Request, body: AddRequest) -> dict[str, Any]:
             torrent_b64=body.torrent_b64,
             custom_title=body.title,
             download_dir=custom_dir,
+            mirrors=body.mirrors,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

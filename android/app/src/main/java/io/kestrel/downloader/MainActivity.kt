@@ -255,11 +255,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateHeaderEngineBadge(ok: Boolean = true) {
-        val hasIg = StandaloneEngine.hasSavedCookies(this, "instagram")
+        val connected = StandaloneEngine.getConnectedAppsSummary(this)
         engineBadge.text = when {
             !ok -> "Engine warning · Tap ⚙"
-            hasIg -> "Media · Direct · Torrent · IG Connected"
-            else -> "All-in-One · 8K Media · Direct · Torrent"
+            connected.isNotEmpty() -> "Connected (${connected.size}) · 8K · Magnet · Mirrors"
+            else -> "All-in-One · 8K · Magnet · Mirrors · Browser"
         }
         engineBadge.setTextColor(Color.parseColor(if (ok) "#84E6D0" else "#F5C97A"))
     }
@@ -320,13 +320,14 @@ class MainActivity : AppCompatActivity() {
         }?.trim().orEmpty()
         if (raw.isEmpty()) return
 
-        val extracted = Regex("""(https?://\S+|magnet:\?\S+)""", RegexOption.IGNORE_CASE)
+        val extracted = Regex("""(https?://\S+|magnet:\?\S+|\b[0-9a-fA-F]{40}\b)""", RegexOption.IGNORE_CASE)
             .find(raw)?.value ?: raw
 
-        // Now ALL links — including magnet:? torrents, direct files, Instagram, YouTube — run natively on-phone!
+        val normalized = StandaloneEngine.normalizeMagnetOrUrl(extracted)
+        // Now ALL links — including magnet:? torrents, bare InfoHashes, direct files, Instagram, YouTube — run natively on-phone!
         switchTab(Tab.DOWNLOADS)
-        urlInput.setText(extracted)
-        showDownloadConfirmSheet(extracted)
+        urlInput.setText(normalized)
+        showDownloadConfirmSheet(normalized)
     }
 
     private fun copyUriToCacheFile(uri: Uri, fallbackName: String): File? {
@@ -452,8 +453,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(10))
         }
         capsRow.addView(miniCapBadge("🎬 8K Media", "#84E6D0", "#1A84E6D0"))
-        capsRow.addView(miniCapBadge("⚡ 16× Direct", "#7CC4F5", "#1A7CC4F5"))
-        capsRow.addView(miniCapBadge("🧲 Magnet & .Torrent", "#B49AFF", "#1AB49AFF"))
+        capsRow.addView(miniCapBadge("⚡ Mirrors · 16×", "#7CC4F5", "#1A7CC4F5"))
+        capsRow.addView(miniCapBadge("🧲 Magnet · DHT", "#B49AFF", "#1AB49AFF"))
         heroCard.addView(capsRow)
 
         val inputRow = LinearLayout(this).apply {
@@ -462,7 +463,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         urlInput = EditText(this).apply {
-            hint = "Paste Video, Direct File, or Magnet link…"
+            hint = "Paste Video, Mirror, Magnet, or InfoHash…"
             setHintTextColor(Color.parseColor("#6D7690"))
             setTextColor(Color.parseColor("#F4F7FF"))
             textSize = 14.5f
@@ -486,10 +487,11 @@ class MainActivity : AppCompatActivity() {
                 val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val txt = clip.primaryClip?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString()?.trim()
                 if (!txt.isNullOrEmpty()) {
-                    val found = Regex("""(https?://\S+|magnet:\?\S+)""", RegexOption.IGNORE_CASE)
+                    val found = Regex("""(https?://\S+|magnet:\?\S+|\b[0-9a-fA-F]{40}\b)""", RegexOption.IGNORE_CASE)
                         .find(txt)?.value ?: txt
-                    urlInput.setText(found)
-                    urlInput.setSelection(found.length)
+                    val norm = StandaloneEngine.normalizeMagnetOrUrl(found)
+                    urlInput.setText(norm)
+                    urlInput.setSelection(norm.length)
                 } else {
                     Toast.makeText(this@MainActivity, "Clipboard is empty", Toast.LENGTH_SHORT).show()
                 }
@@ -500,7 +502,7 @@ class MainActivity : AppCompatActivity() {
         inputRow.addView(pasteBtn)
         heroCard.addView(inputRow)
 
-        // Primary CTA + .Torrent File Picker Row
+        // Primary CTA + Batch + .Torrent File Picker Row
         val ctaRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -510,34 +512,50 @@ class MainActivity : AppCompatActivity() {
         }
 
         val actionBtn = Button(this).apply {
-            text = "Download  ·  Quality & Options"
+            text = "Download · Options"
             isAllCaps = false
-            textSize = 14f
+            textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#061C18"))
             background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(14))
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(12), dp(12), dp(12), dp(12))
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
+                marginEnd = dp(6)
             }
             setOnClickListener {
                 val raw = urlInput.text.toString().trim()
                 if (raw.isEmpty()) {
-                    Toast.makeText(this@MainActivity, "Paste any video, file, or magnet link first", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Paste any video, file, mirror, or magnet link first", Toast.LENGTH_SHORT).show()
                 } else {
-                    showDownloadConfirmSheet(raw)
+                    showDownloadConfirmSheet(StandaloneEngine.normalizeMagnetOrUrl(raw))
                 }
             }
+        }
+
+        val batchBtn = Button(this).apply {
+            text = "📚 Batch"
+            isAllCaps = false
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#7CC4F5"))
+            background = roundedRect("#121D2F", dp(14), "#4D7CC4F5")
+            setPadding(dp(11), dp(12), dp(11), dp(12))
+            minWidth = 0
+            minimumWidth = 0
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+                marginEnd = dp(6)
+            }
+            setOnClickListener { showBatchDownloadSheet() }
         }
 
         val torrentBtn = Button(this).apply {
             text = "+ .Torrent"
             isAllCaps = false
-            textSize = 12.5f
+            textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#D6C6FF"))
             background = roundedRect("#1B1833", dp(14), "#4DB49AFF")
-            setPadding(dp(13), dp(12), dp(13), dp(12))
+            setPadding(dp(11), dp(12), dp(11), dp(12))
             minWidth = 0
             minimumWidth = 0
             setOnClickListener {
@@ -546,6 +564,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         ctaRow.addView(actionBtn)
+        ctaRow.addView(batchBtn)
         ctaRow.addView(torrentBtn)
         heroCard.addView(ctaRow)
 
@@ -742,7 +761,7 @@ class MainActivity : AppCompatActivity() {
 
         if (tab == Tab.BROWSER) {
             if (browserWebView.url.isNullOrBlank()) {
-                navigateBrowserTo("https://m.youtube.com")
+                loadBrowserHomeStartPage()
             }
         } else if (tab == Tab.FILES) {
             renderSavedFiles()
@@ -979,31 +998,82 @@ class MainActivity : AppCompatActivity() {
         updateModeUi()
         root.addView(mediaOptionsContainer)
 
-        // Engine switcher pill when user pasted a URL (allows forcing Direct Aria2 vs Media yt-dlp)
+        // Engine switcher pill when user pasted a URL (allows forcing Direct + Mirrors Aria2 vs Media yt-dlp)
         var forceDirectMode = (detectedKind == TaskKind.DIRECT)
+        lateinit var mirrorsBoxWrapper: LinearLayout
+
         if (detectedKind != TaskKind.TORRENT) {
             val engineToggle = TextView(this).apply {
                 text = if (forceDirectMode) {
-                    "⚡ Engine: Direct Multi-Connection (${getSavedConnections()}× Aria2c) — tap to switch to Video Extractor"
+                    "⚡ Engine: Direct + Mirrors (${getSavedConnections()}× Aria2c) — tap to switch to Video Extractor"
                 } else {
-                    "🎬 Engine: Smart Media Extractor (yt-dlp + FFmpeg) — tap to force Direct File Download"
+                    "🎬 Engine: Smart Media Extractor (yt-dlp + FFmpeg) — tap to force Direct + Mirrors"
                 }
                 textSize = 11.5f
                 setTextColor(Color.parseColor("#7CC4F5"))
-                setPadding(0, dp(4), 0, dp(12))
+                setPadding(0, dp(4), 0, dp(10))
                 setOnClickListener {
                     forceDirectMode = !forceDirectMode
                     detectedKind = if (forceDirectMode) TaskKind.DIRECT else TaskKind.MEDIA
                     mediaOptionsContainer.visibility = if (forceDirectMode) View.GONE else View.VISIBLE
+                    mirrorsBoxWrapper.visibility = if (forceDirectMode) View.VISIBLE else View.GONE
                     this.text = if (forceDirectMode) {
-                        "⚡ Engine: Direct Multi-Connection (${getSavedConnections()}× Aria2c) — tap to switch to Video Extractor"
+                        "⚡ Engine: Direct + Mirrors (${getSavedConnections()}× Aria2c) — tap to switch to Video Extractor"
                     } else {
-                        "🎬 Engine: Smart Media Extractor (yt-dlp + FFmpeg) — tap to force Direct File Download"
+                        "🎬 Engine: Smart Media Extractor (yt-dlp + FFmpeg) — tap to force Direct + Mirrors"
                     }
                 }
             }
             root.addView(engineToggle)
         }
+
+        // Mirror URLs & WebSeed Mirrors + Extra Trackers Section (for Direct & Magnet/Torrent!)
+        var mirrorsExpanded = false
+        val mirrorsInput = styledInput("", "Paste HTTP/FTP mirror URLs (one per line or comma-separated)…").apply {
+            setSingleLine(false)
+            maxLines = 4
+        }
+        val trackersInput = styledInput("", "Optional extra BitTorrent tracker URLs…").apply {
+            setSingleLine(false)
+            maxLines = 3
+            visibility = if (detectedKind == TaskKind.TORRENT) View.VISIBLE else View.GONE
+        }
+        val mirrorsInner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            addView(
+                TextView(this@MainActivity).apply {
+                    text = if (detectedKind == TaskKind.TORRENT) {
+                        "Aria2c swarms BitTorrent DHT peers + 25 trackers AND any HTTP WebSeed mirror links simultaneously!"
+                    } else {
+                        "Aria2c splits chunks across your primary link + all Mirror URLs simultaneously with automatic dead-mirror failover!"
+                    }
+                    textSize = 11f
+                    setTextColor(Color.parseColor("#84E6D0"))
+                    setPadding(0, dp(2), 0, dp(6))
+                }
+            )
+            addView(mirrorsInput, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            addView(trackersInput, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        }
+        lateinit var mirrorsToggleBtn: TextView
+        mirrorsToggleBtn = createChoiceChip(
+            if (detectedKind == TaskKind.TORRENT) "🌐 + Add WebSeed Mirrors / Extra Trackers" else "🌐 + Add Mirror URLs (Multi-Server Swarm)"
+        ) {
+            mirrorsExpanded = !mirrorsExpanded
+            styleChoiceChip(mirrorsToggleBtn, mirrorsExpanded)
+            mirrorsInner.visibility = if (mirrorsExpanded) View.VISIBLE else View.GONE
+        }
+        styleChoiceChip(mirrorsToggleBtn, false)
+
+        mirrorsBoxWrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (detectedKind == TaskKind.TORRENT || detectedKind == TaskKind.DIRECT) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
+            addView(mirrorsToggleBtn, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
+            addView(mirrorsInner)
+        }
+        root.addView(mirrorsBoxWrapper)
 
         // Download Directory
         root.addView(fieldLabel("Download Directory"))
@@ -1069,17 +1139,29 @@ class MainActivity : AppCompatActivity() {
             val chosenTitle = nameInput.text.toString().trim().ifBlank { initialTitle }
             val startTrim = if (trimExpanded) trimStartInput.text.toString().trim().takeIf { it.isNotEmpty() } else null
             val endTrim = if (trimExpanded) trimEndInput.text.toString().trim().takeIf { it.isNotEmpty() } else null
+            val parsedMirrors = mirrorsInput.text.toString()
+                .split('\n', ',', ' ')
+                .map { it.trim() }
+                .filter { it.startsWith("http://", true) || it.startsWith("https://", true) || it.startsWith("ftp://", true) }
+                .distinct()
+            val parsedTrackers = trackersInput.text.toString()
+                .split('\n', ',', ' ')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
             val selectedTotal = currentSelectedBytes()
             urlInput.setText("")
             sheet.dismiss()
             enqueueStandaloneDownload(
-                url = rawUrl,
+                url = StandaloneEngine.normalizeMagnetOrUrl(rawUrl),
                 title = chosenTitle,
                 kind = detectedKind,
                 quality = selectedQuality,
                 audioOnly = isAudioOnly && detectedKind == TaskKind.MEDIA,
                 downloadDir = chosenDir,
                 localTorrentPath = localTorrentPath,
+                mirrorUrls = parsedMirrors,
+                extraTrackers = parsedTrackers,
                 refererUrl = refererUrl,
                 customCookies = customCookies,
                 clipStart = startTrim,
@@ -1093,6 +1175,125 @@ class MainActivity : AppCompatActivity() {
         sheet.show()
     }
 
+    /**
+     * Multi-Link Batch Grabber Sheet: Paste 2–30 Video, Direct File, Mirror, or Magnet links
+     * at once (one per line) and queue all of them in a single tap!
+     */
+    private fun showBatchDownloadSheet() {
+        val sheet = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = gradientCard("#141A2B", "#0C101B", dp(26), "#3384E6D0")
+            setPadding(dp(20), dp(16), dp(20), dp(26))
+        }
+
+        root.addView(
+            View(this).apply { background = roundedRect("#40FFFFFF", dp(99)) },
+            LinearLayout.LayoutParams(dp(42), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+            }
+        )
+
+        root.addView(TextView(this).apply {
+            text = "📚 Batch Multi-Link Grabber"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F4F7FF"))
+        })
+        root.addView(TextView(this).apply {
+            text = "Paste multiple video links, direct file URLs, or magnet:? links (one per line) to queue them all at once"
+            textSize = 12f
+            setTextColor(Color.parseColor("#84E6D0"))
+            setPadding(0, dp(4), 0, dp(12))
+        })
+
+        val batchInput = styledInput("", "https://...\nmagnet:?xt=urn:btih:...\nhttps://...").apply {
+            setSingleLine(false)
+            minLines = 5
+            maxLines = 8
+            gravity = Gravity.TOP or Gravity.START
+        }
+        root.addView(batchInput, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
+
+        var batchAudioOnly = false
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) }
+        }
+        lateinit var bVidBtn: TextView
+        lateinit var bAudBtn: TextView
+        bVidBtn = createChoiceChip("🎬 Video (${getSavedDefaultQuality()})") {
+            batchAudioOnly = false
+            styleChoiceChip(bVidBtn, true)
+            styleChoiceChip(bAudBtn, false)
+        }
+        bAudBtn = createChoiceChip("🎵 MP3 Audio Only") {
+            batchAudioOnly = true
+            styleChoiceChip(bVidBtn, false)
+            styleChoiceChip(bAudBtn, true)
+        }
+        styleChoiceChip(bVidBtn, true)
+        styleChoiceChip(bAudBtn, false)
+        modeRow.addView(bVidBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        modeRow.addView(bAudBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        root.addView(modeRow)
+
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val pasteClipBtn = Button(this).apply {
+            text = "Paste Clipboard"
+            isAllCaps = false
+            setTextColor(Color.parseColor("#EEF0F7"))
+            background = roundedRect("#1B2133", dp(14))
+            setOnClickListener {
+                val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val txt = clip.primaryClip?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString().orEmpty()
+                if (txt.isNotBlank()) batchInput.setText(txt.trim())
+            }
+        }
+        val queueAllBtn = Button(this).apply {
+            text = "Queue All Downloads"
+            isAllCaps = false
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#061C18"))
+            background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(14))
+            setOnClickListener {
+                val links = batchInput.text.toString()
+                    .lineSequence()
+                    .map { StandaloneEngine.normalizeMagnetOrUrl(it.trim()) }
+                    .filter { it.startsWith("http://", true) || it.startsWith("https://", true) || it.startsWith("magnet:?", true) }
+                    .distinct()
+                    .take(30)
+                    .toList()
+                if (links.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "Paste at least one link or magnet URI", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val dir = getSavedDownloadDir()
+                val defQ = getSavedDefaultQuality()
+                sheet.dismiss()
+                links.forEach { link ->
+                    val k = StandaloneEngine.classifyTarget(link)
+                    enqueueStandaloneDownload(
+                        url = link,
+                        title = StandaloneEngine.guessTitleFromUrl(link),
+                        kind = k,
+                        quality = defQ,
+                        audioOnly = batchAudioOnly && k == TaskKind.MEDIA,
+                        downloadDir = dir
+                    )
+                }
+                Toast.makeText(this@MainActivity, "Queued ${links.size} downloads!", Toast.LENGTH_SHORT).show()
+            }
+        }
+        btnRow.addView(pasteClipBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
+        btnRow.addView(queueAllBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.5f))
+        root.addView(btnRow)
+
+        sheet.setContentView(ScrollView(this).apply { addView(root) })
+        sheet.show()
+    }
+
     private fun enqueueStandaloneDownload(
         url: String,
         title: String,
@@ -1101,6 +1302,8 @@ class MainActivity : AppCompatActivity() {
         audioOnly: Boolean,
         downloadDir: String,
         localTorrentPath: String? = null,
+        mirrorUrls: List<String> = emptyList(),
+        extraTrackers: List<String> = emptyList(),
         refererUrl: String? = null,
         customCookies: String? = null,
         clipStart: String? = null,
@@ -1109,8 +1312,9 @@ class MainActivity : AppCompatActivity() {
         thumbnailUrl: String? = null,
         initialTotalBytes: Long = 0L
     ) {
+        val normUrl = StandaloneEngine.normalizeMagnetOrUrl(url)
         val task = DownloadTask(
-            url = url,
+            url = normUrl,
             title = title,
             kind = kind,
             quality = quality,
@@ -1121,6 +1325,8 @@ class MainActivity : AppCompatActivity() {
             speedLimit = getSavedSpeedLimit(),
             downloadDir = downloadDir,
             localTorrentPath = localTorrentPath,
+            mirrorUrls = mirrorUrls,
+            extraTrackers = extraTrackers,
             refererUrl = refererUrl,
             customCookies = customCookies,
             clipStart = clipStart,
@@ -1187,9 +1393,10 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(3), 0, dp(16))
         })
 
-        // Section 1: Social Login & Cookies (Fixes Instagram / YouTube Age-Gate / X)
-        root.addView(sectionHeader("SOCIAL ACCOUNTS & COOKIES (INSTAGRAM / YOUTUBE / X)"))
-        val cookieStatus = StandaloneEngine.hasSavedCookies(this)
+        // Section 1: Kestrel Unified Sign-In (Connect All Apps Once!)
+        root.addView(sectionHeader("KESTREL UNIFIED SIGN-IN (CONNECT ALL APPS ONCE)"))
+        val connectedApps = StandaloneEngine.getConnectedAppsSummary(this)
+        val cookieStatus = StandaloneEngine.hasSavedCookies(this) || connectedApps.isNotEmpty()
         val socialCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedRect("#101625", dp(15), "#2684E6D0")
@@ -1197,15 +1404,20 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(16) }
         }
         socialCard.addView(TextView(this).apply {
-            text = if (cookieStatus) "✓ Social session cookies active (Instagram & age-restricted videos unlocked)"
-            else "Sign in once if Instagram or YouTube asks for login / rate-limit verification."
+            text = if (connectedApps.isNotEmpty()) {
+                "✓ Connected via Kestrel Single Sign-On:\n${connectedApps.joinToString("  ·  ")}"
+            } else if (cookieStatus) {
+                "✓ Kestrel Unified Session Vault active across Built-in Browser, yt-dlp & Aria2c"
+            } else {
+                "Sign in ONCE inside Kestrel to automatically unlock Google, YouTube, Drive, Instagram, Facebook, Threads, X, TikTok & Reddit across the Built-in Browser AND all download engines!"
+            }
             textSize = 12f
             setTextColor(Color.parseColor(if (cookieStatus) "#84E6D0" else "#B8C1DA"))
             setPadding(0, 0, 0, dp(10))
         })
         val socialBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val loginIgBtn = Button(this).apply {
-            text = "Connect Instagram / Social"
+            text = "🔑 Connect All Apps (1-Sign-In)"
             isAllCaps = false
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
@@ -1562,12 +1774,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * One-Tap In-App Social Login Dialog (Instagram, YouTube, X/Twitter, TikTok).
-     * Logs in inside a private WebView and exports session cookies (including HttpOnly sessionid)
-     * directly to Kestrel's yt-dlp cookies.txt — permanently eliminating Instagram rate-limit/login errors!
+     * Kestrel Unified Sign-In Hub ("Connect All Apps with One Sign-In on Kestrel"):
+     * - Sign in once with Google to simultaneously unlock Google Search, YouTube (4K/8K age-gated/members),
+     *   YouTube Music, Google Drive, and "Continue with Google" OAuth across X, TikTok, Reddit, Vimeo, etc.!
+     * - Sign in once with Meta/Facebook to connect Instagram, Threads & Facebook!
+     * - Auto-syncs every session cookie in real time across Kestrel's Built-in Browser, yt-dlp, and Aria2c!
      */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun showSocialAccountsSheet(initialSiteUrl: String = "https://www.instagram.com/accounts/login/") {
+    private fun showSocialAccountsSheet(initialSiteUrl: String = "https://accounts.google.com/ServiceLogin?hl=en&continue=https://www.youtube.com") {
         val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
@@ -1580,23 +1794,36 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = roundedRect("#121726", 0)
-            setPadding(dp(14), dp(38), dp(14), dp(12))
+            setPadding(dp(14), dp(38), dp(14), dp(10))
         }
 
         lateinit var loginWeb: WebView
+        lateinit var connectedSummaryBar: TextView
+
+        fun refreshConnectedBanner() {
+            val connected = StandaloneEngine.getConnectedAppsSummary(this)
+            connectedSummaryBar.text = if (connected.isNotEmpty()) {
+                "✓ Connected Apps: ${connected.joinToString(" · ")}"
+            } else {
+                "Sign in once with Google or Meta below — Kestrel shares your session across Browser + all downloaders automatically!"
+            }
+            connectedSummaryBar.setTextColor(
+                Color.parseColor(if (connected.isNotEmpty()) "#9AF5E1" else "#9AA5C4")
+            )
+        }
 
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
         }
         titleCol.addView(TextView(this).apply {
-            text = "Connect Social Account"
+            text = "🔑 Kestrel Unified Sign-In"
             textSize = 15.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#F4F7FF"))
         })
         titleCol.addView(TextView(this).apply {
-            text = "Sign in once, then tap 'Save Session' on the right"
+            text = "Connect All Apps with One Sign-In on Kestrel"
             textSize = 11f
             setTextColor(Color.parseColor("#84E6D0"))
         })
@@ -1606,11 +1833,17 @@ class MainActivity : AppCompatActivity() {
             textSize = 16f
             setTextColor(Color.parseColor("#A7ADC0"))
             setPadding(dp(10), dp(6), dp(12), dp(6))
-            setOnClickListener { dialog.dismiss() }
+            setOnClickListener {
+                uiScope.launch(Dispatchers.IO) {
+                    runCatching { StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity) }
+                    runOnUiThread { updateHeaderEngineBadge(true) }
+                }
+                dialog.dismiss()
+            }
         }
 
         val saveCookiesBtn = Button(this).apply {
-            text = "Save Session"
+            text = "Sync & Done"
             isAllCaps = false
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
@@ -1619,14 +1852,15 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(14), dp(8), dp(14), dp(8))
             setOnClickListener {
                 val count = StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity)
+                val apps = StandaloneEngine.getConnectedAppsSummary(this@MainActivity)
                 updateHeaderEngineBadge(true)
+                val appMsg = if (apps.isNotEmpty()) " (${apps.joinToString(", ")})" else ""
                 Toast.makeText(
                     this@MainActivity,
-                    "Saved $count login cookies! Instagram & restricted videos are now unlocked.",
+                    "Synced $count session cookies across all Kestrel engines$appMsg!",
                     Toast.LENGTH_LONG
                 ).show()
                 dialog.dismiss()
-                // Automatically retry the failed Instagram download if the user came from a card!
                 pendingRetryTask?.let { failed ->
                     pendingRetryTask = null
                     tasks.remove(failed)
@@ -1636,7 +1870,9 @@ class MainActivity : AppCompatActivity() {
                         kind = failed.kind,
                         quality = failed.quality,
                         audioOnly = failed.audioOnly,
-                        downloadDir = failed.downloadDir
+                        downloadDir = failed.downloadDir,
+                        mirrorUrls = failed.mirrorUrls,
+                        extraTrackers = failed.extraTrackers
                     )
                 }
             }
@@ -1647,24 +1883,37 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(saveCookiesBtn)
         container.addView(topBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        // Site switcher bar
-        val siteBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        connectedSummaryBar = TextView(this).apply {
+            textSize = 11.5f
+            setBackgroundColor(Color.parseColor("#0D1524"))
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+        }
+        refreshConnectedBanner()
+        container.addView(connectedSummaryBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        // Scrollable Ecosystem & App Switcher Bar (Google SSO unlocks YT + Drive + Continue-with-Google!)
+        val siteScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
             setBackgroundColor(Color.parseColor("#0E1320"))
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
+        val siteBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
-            "Instagram" to "https://www.instagram.com/accounts/login/",
-            "YouTube" to "https://accounts.google.com/ServiceLogin?service=youtube",
-            "TikTok" to "https://www.tiktok.com/login",
-            "X / Twitter" to "https://x.com/i/flow/login"
+            "🌐 Google SSO (All Apps)" to "https://accounts.google.com/ServiceLogin?hl=en&continue=https://www.youtube.com",
+            "📸 Instagram / Threads" to "https://www.instagram.com/accounts/login/",
+            "📘 Facebook / Meta" to "https://m.facebook.com/login/",
+            "𝕏 Twitter / X" to "https://x.com/i/flow/login",
+            "🎵 TikTok" to "https://www.tiktok.com/login",
+            "👽 Reddit" to "https://www.reddit.com/login/",
+            "🐙 GitHub" to "https://github.com/login"
         ).forEach { (name, url) ->
             siteBar.addView(
                 smallActionBtn(name, "#84E6D0") { loginWeb.loadUrl(url) },
-                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
             )
         }
-        container.addView(siteBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        siteScroll.addView(siteBar)
+        container.addView(siteScroll, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         loginWeb = WebView(this).apply {
             CookieManager.getInstance().setAcceptCookie(true)
@@ -1673,10 +1922,23 @@ class MainActivity : AppCompatActivity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
-                // Clean Chrome mobile UA (without '; wv') so Instagram and Google sign-in work smoothly
+                // Clean Chrome mobile UA (without '; wv') so Google OAuth ("Sign in with Google"), Meta & Instagram never block WebView login!
                 userAgentString = StandaloneEngine.MOBILE_UA
             }
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    CookieManager.getInstance().flush()
+                    // Auto-sync cookies into Kestrel's Unified Vault on every login redirect!
+                    uiScope.launch(Dispatchers.IO) {
+                        runCatching { StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity) }
+                        runOnUiThread {
+                            refreshConnectedBanner()
+                            updateHeaderEngineBadge(true)
+                        }
+                    }
+                }
+            }
             loadUrl(initialSiteUrl)
         }
         container.addView(loginWeb, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -1888,10 +2150,13 @@ class MainActivity : AppCompatActivity() {
                 actRow.addView(smallActionBtn("Open File", "#84E6D0") {
                     openLocalFile(File(task.outputPath!!))
                 })
+                actRow.addView(smallActionBtn("Share", "#7CC4F5") {
+                    shareLocalFile(File(task.outputPath!!))
+                })
             }
-            // One-tap Connect Instagram button right on the card if Instagram asked for login!
+            // One-tap Connect Instagram / 1-Sign-In button right on the card if a site asked for login!
             if (task.state == DownloadState.ERROR && StandaloneEngine.isInstagramUrl(task.url)) {
-                actRow.addView(smallActionBtn("🔑 Connect Instagram", "#9AF5E1") {
+                actRow.addView(smallActionBtn("🔑 1-Sign-In", "#9AF5E1") {
                     pendingRetryTask = task
                     showSocialAccountsSheet("https://www.instagram.com/accounts/login/")
                 })
@@ -1907,6 +2172,8 @@ class MainActivity : AppCompatActivity() {
                         audioOnly = task.audioOnly,
                         downloadDir = task.downloadDir,
                         localTorrentPath = task.localTorrentPath,
+                        mirrorUrls = task.mirrorUrls,
+                        extraTrackers = task.extraTrackers,
                         refererUrl = task.refererUrl,
                         customCookies = task.customCookies,
                         clipStart = task.clipStart,
@@ -1988,7 +2255,9 @@ class MainActivity : AppCompatActivity() {
 
             row.addView(infoCol)
             row.addView(smallActionBtn("Open", "#84E6D0") { openLocalFile(file) })
-            row.addView(smallActionBtn("Delete", "#F88BA0") {
+            row.addView(smallActionBtn("Share", "#7CC4F5") { shareLocalFile(file) })
+            row.addView(smallActionBtn("Hash", "#D6C6FF") { showFileHashVerifierDialog(file) })
+            row.addView(smallActionBtn("Del", "#F88BA0") {
                 file.delete()
                 renderSavedFiles()
             })
@@ -1997,6 +2266,101 @@ class MainActivity : AppCompatActivity() {
                 row,
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
             )
+        }
+    }
+
+    private fun shareLocalFile(file: File) {
+        if (!file.exists()) return
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val ext = file.extension.lowercase()
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(shareIntent, "Share ${file.name}"))
+        }
+    }
+
+    private fun showFileHashVerifierDialog(file: File) {
+        if (!file.exists()) return
+        Toast.makeText(this, "Calculating SHA-256 & MD5 for ${file.name}…", Toast.LENGTH_SHORT).show()
+        uiScope.launch {
+            val hashes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val sha = java.security.MessageDigest.getInstance("SHA-256")
+                    val md5 = java.security.MessageDigest.getInstance("MD5")
+                    file.inputStream().use { input ->
+                        val buf = ByteArray(128 * 1024)
+                        var n: Int
+                        while (input.read(buf).also { n = it } > 0) {
+                            sha.update(buf, 0, n)
+                            md5.update(buf, 0, n)
+                        }
+                    }
+                    val shaHex = sha.digest().joinToString("") { "%02x".format(it) }
+                    val md5Hex = md5.digest().joinToString("") { "%02x".format(it) }
+                    shaHex to md5Hex
+                }.getOrNull()
+            } ?: return@launch
+
+            val sheet = BottomSheetDialog(this@MainActivity)
+            val root = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = gradientCard("#141B2D", "#0B0F1A", dp(24), "#3384E6D0")
+                setPadding(dp(20), dp(18), dp(20), dp(26))
+            }
+            root.addView(TextView(this@MainActivity).apply {
+                text = "🛡 File Integrity Checksum"
+                textSize = 17.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#F4F7FF"))
+            })
+            root.addView(TextView(this@MainActivity).apply {
+                text = "${file.name}  ·  ${StandaloneEngine.formatBytes(file.length())}"
+                textSize = 12f
+                setTextColor(Color.parseColor("#84E6D0"))
+                setPadding(0, dp(4), 0, dp(14))
+            })
+            root.addView(fieldLabel("SHA-256"))
+            root.addView(TextView(this@MainActivity).apply {
+                text = hashes.first
+                textSize = 11.5f
+                typeface = Typeface.MONOSPACE
+                setTextColor(Color.parseColor("#EEF0F7"))
+                background = roundedRect("#0A0D16", dp(10), "#24FFFFFF")
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setOnClickListener {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("SHA-256", hashes.first))
+                    Toast.makeText(this@MainActivity, "Copied SHA-256 to clipboard!", Toast.LENGTH_SHORT).show()
+                }
+            })
+            root.addView(View(this@MainActivity), LinearLayout.LayoutParams(MATCH_PARENT, dp(10)))
+            root.addView(fieldLabel("MD5"))
+            root.addView(TextView(this@MainActivity).apply {
+                text = hashes.second
+                textSize = 11.5f
+                typeface = Typeface.MONOSPACE
+                setTextColor(Color.parseColor("#EEF0F7"))
+                background = roundedRect("#0A0D16", dp(10), "#24FFFFFF")
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setOnClickListener {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("MD5", hashes.second))
+                    Toast.makeText(this@MainActivity, "Copied MD5 to clipboard!", Toast.LENGTH_SHORT).show()
+                }
+            })
+            root.addView(TextView(this@MainActivity).apply {
+                text = "Tap either hash above to copy & verify against your mirror / ISO / APK publisher."
+                textSize = 11f
+                setTextColor(Color.parseColor("#8A94B0"))
+                setPadding(0, dp(10), 0, 0)
+            })
+            sheet.setContentView(root)
+            sheet.show()
         }
     }
 
@@ -2049,23 +2413,72 @@ class MainActivity : AppCompatActivity() {
             textSize = 20f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#EEF0F7"))
-            setPadding(dp(10), dp(2), dp(10), dp(4))
+            setPadding(dp(8), dp(2), dp(7), dp(4))
             setOnClickListener { if (browserWebView.canGoBack()) browserWebView.goBack() }
         }
 
+        val fwdBtn = TextView(this).apply {
+            text = "›"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#A7ADC0"))
+            setPadding(dp(6), dp(2), dp(7), dp(4))
+            setOnClickListener { if (browserWebView.canGoForward()) browserWebView.goForward() }
+        }
+
+        val homeBtn = TextView(this).apply {
+            text = "🏠"
+            textSize = 13.5f
+            setPadding(dp(6), dp(5), dp(6), dp(5))
+            setOnClickListener { loadBrowserHomeStartPage() }
+        }
+
+        // Tappable Search Engine Selector Pill (Google | DuckDuckGo | Brave | Bing | YouTube)
+        val searchEnginePill = TextView(this).apply {
+            fun syncEngineBadge(t: TextView) {
+                t.text = when (getSavedSearchEngine()) {
+                    "duckduckgo" -> "🦆"
+                    "brave" -> "🦁"
+                    "bing" -> "🅱"
+                    "youtube" -> "▶"
+                    else -> "🔍G"
+                }
+            }
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#84E6D0"))
+            background = roundedRect("#162332", dp(9), "#3384E6D0")
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            syncEngineBadge(this)
+            setOnClickListener {
+                val order = listOf(
+                    "google" to "Google Search",
+                    "duckduckgo" to "DuckDuckGo Privacy Search",
+                    "brave" to "Brave Search",
+                    "bing" to "Microsoft Bing",
+                    "youtube" to "YouTube Video Search"
+                )
+                val curIdx = order.indexOfFirst { it.first == getSavedSearchEngine() }.coerceAtLeast(0)
+                val next = order[(curIdx + 1) % order.size]
+                saveSearchEngine(next.first)
+                syncEngineBadge(this)
+                Toast.makeText(this@MainActivity, "Browser Search Engine: ${next.second}", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         browserUrlBar = EditText(this).apply {
-            hint = "Search or enter any website URL…"
+            hint = "Search web or enter URL / magnet…"
             setHintTextColor(Color.parseColor("#6D7690"))
             setTextColor(Color.parseColor("#F4F7FF"))
-            textSize = 13.5f
+            textSize = 13f
             setSingleLine(true)
             maxLines = 1
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             background = roundedRect("#090C15", dp(11))
-            setPadding(dp(12), dp(9), dp(12), dp(9))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
-                marginStart = dp(4)
-                marginEnd = dp(6)
+                marginStart = dp(5)
+                marginEnd = dp(5)
             }
             setOnEditorActionListener { _, _, _ ->
                 navigateBrowserTo(text.toString())
@@ -2075,12 +2488,34 @@ class MainActivity : AppCompatActivity() {
 
         val goBtn = TextView(this).apply {
             text = "Go"
-            textSize = 12.5f
+            textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#061C18"))
             background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(10))
-            setPadding(dp(13), dp(9), dp(13), dp(9))
+            setPadding(dp(11), dp(8), dp(11), dp(8))
             setOnClickListener { navigateBrowserTo(browserUrlBar.text.toString()) }
+        }
+
+        val desktopToggleBtn = TextView(this).apply {
+            var desktopMode = false
+            text = "📱"
+            textSize = 13.5f
+            setPadding(dp(6), dp(6), dp(5), dp(6))
+            setOnClickListener {
+                desktopMode = !desktopMode
+                text = if (desktopMode) "🖥" else "📱"
+                browserWebView.settings.apply {
+                    userAgentString = if (desktopMode) StandaloneEngine.DESKTOP_UA else StandaloneEngine.MOBILE_UA
+                    useWideViewPort = desktopMode
+                    loadWithOverviewMode = desktopMode
+                }
+                browserWebView.reload()
+                Toast.makeText(
+                    this@MainActivity,
+                    if (desktopMode) "Desktop Site Mode ON" else "Mobile Site Mode ON",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
 
         val shieldBtn = TextView(this).apply {
@@ -2089,8 +2524,8 @@ class MainActivity : AppCompatActivity() {
                 t.text = if (on) "🛡" else "🛡✕"
                 t.setTextColor(Color.parseColor(if (on) "#84E6D0" else "#7D87A3"))
             }
-            textSize = 14f
-            setPadding(dp(8), dp(6), dp(6), dp(6))
+            textSize = 13.5f
+            setPadding(dp(5), dp(6), dp(5), dp(6))
             syncLabel(this)
             setOnClickListener {
                 val next = !getAdBlockEnabled()
@@ -2106,34 +2541,41 @@ class MainActivity : AppCompatActivity() {
 
         val reloadBtn = TextView(this).apply {
             text = "↻"
-            textSize = 16f
+            textSize = 15.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#A7ADC0"))
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(dp(5), dp(6), dp(5), dp(6))
             setOnClickListener { browserWebView.reload() }
         }
 
         addressRow.addView(backBtn)
+        addressRow.addView(fwdBtn)
+        addressRow.addView(homeBtn)
+        addressRow.addView(searchEnginePill)
         addressRow.addView(browserUrlBar)
         addressRow.addView(goBtn)
+        addressRow.addView(desktopToggleBtn)
         addressRow.addView(shieldBtn)
         addressRow.addView(reloadBtn)
         root.addView(addressRow, addressLp)
 
-        // 2. Quick-Launch Popular Sites Bar
+        // 2. Quick-Launch Popular Sites & Search Bar
         val quickScroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             setPadding(dp(12), 0, dp(12), dp(6))
         }
         val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
+            "🏠 Start" to "kestrel://home",
+            "🔍 Google" to "https://www.google.com",
             "▶ YouTube" to "https://m.youtube.com",
             "📸 Instagram" to "https://www.instagram.com",
             "🎵 TikTok" to "https://www.tiktok.com",
             "𝕏 Twitter" to "https://x.com",
-            "🎬 Vimeo" to "https://vimeo.com/watch",
-            "📺 Dailymotion" to "https://www.dailymotion.com",
-            "🔍 DuckDuckGo" to "https://duckduckgo.com"
+            "🏛 Archive.org" to "https://archive.org",
+            "🦆 DuckDuckGo" to "https://duckduckgo.com",
+            "🦁 Brave" to "https://search.brave.com",
+            "🔑 1-Sign-In" to "kestrel://sso"
         ).forEach { (label, siteUrl) ->
             val chip = TextView(this).apply {
                 text = label
@@ -2145,7 +2587,13 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
                     marginEnd = dp(6)
                 }
-                setOnClickListener { navigateBrowserTo(siteUrl) }
+                setOnClickListener {
+                    when (siteUrl) {
+                        "kestrel://home" -> loadBrowserHomeStartPage()
+                        "kestrel://sso" -> showSocialAccountsSheet()
+                        else -> navigateBrowserTo(siteUrl)
+                    }
+                }
             }
             quickRow.addView(chip)
         }
@@ -2186,9 +2634,40 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(KestrelIdmBridge(), "KestrelIDM")
 
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val target = request?.url?.toString() ?: return false
+                    // Automatically intercept magnet:? links clicked on ANY website right inside Kestrel Browser!
+                    if (target.startsWith("magnet:?", ignoreCase = true)) {
+                        runOnUiThread {
+                            showDownloadConfirmSheet(
+                                rawUrl = target,
+                                refererUrl = currentBrowserPageUrl
+                            )
+                        }
+                        return true
+                    }
+                    // Handle custom kestrel:// start-page actions
+                    if (target.startsWith("kestrel://", ignoreCase = true)) {
+                        runOnUiThread {
+                            when {
+                                target.startsWith("kestrel://sso", true) -> showSocialAccountsSheet()
+                                target.startsWith("kestrel://search?", true) -> {
+                                    val q = Uri.parse(target).getQueryParameter("q").orEmpty()
+                                    val eng = Uri.parse(target).getQueryParameter("e") ?: getSavedSearchEngine()
+                                    saveSearchEngine(eng)
+                                    navigateBrowserTo(q)
+                                }
+                                else -> loadBrowserHomeStartPage()
+                            }
+                        }
+                        return true
+                    }
+                    return false
+                }
+
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                     super.onPageStarted(view, url, favicon)
-                    if (!url.isNullOrBlank()) {
+                    if (!url.isNullOrBlank() && !url.startsWith("data:")) {
                         currentBrowserPageUrl = url
                         detectedBrowserMedia.clear()
                         runOnUiThread {
@@ -2200,11 +2679,20 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    currentBrowserPageUrl = url.orEmpty()
+                    val safeUrl = url.orEmpty()
+                    if (!safeUrl.startsWith("data:")) {
+                        currentBrowserPageUrl = safeUrl
+                    }
                     currentBrowserPageTitle = view?.title.orEmpty()
-                    // Sync cookies automatically so yt-dlp also inherits logged-in browser sessions!
+                    // Sync cookies automatically into Kestrel Unified Sign-In Vault so yt-dlp & Aria2c inherit sessions!
                     CookieManager.getInstance().flush()
-                    injectIdmOverlayScript(view)
+                    uiScope.launch(Dispatchers.IO) {
+                        runCatching { StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity) }
+                        runOnUiThread { updateHeaderEngineBadge(true) }
+                    }
+                    if (!safeUrl.startsWith("data:")) {
+                        injectIdmOverlayScript(view)
+                    }
                     runOnUiThread { updateFloatingGrabberBadge() }
                 }
 
@@ -2314,14 +2802,139 @@ class MainActivity : AppCompatActivity() {
         return root
     }
 
+    private fun buildSearchUrl(query: String, engine: String = getSavedSearchEngine()): String {
+        val enc = Uri.encode(query)
+        return when (engine.lowercase()) {
+            "duckduckgo" -> "https://duckduckgo.com/?q=$enc"
+            "brave" -> "https://search.brave.com/search?q=$enc"
+            "bing" -> "https://www.bing.com/search?q=$enc"
+            "youtube" -> "https://m.youtube.com/results?search_query=$enc"
+            else -> "https://www.google.com/search?q=$enc"
+        }
+    }
+
+    /**
+     * Built-in Kestrel Browser Start Page with integrated Multi-Engine Search Bar
+     * (Google, DuckDuckGo, Brave, Bing, YouTube), Magnet/InfoHash direct launch,
+     * Kestrel 1-Sign-In status card, and Speed-Dial tiles!
+     */
+    private fun loadBrowserHomeStartPage() {
+        val curEngine = getSavedSearchEngine()
+        val connected = StandaloneEngine.getConnectedAppsSummary(this)
+        val ssoBadge = if (connected.isNotEmpty()) {
+            "✓ Connected (${connected.size}): ${connected.joinToString(" · ")}"
+        } else {
+            "🔑 Tap here to Sign In ONCE & Connect Google, YouTube, Instagram, X, TikTok & Drive"
+        }
+        val html = """
+            <!DOCTYPE html>
+            <html>
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+              <title>Kestrel Browser</title>
+              <style>
+                *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}
+                body{background:radial-gradient(circle at 50% 0%,#132436 0%,#080B12 65%);color:#F4F7FF;min-height:100vh;padding:24px 16px 80px}
+                .hero{text-align:center;margin:10px 0 18px}
+                .title{font-size:24px;font-weight:800;letter-spacing:-.02em;background:linear-gradient(90deg,#9AF5E1,#65D6F2);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+                .sub{font-size:12px;color:#8E9BB8;margin-top:4px}
+                .sbox{background:#111726;border:1.5px solid rgba(132,230,208,.35);border-radius:18px;padding:12px;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+                .row{display:flex;gap:8px}
+                input{flex:1;background:#080B14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:12px 13px;color:#fff;font-size:15px;outline:none}
+                input:focus{border-color:#84E6D0}
+                button{background:linear-gradient(90deg,#9AF5E1,#4DC7E8);color:#051B17;border:0;border-radius:12px;padding:0 16px;font-weight:800;font-size:13.5px}
+                .engs{display:flex;gap:6px;overflow-x:auto;margin-top:10px;padding-bottom:2px}
+                .epill{padding:6px 11px;border-radius:999px;font-size:11.5px;font-weight:700;background:#172034;color:#A7B3CE;border:1px solid rgba(255,255,255,.08);white-space:nowrap}
+                .epill.active{background:rgba(132,230,208,.18);color:#9AF5E1;border-color:#84E6D0}
+                .sso{display:block;margin:14px 0;padding:12px 14px;border-radius:14px;background:linear-gradient(90deg,rgba(154,245,225,.12),rgba(77,199,232,.10));border:1px solid rgba(132,230,208,.32);color:#9AF5E1;font-size:12px;font-weight:700;text-decoration:none}
+                .sec{font-size:10.5px;font-weight:800;letter-spacing:.08em;color:#6E7A96;margin:16px 2px 9px;text-transform:uppercase}
+                .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+                .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:13px 6px;background:#111726;border:1px solid rgba(255,255,255,.08);border-radius:14px;color:#E6ECFA;text-decoration:none;font-size:11.5px;font-weight:600;text-align:center}
+                .ico{font-size:20px}
+              </style>
+            </head>
+            <body>
+              <div class="hero">
+                <div class="title">Kestrel Browser</div>
+                <div class="sub">Search Engine · IDM Video Grabber · Magnet &amp; Mirror Downloader</div>
+              </div>
+              <form class="sbox" onsubmit="doSearch(event)">
+                <div class="row">
+                  <input id="q" type="text" placeholder="Search web, videos, torrents, or paste URL…" autocomplete="off">
+                  <button type="submit">Search</button>
+                </div>
+                <div class="engs" id="engRow">
+                  <span class="epill" data-e="google" onclick="pickE('google')">🔍 Google</span>
+                  <span class="epill" data-e="duckduckgo" onclick="pickE('duckduckgo')">🦆 DuckDuckGo</span>
+                  <span class="epill" data-e="brave" onclick="pickE('brave')">🦁 Brave</span>
+                  <span class="epill" data-e="bing" onclick="pickE('bing')">🅱 Bing</span>
+                  <span class="epill" data-e="youtube" onclick="pickE('youtube')">▶ YouTube</span>
+                </div>
+              </form>
+
+              <a class="sso" href="kestrel://sso">$ssoBadge</a>
+
+              <div class="sec">Video, Social &amp; Cloud Apps</div>
+              <div class="grid">
+                <a class="tile" href="https://m.youtube.com"><span class="ico">▶️</span>YouTube</a>
+                <a class="tile" href="https://www.instagram.com"><span class="ico">📸</span>Instagram</a>
+                <a class="tile" href="https://www.tiktok.com"><span class="ico">🎵</span>TikTok</a>
+                <a class="tile" href="https://x.com"><span class="ico">𝕏</span>Twitter/X</a>
+                <a class="tile" href="https://m.facebook.com"><span class="ico">📘</span>Facebook</a>
+                <a class="tile" href="https://www.reddit.com"><span class="ico">👽</span>Reddit</a>
+                <a class="tile" href="https://vimeo.com/watch"><span class="ico">🎬</span>Vimeo</a>
+                <a class="tile" href="https://soundcloud.com"><span class="ico">🎧</span>SoundCloud</a>
+              </div>
+
+              <div class="sec">Open Torrents, Mirrors &amp; Software Archives</div>
+              <div class="grid">
+                <a class="tile" href="https://archive.org"><span class="ico">🏛️</span>Archive.org</a>
+                <a class="tile" href="https://fosshub.com"><span class="ico">⚡</span>FossHub</a>
+                <a class="tile" href="https://github.com/explore"><span class="ico">🐙</span>GitHub</a>
+                <a class="tile" href="https://legittorrents.info"><span class="ico">🧲</span>Torrents</a>
+              </div>
+
+              <script>
+                var cur = '$curEngine';
+                function syncE(){
+                  var list = document.querySelectorAll('.epill');
+                  for(var i=0;i<list.length;i++){
+                    list[i].classList.toggle('active', list[i].getAttribute('data-e')===cur);
+                  }
+                }
+                function pickE(e){ cur = e; syncE(); }
+                function doSearch(ev){
+                  ev.preventDefault();
+                  var v = document.getElementById('q').value.trim();
+                  if(!v) return;
+                  location.href = 'kestrel://search?e=' + encodeURIComponent(cur) + '&q=' + encodeURIComponent(v);
+                }
+                syncE();
+              </script>
+            </body>
+            </html>
+        """.trimIndent()
+        currentBrowserPageUrl = ""
+        browserUrlBar.setText("")
+        browserWebView.loadDataWithBaseURL("https://kestrel.local/", html, "text/html", "UTF-8", null)
+    }
+
     private fun navigateBrowserTo(rawInput: String) {
         val trimmed = rawInput.trim()
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty()) {
+            loadBrowserHomeStartPage()
+            return
+        }
+        val norm = StandaloneEngine.normalizeMagnetOrUrl(trimmed)
+        if (norm.startsWith("magnet:?", ignoreCase = true)) {
+            showDownloadConfirmSheet(norm)
+            return
+        }
         val finalUrl = when {
-            trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true) -> trimmed
-            trimmed.contains(" ") || !trimmed.contains(".") ->
-                "https://duckduckgo.com/?q=${Uri.encode(trimmed)}"
-            else -> "https://$trimmed"
+            norm.startsWith("http://", true) || norm.startsWith("https://", true) -> norm
+            norm.contains(" ") || !norm.contains(".") -> buildSearchUrl(norm)
+            else -> "https://$norm"
         }
         browserUrlBar.setText(finalUrl)
         browserWebView.loadUrl(finalUrl)
@@ -2687,6 +3300,163 @@ class MainActivity : AppCompatActivity() {
                 sCard.addView(grabBtn)
                 root.addView(sCard)
             }
+        }
+
+        // Page Link Sniffer: Scan current webpage DOM for all Magnet, .Torrent, and Direct File/Mirror Links!
+        val scanPageLinksBtn = Button(this).apply {
+            text = "🧲 Scan Page for Magnet, Torrent & Mirror File Links"
+            isAllCaps = false
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#D6C6FF"))
+            background = roundedRect("#191730", dp(14), "#4DB49AFF")
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                topMargin = dp(12)
+            }
+            setOnClickListener {
+                sheet.dismiss()
+                scanWebpageForDownloadLinks()
+            }
+        }
+        root.addView(scanPageLinksBtn)
+
+        sheet.setContentView(ScrollView(this).apply { addView(root) })
+        sheet.show()
+    }
+
+    /**
+     * Scans all `<a href="...">` links on the currently open webpage for `magnet:?`, `.torrent`,
+     * `.zip`, `.apk`, `.iso`, `.mp4`, `.mkv`, `.mp3`, `.pdf`, `.7z`, `.rar`, etc., and lets the user
+     * grab individual links OR combine identical-filename Mirror links into one multi-server swarm!
+     */
+    private fun scanWebpageForDownloadLinks() {
+        val js = """
+            (function() {
+              var out = [];
+              var seen = {};
+              var list = document.querySelectorAll('a[href]');
+              var exts = /\.(torrent|zip|rar|7z|apk|iso|img|mp4|mkv|webm|mp3|flac|pdf|epub|tar\.gz|xz)(\?|#|$)/i;
+              for (var i = 0; i < list.length; i++) {
+                var h = list[i].href || '';
+                if (!h || seen[h]) continue;
+                if (h.indexOf('magnet:?') === 0 || exts.test(h)) {
+                  seen[h] = 1;
+                  var t = (list[i].innerText || list[i].title || '').trim().slice(0, 90);
+                  out.push({ u: h, t: t });
+                  if (out.length >= 40) break;
+                }
+              }
+              return JSON.stringify(out);
+            })();
+        """.trimIndent()
+
+        browserWebView.evaluateJavascript(js) { rawJson ->
+            runCatching {
+                val unescaped = org.json.JSONTokener(rawJson).nextValue()?.toString() ?: "[]"
+                val arr = JSONArray(unescaped)
+                if (arr.length() == 0) {
+                    Toast.makeText(this, "No magnet or direct file links found on this page", Toast.LENGTH_SHORT).show()
+                    return@evaluateJavascript
+                }
+                val items = mutableListOf<Pair<String, String>>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val u = o.optString("u")
+                    val t = o.optString("t")
+                    if (u.isNotBlank()) items.add(u to t)
+                }
+                showScannedPageLinksDialog(items)
+            }.onFailure {
+                Toast.makeText(this, "Could not scan links on this page", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun showScannedPageLinksDialog(links: List<Pair<String, String>>) {
+        val sheet = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = gradientCard("#141B2D", "#0B0F1A", dp(26), "#3384E6D0")
+            setPadding(dp(20), dp(16), dp(20), dp(26))
+        }
+        root.addView(TextView(this).apply {
+            text = "🧲 Found ${links.size} Links on Page"
+            textSize = 17.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F4F7FF"))
+        })
+        root.addView(TextView(this).apply {
+            text = "Tap any Magnet / File link to download, or swarm multiple HTTP mirrors together"
+            textSize = 12f
+            setTextColor(Color.parseColor("#84E6D0"))
+            setPadding(0, dp(3), 0, dp(12))
+        })
+
+        // If 2+ HTTP file links exist on the page, offer 1-tap "Combine as Multi-Mirror Swarm" button!
+        val httpLinks = links.map { it.first }.filter { it.startsWith("http", true) && !it.endsWith(".torrent", true) }
+        if (httpLinks.size >= 2) {
+            val swarmBtn = Button(this).apply {
+                text = "⚡ Swarm Top ${httpLinks.size.coerceAtMost(8)} HTTP Links Together as Mirrors"
+                isAllCaps = false
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#061C18"))
+                background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(12))
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
+                setOnClickListener {
+                    sheet.dismiss()
+                    val primary = httpLinks.first()
+                    val mirrors = httpLinks.drop(1).take(7)
+                    enqueueStandaloneDownload(
+                        url = primary,
+                        title = StandaloneEngine.guessTitleFromUrl(primary),
+                        kind = TaskKind.DIRECT,
+                        quality = "best",
+                        audioOnly = false,
+                        downloadDir = getSavedDownloadDir(),
+                        mirrorUrls = mirrors,
+                        refererUrl = currentBrowserPageUrl
+                    )
+                }
+            }
+            root.addView(swarmBtn)
+        }
+
+        links.forEach { (url, label) ->
+            val isMag = url.startsWith("magnet:?", true)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedRect("#111726", dp(13), if (isMag) "#38B49AFF" else "#24FFFFFF")
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                setOnClickListener {
+                    sheet.dismiss()
+                    showDownloadConfirmSheet(
+                        rawUrl = url,
+                        suggestedTitle = label.takeIf { it.isNotBlank() && !it.startsWith("http") },
+                        refererUrl = currentBrowserPageUrl
+                    )
+                }
+            }
+            card.addView(TextView(this).apply {
+                text = (if (isMag) "🧲 MAGNET · " else "📦 FILE · ") +
+                    (label.ifBlank { StandaloneEngine.guessTitleFromUrl(url) })
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(Color.parseColor(if (isMag) "#D6C6FF" else "#EEF0F7"))
+            })
+            card.addView(TextView(this).apply {
+                text = url
+                textSize = 10.5f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.MIDDLE
+                setTextColor(Color.parseColor("#7D87A3"))
+                setPadding(0, dp(2), 0, 0)
+            })
+            root.addView(card)
         }
 
         sheet.setContentView(ScrollView(this).apply { addView(root) })
@@ -3065,6 +3835,9 @@ class MainActivity : AppCompatActivity() {
     private fun getAdBlockEnabled(): Boolean = prefs().getBoolean(KEY_ADBLOCK, true)
     private fun saveAdBlockEnabled(enabled: Boolean) = prefs().edit().putBoolean(KEY_ADBLOCK, enabled).apply()
 
+    private fun getSavedSearchEngine(): String = prefs().getString(KEY_SEARCH_ENGINE, "google") ?: "google"
+    private fun saveSearchEngine(engine: String) = prefs().edit().putString(KEY_SEARCH_ENGINE, engine).apply()
+
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun getSavedDownloadDir(): String =
@@ -3101,6 +3874,7 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_CONNECTIONS = "parallel_connections"
         private const val KEY_SPEED_LIMIT = "speed_limit"
         private const val KEY_ADBLOCK = "browser_adblock"
+        private const val KEY_SEARCH_ENGINE = "browser_search_engine"
         private const val DEFAULT_URL = "http://127.0.0.1:8777"
 
         private val AD_BLOCK_DOMAINS = setOf(

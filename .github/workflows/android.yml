@@ -69,12 +69,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > release_notes.md
-          Standalone All-in-One Android APK **v2.4.1** with **Fixed Live Progress Bar & Real-Time Speed Meter, Multi-Part Total File Size, Background Service, Ad-Blocked IDM Browser & Clip Trimmer**:
-          - **FIXED (v2.4.1) — Live Progress Bar & Real-Time Speed Meter:** Restored full live progress bar animation, exact `MB/s` download speed telemetry (`--progress-template` + `--no-quiet`), carriage-return Aria2c streaming updates, and per-quality combined Video + Audio size calculation
-          - **Live Combined Speed & Total File Size Meter:** Accurately sums multi-part DASH video+audio & segmented Aria2 pieces so both the top Speed Meter and each card show **`Downloaded / Full Total Size`**
-          - **Background Foreground Service & Live Notification:** Keeps 8K merges & multi-GB torrents running with your screen locked + live notification progress bar & Cancel button
-          - **Built-in Browser Ad & Popup Shield (`🛡`):** Blocks ad/clickjacking popups inside the **`🌐 Browser`** IDM video grabber tab
-          - **Clip Trimmer (`✂`), Subtitle Embedder (`💬`), Video Thumbnails, Auto-Clipboard Banner, Persistent Queue History, 1-Tap Update Checker (`⚙ Settings`) & About Us (`ℹ`)**
+          Standalone All-in-One Android APK **v2.5** with **Full Magnet/InfoHash + Multi-Mirror Swarming, Built-in Multi-Engine Browser, Kestrel 1-Sign-In Hub & Batch/Checksum Tools**:
+          - **NEW — Magnet, InfoHash & Multi-Mirror Swarming (`🌐 + Add Mirror URLs`):** Full `magnet:?`, `.torrent`, and bare 40-char SHA-1 InfoHash support boosted by 25 public DHT trackers + WebSeeds (`ws=`), plus multi-server HTTP/FTP Mirror swarming with automatic dead-mirror failover
+          - **NEW — Built-in Browser with Multi-Search Engine (`🔍G` / `🦆` / `🦁` / `🅱` / `▶`):** Custom Kestrel Start Page + instant search engine switcher (Google, DuckDuckGo, Brave, Bing, YouTube), `‹`/`›`/`🏠`, Desktop/Mobile site toggle (`🖥`/`📱`), Ad Shield (`🛡`), automatic `magnet:?` click interception, and **1-tap Page Link Scanner (`🧲 Scan Page`)**
+          - **NEW — Kestrel Unified 1-Sign-In (`🔑`):** Sign in ONCE with Google or Meta inside Kestrel to automatically unlock YouTube, Google Drive, Continue-with-Google OAuth, Instagram, Threads, Facebook, X, TikTok & Reddit across the Browser, `yt-dlp`, and `Aria2c`
+          - **NEW — Batch Multi-Link Grabber (`📚 Batch`), SHA-256 / MD5 Checksum Verifier (`Hash`) & 1-Tap File Share**
+          - **Live Progress Bar & Real-Time Speed Meter + Foreground Background Service + Clip Trimmer (`✂`) + About Us (`ℹ`)**
 
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF
