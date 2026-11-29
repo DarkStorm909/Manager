@@ -76,9 +76,10 @@ data class DownloadTask(
     val kind: TaskKind = TaskKind.MEDIA,
     val quality: String = "best",       // "best", "4320", "2160", "1440", "1080", "720", "480", "360"
     val audioOnly: Boolean = false,
+    val audioFormat: String = "mp3",    // "mp3", "m4a", "flac", "opus"
     val playlist: Boolean = false,
     val container: String = "mp4",      // "mp4" or "mkv"
-    val connections: Int = 8,
+    val connections: Int = 8,           // 1..32 parallel connections / fragments
     val speedLimit: String = "0",
     val downloadDir: String,
     val localTorrentPath: String? = null,
@@ -86,6 +87,13 @@ data class DownloadTask(
     val extraTrackers: List<String> = emptyList(),
     val refererUrl: String? = null,
     val customCookies: String? = null,
+    val proxyUrl: String? = null,
+    val btMaxPeers: Int = 120,
+    val btSeedMinutes: Int = 0,
+    val sponsorBlock: Boolean = false,
+    val embedMetadata: Boolean = true,
+    val retriesCount: Int = 8,
+    val socketTimeoutSec: Int = 15,
     val clipStart: String? = null,      // e.g. "00:30" or "01:12:00"
     val clipEnd: String? = null,        // e.g. "02:15"
     val embedSubtitles: Boolean = false,
@@ -1150,6 +1158,14 @@ object StandaloneEngine {
         if (spd.isNotEmpty() && spd != "0") {
             cmd.add("--max-overall-download-limit=$spd")
         }
+        val prx = task.proxyUrl?.trim().orEmpty()
+        if (prx.isNotEmpty()) {
+            cmd.add("--all-proxy=$prx")
+        }
+        cmd.add("--disk-cache=32M")
+        cmd.add("--max-tries=${task.retriesCount.coerceIn(1, 30)}")
+        cmd.add("--connect-timeout=${task.socketTimeoutSec.coerceIn(5, 60)}")
+        cmd.add("--timeout=${task.socketTimeoutSec.coerceIn(5, 60)}")
 
         if (isTorrent) {
             val normTarget = normalizeMagnetOrUrl(task.url)
@@ -1167,8 +1183,8 @@ object StandaloneEngine {
                     "--bt-save-metadata=true",
                     "--bt-load-saved-metadata=true",
                     "--follow-torrent=true",
-                    "--seed-time=0",
-                    "--bt-max-peers=120",
+                    "--seed-time=${task.btSeedMinutes.coerceIn(0, 1440)}",
+                    "--bt-max-peers=${task.btMaxPeers.coerceIn(20, 400)}",
                     "--bt-request-peer-speed-limit=2M",
                     "--bt-tracker=$combinedTrackers"
                 )
@@ -1205,12 +1221,13 @@ object StandaloneEngine {
                 .filter { it.startsWith("http://", true) || it.startsWith("https://", true) || it.startsWith("ftp://", true) }
                 .filter { !it.equals(task.url.trim(), ignoreCase = true) }
                 .distinct()
-            val conns = task.connections.coerceIn(1, 16)
+            val conns = task.connections.coerceIn(1, 32)
+            val perServer = conns.coerceIn(1, 16) // aria2c caps max-connection-per-server at 16, split up to 32+
             val totalSplits = (conns + cleanMirrors.size * 4).coerceIn(1, 32)
             cmd.addAll(
                 listOf(
                     "--split=$totalSplits",
-                    "--max-connection-per-server=$conns",
+                    "--max-connection-per-server=$perServer",
                     "--min-split-size=1M"
                 )
             )
@@ -1421,10 +1438,12 @@ object StandaloneEngine {
                 addOption("--no-mtime")
                 addOption("--windows-filenames")
                 addOption("--trim-filenames", "180")
-                addOption("--concurrent-fragments", task.connections.coerceIn(1, 16).toString())
-                addOption("--retries", "5")
-                addOption("--fragment-retries", "5")
-                addOption("--socket-timeout", "15")
+                addOption("--http-chunk-size", "10M")
+                addOption("--buffer-size", "64K")
+                addOption("--concurrent-fragments", task.connections.coerceIn(1, 32).toString())
+                addOption("--retries", task.retriesCount.coerceIn(1, 30).toString())
+                addOption("--fragment-retries", task.retriesCount.coerceIn(1, 30).toString())
+                addOption("--socket-timeout", task.socketTimeoutSec.coerceIn(5, 60).toString())
                 addOption("-o", outTemplate)
                 // Machine-readable live telemetry line alongside standard [download] progress lines!
                 addOption(
@@ -1439,6 +1458,9 @@ object StandaloneEngine {
                 if (!task.customCookies.isNullOrBlank()) {
                     addOption("--add-header", "Cookie:${task.customCookies}")
                 }
+                if (!task.proxyUrl.isNullOrBlank()) {
+                    addOption("--proxy", task.proxyUrl.trim())
+                }
 
                 val spd = task.speedLimit.trim()
                 if (spd.isNotEmpty() && spd != "0") {
@@ -1449,6 +1471,17 @@ object StandaloneEngine {
                     addOption("--yes-playlist")
                 } else {
                     addOption("--no-playlist")
+                }
+
+                // Optional SponsorBlock Sponsor-Segment Removal & Metadata/Thumbnail Embedding
+                if (task.sponsorBlock) {
+                    addOption("--sponsorblock-remove", "sponsor,selfpromo")
+                }
+                if (task.embedMetadata) {
+                    addOption("--embed-metadata")
+                    if (task.audioOnly) {
+                        addOption("--embed-thumbnail")
+                    }
                 }
 
                 // Optional Clip Trimmer (e.g. 01:15 to 02:45) using bundled FFmpeg
@@ -1466,9 +1499,10 @@ object StandaloneEngine {
                 }
 
                 if (task.audioOnly) {
+                    val af = task.audioFormat.lowercase().takeIf { it in setOf("mp3", "m4a", "flac", "opus") } ?: "mp3"
                     addOption("-f", "bestaudio/best")
                     addOption("--extract-audio")
-                    addOption("--audio-format", "mp3")
+                    addOption("--audio-format", af)
                     addOption("--audio-quality", "0")
                 } else {
                     addOption("-f", "bestvideo*+bestaudio/best")

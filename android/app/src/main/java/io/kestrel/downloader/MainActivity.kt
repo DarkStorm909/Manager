@@ -11,6 +11,8 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -18,6 +20,7 @@ import android.os.Environment
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -51,6 +54,8 @@ import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.NestedScrollView
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,7 +83,11 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var standaloneView: LinearLayout
     private lateinit var headerBar: LinearLayout
+    private lateinit var navRowView: LinearLayout
     private lateinit var remoteContainer: FrameLayout
+    private lateinit var pcPanel: LinearLayout
+    private lateinit var pcServerInput: EditText
+    private lateinit var pcStatusTv: TextView
     private lateinit var webView: WebView
 
     private lateinit var urlInput: EditText
@@ -90,11 +99,21 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabRemoteBtn: TextView
 
     private lateinit var browserPanel: LinearLayout
+    private lateinit var browserTopChrome: LinearLayout
+    private lateinit var browserQuickStrip: android.widget.HorizontalScrollView
     private lateinit var browserWebView: WebView
     private lateinit var browserUrlBar: EditText
     private lateinit var browserProgress: ProgressBar
     private lateinit var grabberFloatingPill: LinearLayout
     private lateinit var grabberFloatingText: TextView
+    private lateinit var browserExitImmersiveBtn: TextView
+    private lateinit var browserHtml5VideoLayer: FrameLayout
+    private var html5CustomView: View? = null
+    private var html5CustomCallback: WebChromeClient.CustomViewCallback? = null
+    private var browserImmersiveMode: Boolean = false
+    private var sysInsetTopPx: Int = 0
+    private var sysInsetBottomPx: Int = 0
+    private var lastCookieSyncMs: Long = 0L
 
     private val detectedBrowserMedia = CopyOnWriteArrayList<GrabbedMediaItem>()
     @Volatile private var currentBrowserPageTitle: String = ""
@@ -203,9 +222,14 @@ class MainActivity : AppCompatActivity() {
 
         standaloneView = buildStandaloneUi()
         remoteContainer = buildRemoteWebViewContainer()
+        browserHtml5VideoLayer = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.BLACK)
+        }
 
         root.addView(standaloneView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(remoteContainer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(browserHtml5VideoLayer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(root)
 
         // Apply exact status bar & navigation bar safe-area padding dynamically
@@ -213,11 +237,9 @@ class MainActivity : AppCompatActivity() {
             val sysBars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            headerBar.setPadding(dp(20), sysBars.top + dp(14), dp(18), dp(12))
-            tasksListLayout.setPadding(dp(16), dp(4), dp(16), sysBars.bottom + dp(28))
-            filesListLayout.setPadding(dp(16), dp(4), dp(16), sysBars.bottom + dp(28))
-            browserPanel.setPadding(0, 0, 0, sysBars.bottom)
-            remoteContainer.setPadding(0, sysBars.top, 0, sysBars.bottom)
+            sysInsetTopPx = sysBars.top
+            sysInsetBottomPx = sysBars.bottom
+            applyDynamicSafeAreaInsets()
             insets
         }
 
@@ -232,10 +254,19 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (currentTab == Tab.BROWSER && ::browserWebView.isInitialized && browserWebView.canGoBack()) {
+                if (html5CustomView != null) {
+                    exitHtml5VideoFullscreen()
+                } else if (currentTab == Tab.BROWSER && browserImmersiveMode) {
+                    setBrowserImmersiveMode(false)
+                } else if (currentTab == Tab.BROWSER && ::browserWebView.isInitialized && browserWebView.canGoBack()) {
                     browserWebView.goBack()
-                } else if (currentTab == Tab.REMOTE && webView.canGoBack()) {
-                    webView.goBack()
+                } else if (currentTab == Tab.REMOTE && remoteContainer.visibility == View.VISIBLE) {
+                    if (::webView.isInitialized && webView.canGoBack()) {
+                        webView.goBack()
+                    } else {
+                        remoteContainer.visibility = View.GONE
+                        standaloneView.visibility = View.VISIBLE
+                    }
                 } else if (currentTab != Tab.DOWNLOADS) {
                     switchTab(Tab.DOWNLOADS)
                 } else {
@@ -662,24 +693,25 @@ class MainActivity : AppCompatActivity() {
             background = roundedRect("#101522", dp(15), "#1FFFFFFF")
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
+        navRowView = navRow
         val navParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             marginStart = dp(16)
             marginEnd = dp(16)
-            bottomMargin = dp(10)
+            bottomMargin = dp(8)
         }
 
         tabDownloadsBtn = createNavTab("Queue") { switchTab(Tab.DOWNLOADS) }
         tabBrowserBtn = createNavTab("🌐 Browser") { switchTab(Tab.BROWSER) }
         tabFilesBtn = createNavTab("Files") { switchTab(Tab.FILES) }
-        tabRemoteBtn = createNavTab("PC / LAN") { switchTab(Tab.REMOTE) }
+        tabRemoteBtn = createNavTab("💻 PC / LAN") { switchTab(Tab.REMOTE) }
 
-        navRow.addView(tabDownloadsBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 0.9f))
+        navRow.addView(tabDownloadsBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 0.85f))
         navRow.addView(tabBrowserBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.25f))
-        navRow.addView(tabFilesBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 0.85f))
-        navRow.addView(tabRemoteBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.0f))
+        navRow.addView(tabFilesBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 0.80f))
+        navRow.addView(tabRemoteBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.10f))
         mainCol.addView(navRow, navParams)
 
-        // 4. Content Lists & Built-in IDM Video Grabber Browser
+        // 4. Content Lists, Full-Screen IDM Browser & Dedicated PC / LAN Hub
         val bodyFrame = FrameLayout(this)
 
         tasksListLayout = LinearLayout(this).apply {
@@ -703,12 +735,66 @@ class MainActivity : AppCompatActivity() {
             addView(filesListLayout)
         }
 
+        pcPanel = buildPcLanHubPanel()
+
         bodyFrame.addView(downloadsScroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         bodyFrame.addView(browserPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         bodyFrame.addView(filesScroll, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        bodyFrame.addView(pcPanel, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         mainCol.addView(bodyFrame, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         return mainCol
+    }
+
+    private fun applyDynamicSafeAreaInsets() {
+        val topPad = sysInsetTopPx
+        val botPad = sysInsetBottomPx
+        headerBar.setPadding(dp(20), topPad + dp(12), dp(18), dp(10))
+        tasksListLayout.setPadding(dp(16), dp(4), dp(16), botPad + dp(28))
+        filesListLayout.setPadding(dp(16), dp(4), dp(16), botPad + dp(28))
+        if (::pcPanel.isInitialized) {
+            pcPanel.setPadding(dp(16), dp(4), dp(16), botPad + dp(24))
+        }
+        val browserNeedsTopInset = currentTab == Tab.BROWSER && headerBar.visibility == View.GONE
+        val browserTop = if (browserNeedsTopInset && !browserImmersiveMode) topPad + dp(6) else 0
+        browserPanel.setPadding(0, browserTop, 0, if (browserImmersiveMode) 0 else botPad)
+        remoteContainer.setPadding(0, topPad, 0, botPad)
+    }
+
+    private fun setBrowserImmersiveMode(immersive: Boolean) {
+        browserImmersiveMode = immersive
+        if (::browserTopChrome.isInitialized) {
+            browserTopChrome.visibility = if (immersive) View.GONE else View.VISIBLE
+        }
+        if (::browserQuickStrip.isInitialized) {
+            browserQuickStrip.visibility = if (immersive) View.GONE else if (getBrowserQuickBarVisible()) View.VISIBLE else View.GONE
+        }
+        if (::navRowView.isInitialized) {
+            navRowView.visibility = if (immersive && currentTab == Tab.BROWSER) View.GONE else View.VISIBLE
+        }
+        if (::browserExitImmersiveBtn.isInitialized) {
+            browserExitImmersiveBtn.visibility = if (immersive && currentTab == Tab.BROWSER) View.VISIBLE else View.GONE
+        }
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (immersive && currentTab == Tab.BROWSER) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+        applyDynamicSafeAreaInsets()
+    }
+
+    private fun exitHtml5VideoFullscreen() {
+        val view = html5CustomView ?: return
+        browserHtml5VideoLayer.removeView(view)
+        browserHtml5VideoLayer.visibility = View.GONE
+        html5CustomView = null
+        html5CustomCallback?.onCustomViewHidden()
+        html5CustomCallback = null
+        WindowCompat.getInsetsController(window, window.decorView)
+            .show(WindowInsetsCompat.Type.systemBars())
     }
 
     private fun miniCapBadge(text: String, textHex: String, bgHex: String): TextView {
@@ -737,37 +823,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun switchTab(tab: Tab) {
-        currentTab = tab
-        if (tab == Tab.REMOTE) {
-            standaloneView.visibility = View.GONE
-            remoteContainer.visibility = View.VISIBLE
-            if (webView.url.isNullOrBlank()) {
-                webView.loadUrl(getSavedServerUrl())
-            }
-            return
+        if (currentTab == Tab.BROWSER && tab != Tab.BROWSER && browserImmersiveMode) {
+            setBrowserImmersiveMode(false)
         }
+        currentTab = tab
 
         remoteContainer.visibility = View.GONE
         standaloneView.visibility = View.VISIBLE
-        heroCardView.visibility = if (tab == Tab.BROWSER) View.GONE else View.VISIBLE
+
+        // In Browser mode, automatically collapse the bulky top Header + Hero + LiveMeter so Browser gets FULL SCREEN!
+        headerBar.visibility = if (tab == Tab.BROWSER) View.GONE else View.VISIBLE
+        heroCardView.visibility = if (tab == Tab.DOWNLOADS) View.VISIBLE else View.GONE
+        navRowView.visibility = if (tab == Tab.BROWSER && browserImmersiveMode) View.GONE else View.VISIBLE
 
         downloadsScroll.visibility = if (tab == Tab.DOWNLOADS) View.VISIBLE else View.GONE
         browserPanel.visibility = if (tab == Tab.BROWSER) View.VISIBLE else View.GONE
         filesScroll.visibility = if (tab == Tab.FILES) View.VISIBLE else View.GONE
+        pcPanel.visibility = if (tab == Tab.REMOTE) View.VISIBLE else View.GONE
 
         styleNavTab(tabDownloadsBtn, tab == Tab.DOWNLOADS)
         styleNavTab(tabBrowserBtn, tab == Tab.BROWSER)
         styleNavTab(tabFilesBtn, tab == Tab.FILES)
-        styleNavTab(tabRemoteBtn, false)
+        styleNavTab(tabRemoteBtn, tab == Tab.REMOTE)
 
-        if (tab == Tab.BROWSER) {
-            if (browserWebView.url.isNullOrBlank()) {
-                loadBrowserHomeStartPage()
+        applyDynamicSafeAreaInsets()
+        updateLiveSpeedAndSizeMeter()
+
+        when (tab) {
+            Tab.BROWSER -> {
+                if (browserWebView.url.isNullOrBlank()) {
+                    loadBrowserHomeStartPage()
+                }
             }
-        } else if (tab == Tab.FILES) {
-            renderSavedFiles()
-        } else {
-            renderTasks(force = true)
+            Tab.FILES -> renderSavedFiles()
+            Tab.REMOTE -> {
+                if (::pcServerInput.isInitialized) {
+                    pcServerInput.setText(getSavedServerUrl())
+                }
+            }
+            Tab.DOWNLOADS -> renderTasks(force = true)
         }
     }
 
@@ -995,7 +1089,7 @@ class MainActivity : AppCompatActivity() {
             isAudioOnly = false
             updateModeUi()
         }
-        btnAudioMode = createChoiceChip("🎵  Audio Only (MP3)") {
+        btnAudioMode = createChoiceChip("🎵  Audio Only (${getSavedAudioFormat().uppercase()})") {
             isAudioOnly = true
             updateModeUi()
         }
@@ -1041,7 +1135,7 @@ class MainActivity : AppCompatActivity() {
         mediaOptionsContainer.addView(qualitySection)
 
         // Clip Trimmer (Start – End) & Embed Subtitles!
-        var embedSubs = false
+        var embedSubs = getAutoEmbedSubs()
         var trimExpanded = false
         val extraRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1074,7 +1168,7 @@ class MainActivity : AppCompatActivity() {
             styleChoiceChip(subsToggleChip, embedSubs)
         }
         styleChoiceChip(trimToggleChip, false)
-        styleChoiceChip(subsToggleChip, false)
+        styleChoiceChip(subsToggleChip, embedSubs)
         extraRow.addView(trimToggleChip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         extraRow.addView(subsToggleChip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.15f))
         mediaOptionsContainer.addView(extraRow)
@@ -1185,7 +1279,7 @@ class MainActivity : AppCompatActivity() {
         btnRow.addView(startBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 2f))
         root.addView(btnRow)
 
-        sheet.setContentView(ScrollView(this).apply { addView(root) })
+        attachScrollableSheet(sheet, root)
 
         val probeJob: Job = uiScope.launch {
             runCatching {
@@ -1393,8 +1487,68 @@ class MainActivity : AppCompatActivity() {
         btnRow.addView(queueAllBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.5f))
         root.addView(btnRow)
 
-        sheet.setContentView(ScrollView(this).apply { addView(root) })
+        attachScrollableSheet(sheet, root)
         sheet.show()
+    }
+
+    /**
+     * Attaches content inside a NestedScrollView that properly coordinates upward & downward
+     * scrolling inside BottomSheetDialog (fixing the bug where scrolling down locked upward scroll!).
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachScrollableSheet(
+        sheet: BottomSheetDialog,
+        content: View,
+        stickyHeader: View? = null,
+        stickyFooter: View? = null
+    ) {
+        val scroll = NestedScrollView(this).apply {
+            isFillViewport = true
+            isSmoothScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            setOnTouchListener { v, ev ->
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) {
+                    // Prevent CoordinatorLayout/BottomSheetBehavior from hijacking upward scroll!
+                    if (v.canScrollVertically(-1) || v.canScrollVertically(1)) {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                }
+                false
+            }
+            addView(content)
+        }
+
+        if (stickyHeader != null || stickyFooter != null) {
+            val maxH = (resources.displayMetrics.heightPixels * 0.90f).toInt()
+            val wrapper = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = gradientCard("#141A2B", "#0B0E18", dp(26), "#3384E6D0")
+                layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, maxH)
+            }
+            stickyHeader?.let { wrapper.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+            wrapper.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            stickyFooter?.let { wrapper.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+            sheet.setContentView(wrapper)
+        } else {
+            sheet.setContentView(scroll)
+        }
+
+        sheet.setOnShowListener {
+            sheet.behavior.apply {
+                state = BottomSheetBehavior.STATE_EXPANDED
+                skipCollapsed = true
+                isDraggable = stickyHeader == null // Fixed sheets with sticky header/footer never hijack vertical scroll
+            }
+        }
+    }
+
+    private fun isOnUnmeteredWifiOrEthernet(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
     private fun enqueueStandaloneDownload(
@@ -1411,7 +1565,7 @@ class MainActivity : AppCompatActivity() {
         customCookies: String? = null,
         clipStart: String? = null,
         clipEnd: String? = null,
-        embedSubtitles: Boolean = false,
+        embedSubtitles: Boolean = getAutoEmbedSubs(),
         thumbnailUrl: String? = null,
         initialTotalBytes: Long = 0L,
         initialAvailability: AvailabilityStatus = AvailabilityStatus.CHECKING,
@@ -1420,16 +1574,25 @@ class MainActivity : AppCompatActivity() {
         initialResumeDetail: String = ""
     ) {
         val normUrl = StandaloneEngine.normalizeMagnetOrUrl(url)
+        val wifiBlocked = getWifiOnlyEnabled() && !isOnUnmeteredWifiOrEthernet()
         val task = DownloadTask(
             url = normUrl,
             title = title,
             kind = kind,
             quality = quality,
             audioOnly = audioOnly,
+            audioFormat = getSavedAudioFormat(),
             playlist = false,
             container = getSavedContainer(),
             connections = getSavedConnections(),
             speedLimit = getSavedSpeedLimit(),
+            proxyUrl = getSavedProxyUrl(),
+            btMaxPeers = getSavedBtMaxPeers(),
+            btSeedMinutes = getSavedBtSeedMinutes(),
+            sponsorBlock = getSponsorBlockEnabled(),
+            embedMetadata = getEmbedMetadataEnabled(),
+            retriesCount = getSavedRetriesCount(),
+            socketTimeoutSec = getSavedSocketTimeoutSec(),
             downloadDir = downloadDir,
             localTorrentPath = localTorrentPath,
             mirrorUrls = mirrorUrls,
@@ -1440,6 +1603,8 @@ class MainActivity : AppCompatActivity() {
             clipEnd = clipEnd,
             embedSubtitles = embedSubtitles,
             thumbnailUrl = thumbnailUrl,
+            state = if (wifiBlocked) DownloadState.PAUSED else DownloadState.QUEUED,
+            statusLine = if (wifiBlocked) "Paused · Wi-Fi Only Guard ON (tap ▶ Resume to override)" else "Waiting in queue…",
             totalBytes = initialTotalBytes,
             availability = initialAvailability,
             availabilityDetail = initialAvailabilityDetail,
@@ -1450,7 +1615,11 @@ class MainActivity : AppCompatActivity() {
         persistTasks()
         switchTab(Tab.DOWNLOADS)
         renderTasks(force = true)
-        launchDownloadTaskWorker(task)
+        if (wifiBlocked) {
+            Toast.makeText(this, "Queued as Paused (Wi-Fi Only mode active)", Toast.LENGTH_LONG).show()
+        } else {
+            pumpDownloadQueue()
+        }
     }
 
     private fun pauseDownloadTask(task: DownloadTask) {
@@ -1464,6 +1633,7 @@ class MainActivity : AppCompatActivity() {
         persistTasks()
         renderTasks(force = true)
         syncForegroundNotification()
+        pumpDownloadQueue()
     }
 
     private fun resumeDownloadTask(task: DownloadTask) {
@@ -1473,81 +1643,203 @@ class MainActivity : AppCompatActivity() {
         task.statusLine = if (task.downloadedBytes > 0L) {
             "Resuming from ${StandaloneEngine.formatBytes(task.downloadedBytes)}…"
         } else {
-            "Resuming…"
+            "Waiting in queue…"
         }
         persistTasks()
         renderTasks(force = true)
-        launchDownloadTaskWorker(task)
+        pumpDownloadQueue()
+    }
+
+    private val runningWorkerIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    private fun pumpDownloadQueue() {
+        val maxConc = getSavedMaxConcurrent().coerceIn(1, 6)
+        while (runningWorkerIds.size < maxConc) {
+            val next = tasks.firstOrNull {
+                it.state == DownloadState.QUEUED && !runningWorkerIds.contains(it.id)
+            } ?: break
+            runningWorkerIds.add(next.id)
+            launchDownloadTaskWorker(next)
+        }
     }
 
     private fun launchDownloadTaskWorker(task: DownloadTask) {
         syncForegroundNotification()
         uiScope.launch {
-            StandaloneEngine.runDownload(this@MainActivity, task) {
-                val now = System.currentTimeMillis()
-                val settled = task.state in setOf(
-                    DownloadState.PAUSED,
-                    DownloadState.COMPLETE,
-                    DownloadState.ERROR,
-                    DownloadState.CANCELED
-                )
-                if (now - lastRenderMs >= 250 || settled) {
-                    lastRenderMs = now
-                    runOnUiThread {
-                        renderTasks(force = true)
-                        if (settled) persistTasks()
+            try {
+                StandaloneEngine.runDownload(this@MainActivity, task) {
+                    val now = System.currentTimeMillis()
+                    val settled = task.state in setOf(
+                        DownloadState.PAUSED,
+                        DownloadState.COMPLETE,
+                        DownloadState.ERROR,
+                        DownloadState.CANCELED
+                    )
+                    if (now - lastRenderMs >= 260 || settled) {
+                        lastRenderMs = now
+                        runOnUiThread {
+                            renderTasks(force = settled)
+                            if (settled) persistTasks()
+                        }
+                    }
+                    if (now - lastNotifMs >= 800 || settled) {
+                        lastNotifMs = now
+                        runOnUiThread { syncForegroundNotification() }
                     }
                 }
-                if (now - lastNotifMs >= 750 || settled) {
-                    lastNotifMs = now
-                    runOnUiThread { syncForegroundNotification() }
+            } finally {
+                runningWorkerIds.remove(task.id)
+                runOnUiThread {
+                    renderTasks(force = true)
+                    persistTasks()
+                    syncForegroundNotification()
+                    pumpDownloadQueue()
                 }
             }
         }
     }
 
     // =========================================================================
-    // Rich Full-Featured Settings Bottom Sheet + Social Login WebView!
+    // Rich Full-Featured Advanced Settings Sheet (Smooth Up/Down Scroll + Sticky Header/Footer)
     // =========================================================================
+
+    private fun buildSettingsToggleRow(
+        title: String,
+        subtitle: String,
+        initialValue: Boolean,
+        onChanged: (Boolean) -> Unit
+    ): LinearLayout {
+        var current = initialValue
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedRect("#101625", dp(13), "#1FFFFFFF")
+            setPadding(dp(13), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
+        }
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
+        }
+        textCol.addView(TextView(this).apply {
+            text = title
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#EEF0F7"))
+        })
+        textCol.addView(TextView(this).apply {
+            text = subtitle
+            textSize = 11f
+            setTextColor(Color.parseColor("#8A94B0"))
+            setPadding(0, dp(2), 0, 0)
+        })
+        val pill = TextView(this).apply {
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            minWidth = dp(52)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        fun syncPill() {
+            if (current) {
+                pill.text = "ON"
+                pill.setTextColor(Color.parseColor("#061C18"))
+                pill.background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(999))
+            } else {
+                pill.text = "OFF"
+                pill.setTextColor(Color.parseColor("#949EB8"))
+                pill.background = roundedRect("#1A2236", dp(999), "#26FFFFFF")
+            }
+        }
+        syncPill()
+        val toggle = {
+            current = !current
+            syncPill()
+            onChanged(current)
+        }
+        row.setOnClickListener { toggle() }
+        pill.setOnClickListener { toggle() }
+        row.addView(textCol)
+        row.addView(pill)
+        return row
+    }
 
     private fun showRichSettingsSheet() {
         val sheet = BottomSheetDialog(this)
-        val root = LinearLayout(this).apply {
+
+        // Sticky Header (always reachable at top, with instant ✕ Close button!)
+        val stickyHeader = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#141A2B", "#0B0E18", dp(26), "#3384E6D0")
-            setPadding(dp(20), dp(16), dp(20), dp(28))
+            setPadding(dp(20), dp(14), dp(18), dp(10))
+            background = roundedRect("#141A2B", dp(0))
         }
-
-        root.addView(
-            View(this).apply { background = roundedRect("#40FFFFFF", dp(99)) },
-            LinearLayout.LayoutParams(dp(42), dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(14)
-            }
-        )
-
-        root.addView(TextView(this).apply {
-            text = "Kestrel Settings"
-            textSize = 20f
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+        }
+        titleCol.addView(TextView(this).apply {
+            text = "⚙ Kestrel Advanced Settings"
+            textSize = 19f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#F4F7FF"))
         })
-        root.addView(TextView(this).apply {
-            text = "Configure storage, 8K/4K media defaults, parallel connections, torrents & social accounts"
-            textSize = 12f
-            setTextColor(Color.parseColor("#8A94B0"))
-            setPadding(0, dp(3), 0, dp(16))
+        titleCol.addView(TextView(this).apply {
+            text = "32× Engine · Queue · 8K/Audio · Torrents · Browser · Privacy"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#84E6D0"))
+            setPadding(0, dp(2), 0, 0)
         })
+        val closeTopBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#C7D0E8"))
+            background = roundedRect("#1D253B", dp(999), "#28FFFFFF")
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setOnClickListener { sheet.dismiss() }
+        }
+        titleRow.addView(titleCol)
+        titleRow.addView(closeTopBtn)
+        stickyHeader.addView(titleRow)
 
-        // Section 1: Kestrel Unified Sign-In (Connect All Apps Once!)
-        root.addView(sectionHeader("KESTREL UNIFIED SIGN-IN (CONNECT ALL APPS ONCE)"))
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(6), dp(20), dp(20))
+        }
+
+        // Local mutable setting states saved when tapping "Save All Settings"
+        var chosenQuality = getSavedDefaultQuality()
+        var chosenContainer = getSavedContainer()
+        var chosenAudioFmt = getSavedAudioFormat()
+        var chosenConns = getSavedConnections()
+        var chosenMaxConc = getSavedMaxConcurrent()
+        var chosenWifiOnly = getWifiOnlyEnabled()
+        var chosenClipboardDetect = getClipboardDetectEnabled()
+        var chosenEmbedSubs = getAutoEmbedSubs()
+        var chosenEmbedMeta = getEmbedMetadataEnabled()
+        var chosenSponsorBlock = getSponsorBlockEnabled()
+        var chosenBtMaxPeers = getSavedBtMaxPeers()
+        var chosenBtSeedMin = getSavedBtSeedMinutes()
+        var chosenRetries = getSavedRetriesCount()
+        var chosenAdBlock = getAdBlockEnabled()
+        var chosenDesktopUa = getSavedDesktopBrowserMode()
+        var chosenQuickBar = getBrowserQuickBarVisible()
+        var chosenSearchEng = getSavedSearchEngine()
+
+        // 1. Kestrel Unified Sign-In Vault
+        root.addView(sectionHeader("1 · UNIFIED SIGN-IN VAULT (ALL APPS)"))
         val connectedApps = StandaloneEngine.getConnectedAppsSummary(this)
         val cookieStatus = StandaloneEngine.hasSavedCookies(this) || connectedApps.isNotEmpty()
         val socialCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedRect("#101625", dp(15), "#2684E6D0")
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(16) }
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) }
         }
         socialCard.addView(TextView(this).apply {
             text = if (connectedApps.isNotEmpty()) {
@@ -1555,7 +1847,7 @@ class MainActivity : AppCompatActivity() {
             } else if (cookieStatus) {
                 "✓ Kestrel Unified Session Vault active across Built-in Browser, yt-dlp & Aria2c"
             } else {
-                "Sign in ONCE inside Kestrel to automatically unlock Google, YouTube, Drive, Instagram, Facebook, Threads, X, TikTok & Reddit across the Built-in Browser AND all download engines!"
+                "Sign in ONCE inside Kestrel to unlock YouTube, Drive, Instagram, Facebook, Threads, X, TikTok & Reddit across Browser & download engines."
             }
             textSize = 12f
             setTextColor(Color.parseColor(if (cookieStatus) "#84E6D0" else "#B8C1DA"))
@@ -1563,9 +1855,9 @@ class MainActivity : AppCompatActivity() {
         })
         val socialBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val loginIgBtn = Button(this).apply {
-            text = "🔑 Connect All Apps (1-Sign-In)"
+            text = "🔑 Connect Apps"
             isAllCaps = false
-            textSize = 12.5f
+            textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#061C18"))
             background = horizontalGradient("#9AF5E1", "#65D6F2", dp(11))
@@ -1585,12 +1877,12 @@ class MainActivity : AppCompatActivity() {
                 pickCookiesLauncher.launch("*/*")
             }
         }
-        socialBtnRow.addView(loginIgBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.3f).apply { marginEnd = dp(8) })
+        socialBtnRow.addView(loginIgBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.2f).apply { marginEnd = dp(8) })
         socialBtnRow.addView(importCookiesBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         socialCard.addView(socialBtnRow)
         if (cookieStatus) {
             socialCard.addView(TextView(this).apply {
-                text = "Clear saved cookies"
+                text = "Clear saved login cookies"
                 textSize = 11.5f
                 setTextColor(Color.parseColor("#F88BA0"))
                 setPadding(0, dp(10), 0, 0)
@@ -1604,16 +1896,97 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(socialCard)
 
-        // Section 2: Storage
-        root.addView(sectionHeader("STORAGE"))
+        // 2. Storage & Queue Scheduler
+        root.addView(sectionHeader("2 · STORAGE, QUEUE & NETWORK GUARD"))
         root.addView(fieldLabel("Default Download Directory"))
         val dirEdit = styledInput(getSavedDownloadDir(), StandaloneEngine.defaultDownloadDir)
-        root.addView(dirEdit, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
+        root.addView(dirEdit, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
-        // Section 3: Media Quality & Container
-        root.addView(sectionHeader("VIDEO & AUDIO DEFAULTS"))
-        root.addView(fieldLabel("Preferred Container Format"))
-        var chosenContainer = getSavedContainer()
+        root.addView(fieldLabel("Max Simultaneous Active Downloads"))
+        val concOptions = listOf(1, 2, 3, 4, 6)
+        val concViews = mutableMapOf<Int, TextView>()
+        val concRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun updateConcUi() { concViews.forEach { (n, v) -> styleChoiceChip(v, n == chosenMaxConc) } }
+        concOptions.forEachIndexed { idx, n ->
+            val chip = createChoiceChip("$n Active") { chosenMaxConc = n; updateConcUi() }
+            concViews[n] = chip
+            concRow.addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                if (idx < concOptions.lastIndex) marginEnd = dp(5)
+            })
+        }
+        updateConcUi()
+        root.addView(concRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        root.addView(buildSettingsToggleRow(
+            "📶 Wi-Fi / Unmetered Only Guard",
+            "Auto-pause new downloads when on mobile data to prevent cellular overages",
+            chosenWifiOnly
+        ) { chosenWifiOnly = it })
+
+        root.addView(buildSettingsToggleRow(
+            "📋 Smart Clipboard Link Banner",
+            "Automatically detect copied video, file, or magnet links when opening Kestrel",
+            chosenClipboardDetect
+        ) { chosenClipboardDetect = it })
+
+        // 3. Engine Speed, Connections, Retries & Proxy
+        root.addView(sectionHeader("3 · ENGINE SPEED, CONNECTIONS & PROXY"))
+        root.addView(fieldLabel("Parallel Connections / Fragments per Download"))
+        val connOptions = listOf(4, 8, 16, 24, 32)
+        val connViews = mutableMapOf<Int, TextView>()
+        val connRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun updateConnUi() { connViews.forEach { (n, v) -> styleChoiceChip(v, n == chosenConns) } }
+        connOptions.forEachIndexed { idx, n ->
+            val chip = createChoiceChip("${n}×") { chosenConns = n; updateConnUi() }
+            connViews[n] = chip
+            connRow.addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                if (idx < connOptions.lastIndex) marginEnd = dp(5)
+            })
+        }
+        updateConnUi()
+        root.addView(connRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        root.addView(fieldLabel("Auto-Retry Attempts on Network Drop"))
+        val retryOptions = listOf(3, 5, 10, 20)
+        val retryViews = mutableMapOf<Int, TextView>()
+        val retryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun updateRetryUi() { retryViews.forEach { (n, v) -> styleChoiceChip(v, n == chosenRetries) } }
+        retryOptions.forEachIndexed { idx, n ->
+            val chip = createChoiceChip("${n}×") { chosenRetries = n; updateRetryUi() }
+            retryViews[n] = chip
+            retryRow.addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                if (idx < retryOptions.lastIndex) marginEnd = dp(6)
+            })
+        }
+        updateRetryUi()
+        root.addView(retryRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        root.addView(fieldLabel("Global Speed Limit (0 = Unlimited, e.g. 10M, 2M, 500K)"))
+        val speedEdit = styledInput(getSavedSpeedLimit(), "0")
+        root.addView(speedEdit, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        root.addView(fieldLabel("Custom HTTP / SOCKS5 Proxy (Optional)"))
+        val proxyEdit = styledInput(getSavedProxyUrl(), "socks5://127.0.0.1:9050 or http://host:port")
+        root.addView(proxyEdit, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
+
+        // 4. Video, Audio & Post-Processing Defaults
+        root.addView(sectionHeader("4 · VIDEO, AUDIO & POST-PROCESSING"))
+        root.addView(fieldLabel("Default Video Quality"))
+        val qualPresetList = listOf("best" to "Max/8K", "2160" to "4K", "1080" to "1080p", "720" to "720p", "480" to "480p")
+        val qualViews = mutableMapOf<String, TextView>()
+        val qualRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun updateQualUi() { qualViews.forEach { (k, v) -> styleChoiceChip(v, k == chosenQuality) } }
+        qualPresetList.forEachIndexed { idx, (qKey, qLbl) ->
+            val chip = createChoiceChip(qLbl) { chosenQuality = qKey; updateQualUi() }
+            qualViews[qKey] = chip
+            qualRow.addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                if (idx < qualPresetList.lastIndex) marginEnd = dp(5)
+            })
+        }
+        updateQualUi()
+        root.addView(qualRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        root.addView(fieldLabel("Preferred Video Container"))
         val contRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         lateinit var mp4Chip: TextView
         lateinit var mkvChip: TextView
@@ -1626,45 +1999,150 @@ class MainActivity : AppCompatActivity() {
         updateContUi()
         contRow.addView(mp4Chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         contRow.addView(mkvChip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        root.addView(contRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(16) })
+        root.addView(contRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
-        // Section 4: Performance & Parallel Connections
-        root.addView(sectionHeader("ENGINE SPEED & PARALLEL CONNECTIONS"))
-        root.addView(fieldLabel("Parallel Connections per Download (Aria2c & Fragments)"))
-        var chosenConns = getSavedConnections()
-        val connOptions = listOf(4, 8, 12, 16)
-        val connViews = mutableMapOf<Int, TextView>()
-        val connRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun updateConnUi() {
-            connViews.forEach { (n, v) -> styleChoiceChip(v, n == chosenConns) }
-        }
-        connOptions.forEachIndexed { idx, n ->
-            val chip = createChoiceChip("${n}×") { chosenConns = n; updateConnUi() }
-            connViews[n] = chip
-            connRow.addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
-                if (idx < connOptions.lastIndex) marginEnd = dp(6)
+        root.addView(fieldLabel("Audio Extraction Format (for Audio-Only mode)"))
+        val audOptions = listOf("mp3" to "MP3", "m4a" to "M4A", "flac" to "FLAC", "opus" to "OPUS")
+        val audViews = mutableMapOf<String, TextView>()
+        val audRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun updateAudUi() { audViews.forEach { (k, v) -> styleChoiceChip(v, k == chosenAudioFmt) } }
+        audOptions.forEachIndexed { idx, (aKey, aLbl) ->
+            val chip = createChoiceChip(aLbl) { chosenAudioFmt = aKey; updateAudUi() }
+            audViews[aKey] = chip
+            audRow.addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                if (idx < audOptions.lastIndex) marginEnd = dp(6)
             })
         }
-        updateConnUi()
-        root.addView(connRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        updateAudUi()
+        root.addView(audRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
-        root.addView(fieldLabel("Global Speed Limit (0 = Unlimited, e.g. 10M or 2M)"))
-        val speedEdit = styledInput(getSavedSpeedLimit(), "0")
-        root.addView(speedEdit, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(16) })
+        root.addView(buildSettingsToggleRow(
+            "💬 Auto-Embed Subtitles",
+            "Automatically fetch & mux English/auto captions into downloaded videos",
+            chosenEmbedSubs
+        ) { chosenEmbedSubs = it })
 
-        // Section 5: Built-in Extractor Maintenance & Optional PC Server
-        root.addView(sectionHeader("EXTRACTOR UPDATES & PC / LAN SERVER"))
-        val updateRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
+        root.addView(buildSettingsToggleRow(
+            "🎵 Embed Metadata & Cover Art",
+            "Write artist/title tags and album cover thumbnails into audio & video files",
+            chosenEmbedMeta
+        ) { chosenEmbedMeta = it })
+
+        root.addView(buildSettingsToggleRow(
+            "⏭ SponsorBlock (Auto-Remove Sponsors)",
+            "Automatically strip in-video sponsor & self-promo segments on YouTube via FFmpeg",
+            chosenSponsorBlock
+        ) { chosenSponsorBlock = it })
+
+        // 5. BitTorrent & Swarm Engine
+        root.addView(sectionHeader("5 · BITTORRENT & DHT SWARM"))
+        root.addView(fieldLabel("Max Peers per Torrent"))
+        val peerOptions = listOf(60, 120, 200, 300)
+        val peerViews = mutableMapOf<Int, TextView>()
+        val peerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun updatePeerUi() { peerViews.forEach { (n, v) -> styleChoiceChip(v, n == chosenBtMaxPeers) } }
+        peerOptions.forEachIndexed { idx, n ->
+            val chip = createChoiceChip("$n Peers") { chosenBtMaxPeers = n; updatePeerUi() }
+            peerViews[n] = chip
+            peerRow.addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                if (idx < peerOptions.lastIndex) marginEnd = dp(6)
+            })
         }
+        updatePeerUi()
+        root.addView(peerRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        root.addView(fieldLabel("Post-Download Seeding Time"))
+        val seedOptions = listOf(0 to "0m (Stop)", 15 to "15 min", 60 to "60 min", 180 to "3 hrs")
+        val seedViews = mutableMapOf<Int, TextView>()
+        val seedRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun updateSeedUi() { seedViews.forEach { (n, v) -> styleChoiceChip(v, n == chosenBtSeedMin) } }
+        seedOptions.forEachIndexed { idx, (mins, lbl) ->
+            val chip = createChoiceChip(lbl) { chosenBtSeedMin = mins; updateSeedUi() }
+            seedViews[mins] = chip
+            seedRow.addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                if (idx < seedOptions.lastIndex) marginEnd = dp(6)
+            })
+        }
+        updateSeedUi()
+        root.addView(seedRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
+
+        // 6. Built-in IDM Browser & Privacy
+        root.addView(sectionHeader("6 · BUILT-IN BROWSER & PRIVACY"))
+        root.addView(fieldLabel("Default Browser Search Engine"))
+        val seList = listOf("google" to "Google", "duckduckgo" to "DuckDuckGo", "brave" to "Brave", "bing" to "Bing")
+        val seViews = mutableMapOf<String, TextView>()
+        val seRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun updateSeUi() { seViews.forEach { (k, v) -> styleChoiceChip(v, k == chosenSearchEng) } }
+        seList.forEachIndexed { idx, (sKey, sLbl) ->
+            val chip = createChoiceChip(sLbl) { chosenSearchEng = sKey; updateSeUi() }
+            seViews[sKey] = chip
+            seRow.addView(chip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                if (idx < seList.lastIndex) marginEnd = dp(6)
+            })
+        }
+        updateSeUi()
+        root.addView(seRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+        root.addView(buildSettingsToggleRow(
+            "🛡 Built-in Ad & Popup Shield",
+            "Block ad networks, trackers & invisible redirect popups inside Browser",
+            chosenAdBlock
+        ) { chosenAdBlock = it })
+
+        root.addView(buildSettingsToggleRow(
+            "🖥 Default Desktop User-Agent",
+            "Request desktop layouts by default inside Kestrel Browser",
+            chosenDesktopUa
+        ) { chosenDesktopUa = it })
+
+        root.addView(buildSettingsToggleRow(
+            "⚡ Show Quick-Launch Site Strip",
+            "Display quick site shortcuts under the address bar (auto-hides on scroll)",
+            chosenQuickBar
+        ) { chosenQuickBar = it })
+
+        val clearCacheRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) }
+        }
+        val clearWebBtn = Button(this).apply {
+            text = "🧹 Clear Browser Cache"
+            isAllCaps = false
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#EEF0F7"))
+            background = roundedRect("#1B2236", dp(11), "#26FFFFFF")
+            setOnClickListener {
+                if (::browserWebView.isInitialized) browserWebView.clearCache(true)
+                cacheDir.walkBottomUp().filter { it.isFile && it != cacheDir }.forEach { runCatching { it.delete() } }
+                Toast.makeText(this@MainActivity, "Cleared Browser & temp cache!", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val openPcTabBtn = Button(this).apply {
+            text = "💻 Configure PC / LAN"
+            isAllCaps = false
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#84E6D0"))
+            background = roundedRect("#13252B", dp(11), "#3384E6D0")
+            setOnClickListener {
+                sheet.dismiss()
+                switchTab(Tab.REMOTE)
+            }
+        }
+        clearCacheRow.addView(clearWebBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        clearCacheRow.addView(openPcTabBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        root.addView(clearCacheRow)
+
+        // 7. Extractor Maintenance & App Updates
+        root.addView(sectionHeader("7 · ENGINE MAINTENANCE & UPDATES"))
         val btnNightly = Button(this).apply {
-            text = "Update yt-dlp (Nightly — Best for IG/YT)"
+            text = "🔄 Update yt-dlp Extractor (Nightly — Best for IG/YT)"
             isAllCaps = false
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#84E6D0"))
             background = roundedRect("#142628", dp(12), "#4D84E6D0")
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
             setOnClickListener {
                 Toast.makeText(this@MainActivity, "Updating yt-dlp to latest Nightly…", Toast.LENGTH_SHORT).show()
                 uiScope.launch {
@@ -1674,17 +2152,16 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        updateRow.addView(btnNightly, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.addView(updateRow)
+        root.addView(btnNightly)
 
         val btnAppUpdate = Button(this).apply {
-            text = "⬆ Check for Kestrel App Update (GitHub Release)"
+            text = "⬆ Check for Kestrel APK Update (GitHub Release)"
             isAllCaps = false
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#7CC4F5"))
             background = roundedRect("#132036", dp(12), "#4D7CC4F5")
-            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(16) }
             setOnClickListener {
                 Toast.makeText(this@MainActivity, "Checking GitHub Releases for Kestrel updates…", Toast.LENGTH_SHORT).show()
                 uiScope.launch {
@@ -1709,42 +2186,70 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(btnAppUpdate)
 
-        root.addView(fieldLabel("Optional PC / LAN Server URL (for PC / LAN tab)"))
-        val remoteEdit = styledInput(getSavedServerUrl(), DEFAULT_URL)
-        root.addView(remoteEdit, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(18) })
-
-        // Section 6: About Us
-        root.addView(sectionHeader("ABOUT US"))
+        // 8. About Us
+        root.addView(sectionHeader("8 · ABOUT KESTREL"))
         root.addView(
             buildAboutUsCard(compact = true),
-            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(20) }
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
         )
 
-        // Save Button
+        // Sticky Footer Save Bar (Always visible so you don't even have to scroll down to save!)
+        val stickyFooter = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(20), dp(10), dp(20), dp(18))
+            background = roundedRect("#0D121F", dp(0))
+        }
         val saveBtn = Button(this).apply {
-            text = "Save All Settings"
+            text = "✓ Save All Settings"
             isAllCaps = false
             textSize = 14.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#061C18"))
             background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(14))
-            setPadding(dp(16), dp(13), dp(16), dp(13))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener {
                 val d = dirEdit.text.toString().trim().ifBlank { StandaloneEngine.defaultDownloadDir }
                 saveDownloadDir(d)
+                saveDefaultQuality(chosenQuality)
                 saveContainer(chosenContainer)
+                saveAudioFormat(chosenAudioFmt)
                 saveConnections(chosenConns)
+                saveMaxConcurrent(chosenMaxConc)
+                saveWifiOnlyEnabled(chosenWifiOnly)
+                saveClipboardDetectEnabled(chosenClipboardDetect)
+                saveAutoEmbedSubs(chosenEmbedSubs)
+                saveEmbedMetadataEnabled(chosenEmbedMeta)
+                saveSponsorBlockEnabled(chosenSponsorBlock)
+                saveBtMaxPeers(chosenBtMaxPeers)
+                saveBtSeedMinutes(chosenBtSeedMin)
+                saveRetriesCount(chosenRetries)
                 saveSpeedLimit(speedEdit.text.toString().trim().ifBlank { "0" })
-                saveServerUrl(remoteEdit.text.toString().trim().ifBlank { DEFAULT_URL })
+                saveProxyUrl(proxyEdit.text.toString().trim())
+                saveAdBlockEnabled(chosenAdBlock)
+                saveDesktopBrowserMode(chosenDesktopUa)
+                saveBrowserQuickBarVisible(chosenQuickBar)
+                saveSearchEngine(chosenSearchEng)
+
+                if (::browserQuickStrip.isInitialized && !browserImmersiveMode) {
+                    browserQuickStrip.visibility = if (chosenQuickBar) View.VISIBLE else View.GONE
+                }
+                if (::browserWebView.isInitialized) {
+                    browserWebView.settings.apply {
+                        userAgentString = if (chosenDesktopUa) StandaloneEngine.DESKTOP_UA else StandaloneEngine.MOBILE_UA
+                        useWideViewPort = chosenDesktopUa
+                        loadWithOverviewMode = chosenDesktopUa
+                    }
+                }
                 dirHintLabel.text = "📁 $d"
                 updateHeaderEngineBadge(true)
-                Toast.makeText(this@MainActivity, "Settings saved!", Toast.LENGTH_SHORT).show()
+                pumpDownloadQueue()
+                Toast.makeText(this@MainActivity, "All Kestrel Settings saved!", Toast.LENGTH_SHORT).show()
                 sheet.dismiss()
             }
         }
-        root.addView(saveBtn, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        stickyFooter.addView(saveBtn, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        sheet.setContentView(ScrollView(this).apply { addView(root) })
+        attachScrollableSheet(sheet, root, stickyHeader = stickyHeader, stickyFooter = stickyFooter)
         sheet.show()
     }
 
@@ -1798,8 +2303,11 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#F4F7FF"))
         })
+        val appVerLabel = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrDefault("2.7.0")
         brandTextCol.addView(TextView(this).apply {
-            text = "Kestrel All-in-One Downloader · v2.4"
+            text = "Kestrel All-in-One Downloader · v$appVerLabel"
             textSize = 12f
             setTextColor(Color.parseColor("#84E6D0"))
         })
@@ -1824,7 +2332,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(closeBtn)
 
-        sheet.setContentView(ScrollView(this).apply { addView(root) })
+        attachScrollableSheet(sheet, root)
         sheet.show()
     }
 
@@ -2094,12 +2602,95 @@ class MainActivity : AppCompatActivity() {
     }
 
     // =========================================================================
-    // Queue & Saved Files Rendering
+    // Queue & Saved Files Rendering (View-Recycled Fast In-Place Progress Updates!)
     // =========================================================================
+
+    private class TaskCardRefs(
+        val taskId: String,
+        var renderedState: DownloadState,
+        val titleTv: TextView,
+        val availTv: TextView,
+        val resTv: TextView,
+        val metaTv: TextView,
+        val progressBar: ProgressBar?
+    )
+
+    private var lastQueueStructureKey: String = ""
+    private val activeTaskCardMap = HashMap<String, TaskCardRefs>()
+
+    private fun buildTaskMetaText(task: DownloadTask): String {
+        val metaParts = mutableListOf<String>()
+        val liveSpeedLabel = when {
+            task.speedBytesPerSec > 0L -> "${StandaloneEngine.formatBytes(task.speedBytesPerSec)}/s"
+            task.speedText.isNotBlank() -> task.speedText
+            else -> ""
+        }
+        val sizeSummary = when {
+            task.totalBytes > 0L && task.downloadedBytes > 0L ->
+                "${StandaloneEngine.formatBytes(task.downloadedBytes)} / ${StandaloneEngine.formatBytes(task.totalBytes)}"
+            task.totalBytes > 0L -> StandaloneEngine.formatBytes(task.totalBytes)
+            task.downloadedBytes > 0L -> StandaloneEngine.formatBytes(task.downloadedBytes)
+            else -> ""
+        }
+        when (task.state) {
+            DownloadState.QUEUED, DownloadState.FETCHING -> {
+                metaParts.add(task.statusLine.ifBlank { "Starting…" })
+                if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
+            }
+            DownloadState.DOWNLOADING -> {
+                metaParts.add("${"%.1f".format(task.progress)}%")
+                if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
+                if (liveSpeedLabel.isNotBlank()) metaParts.add("⬇ $liveSpeedLabel")
+                if (task.peersText.isNotBlank()) metaParts.add(task.peersText)
+                if (task.etaSeconds > 0) metaParts.add("ETA ${formatEta(task.etaSeconds)}")
+            }
+            DownloadState.PAUSED -> {
+                metaParts.add(task.statusLine.takeIf { it.contains("Wi-Fi", true) } ?: "⏸ Paused (${"%.1f".format(task.progress)}%)")
+                if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
+                metaParts.add("Ready to Resume")
+            }
+            DownloadState.MERGING -> {
+                metaParts.add(task.statusLine)
+                if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
+            }
+            DownloadState.COMPLETE -> {
+                val finalSz = task.outputPath?.let { File(it).takeIf { f -> f.exists() }?.length() }
+                    ?: task.totalBytes
+                if (finalSz > 0L) metaParts.add(StandaloneEngine.formatBytes(finalSz))
+                metaParts.add("✓ Saved to Kestrel")
+            }
+            DownloadState.ERROR -> metaParts.add(task.errorMessage ?: "Download failed")
+            DownloadState.CANCELED -> metaParts.add("Canceled")
+        }
+        return metaParts.joinToString("  ·  ")
+    }
 
     private fun renderTasks(force: Boolean = false) {
         updateLiveSpeedAndSizeMeter()
         if (!force && currentTab != Tab.DOWNLOADS) return
+
+        val structureKey = tasks.joinToString("|") { "${it.id}:${it.state.name}:${it.availability.name}:${it.resumeCapability.name}" }
+
+        // Fast-path: If task list & states haven't changed, update progress bars & text IN PLACE with zero view allocations!
+        if (!force && structureKey == lastQueueStructureKey && tasks.isNotEmpty() && activeTaskCardMap.size == tasks.size) {
+            for (task in tasks) {
+                val refs = activeTaskCardMap[task.id] ?: continue
+                if (refs.titleTv.text.toString() != task.title) refs.titleTv.text = task.title
+                refs.metaTv.text = buildTaskMetaText(task)
+                refs.progressBar?.let { bar ->
+                    val showIndeterminate = task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.MERGING) &&
+                        task.progress <= 0f && task.downloadedBytes <= 0L
+                    if (bar.isIndeterminate != showIndeterminate) bar.isIndeterminate = showIndeterminate
+                    if (!showIndeterminate) {
+                        bar.progress = (task.progress * 10f).toInt().coerceIn(0, 1000)
+                    }
+                }
+            }
+            return
+        }
+
+        lastQueueStructureKey = structureKey
+        activeTaskCardMap.clear()
         tasksListLayout.removeAllViews()
 
         if (tasks.isEmpty()) {
@@ -2117,9 +2708,9 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.parseColor("#F4F7FF"))
             })
             emptyCard.addView(TextView(this).apply {
-                text = "• Tap '🌐 Browser' above for IDM-style on-video popup grabbing (no copying links!)\n" +
-                    "• 8K / 4K Videos & MP3 Audio (1,800+ websites, YouTube, Instagram, TikTok, X)\n" +
-                    "• 16× Multi-Connection Direct Files & Standalone BitTorrent (Magnet + .Torrent)"
+                text = "• Tap '🌐 Browser' above for Full-Screen IDM on-video popup grabbing\n" +
+                    "• 8K / 4K Videos, SponsorBlock & Audio (${getSavedAudioFormat().uppercase()}) across 1,800+ sites\n" +
+                    "• ${getSavedConnections()}× Multi-Connection Direct Files & Standalone BitTorrent"
                 textSize = 12.5f
                 gravity = Gravity.CENTER
                 setLineSpacing(dp(3).toFloat(), 1f)
@@ -2127,7 +2718,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(0, dp(10), 0, 0)
             })
             val openBrowserBtn = Button(this).apply {
-                text = "🌐  Open IDM Video Grabber Browser"
+                text = "🌐  Open Full-Screen IDM Browser"
                 isAllCaps = false
                 textSize = 13f
                 typeface = Typeface.DEFAULT_BOLD
@@ -2163,7 +2754,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val summaryLabel = buildList {
-                if (activeTasks.isNotEmpty()) add("${activeTasks.size} Active")
+                if (activeTasks.isNotEmpty()) add("${activeTasks.size} Active (max ${getSavedMaxConcurrent()})")
                 if (pausedTasks.isNotEmpty()) add("${pausedTasks.size} Paused")
                 if (finishedTasks.isNotEmpty()) add("${finishedTasks.size} Done")
             }.joinToString(" · ")
@@ -2239,7 +2830,7 @@ class MainActivity : AppCompatActivity() {
             val badgeLabel = when {
                 task.kind == TaskKind.TORRENT -> "TORRENT"
                 task.kind == TaskKind.DIRECT -> "DIRECT"
-                task.audioOnly -> "MP3"
+                task.audioOnly -> task.audioFormat.uppercase()
                 task.quality == "4320" -> "8K"
                 task.quality == "2160" -> "4K"
                 task.quality == "1440" -> "2K"
@@ -2315,7 +2906,7 @@ class MainActivity : AppCompatActivity() {
                     "#141C2E"
                 )
             }
-            statusCapRow.addView(TextView(this).apply {
+            val availTv = TextView(this).apply {
                 text = availText
                 textSize = 10.5f
                 typeface = Typeface.DEFAULT_BOLD
@@ -2325,8 +2916,8 @@ class MainActivity : AppCompatActivity() {
                 background = roundedRect(availBg, dp(6), "#24FFFFFF")
                 setPadding(dp(7), dp(3), dp(7), dp(3))
                 layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
-            })
-            statusCapRow.addView(TextView(this).apply {
+            }
+            val resTv = TextView(this).apply {
                 text = resText
                 textSize = 10.5f
                 typeface = Typeface.DEFAULT_BOLD
@@ -2334,56 +2925,13 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.parseColor(resHex))
                 background = roundedRect(resBg, dp(6), "#24FFFFFF")
                 setPadding(dp(7), dp(3), dp(7), dp(3))
-            })
+            }
+            statusCapRow.addView(availTv)
+            statusCapRow.addView(resTv)
             card.addView(statusCapRow)
 
-            // Status + Combined Downloaded / Total File Size + Speed + Peers + ETA
-            val metaParts = mutableListOf<String>()
-            val liveSpeedLabel = when {
-                task.speedBytesPerSec > 0L -> "${StandaloneEngine.formatBytes(task.speedBytesPerSec)}/s"
-                task.speedText.isNotBlank() -> task.speedText
-                else -> ""
-            }
-            val sizeSummary = when {
-                task.totalBytes > 0L && task.downloadedBytes > 0L ->
-                    "${StandaloneEngine.formatBytes(task.downloadedBytes)} / ${StandaloneEngine.formatBytes(task.totalBytes)}"
-                task.totalBytes > 0L -> StandaloneEngine.formatBytes(task.totalBytes)
-                task.downloadedBytes > 0L -> StandaloneEngine.formatBytes(task.downloadedBytes)
-                else -> ""
-            }
-            when (task.state) {
-                DownloadState.QUEUED, DownloadState.FETCHING -> {
-                    metaParts.add(task.statusLine.ifBlank { "Starting…" })
-                    if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
-                }
-                DownloadState.DOWNLOADING -> {
-                    metaParts.add("${"%.1f".format(task.progress)}%")
-                    if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
-                    if (liveSpeedLabel.isNotBlank()) metaParts.add("⬇ $liveSpeedLabel")
-                    if (task.peersText.isNotBlank()) metaParts.add(task.peersText)
-                    if (task.etaSeconds > 0) metaParts.add("ETA ${formatEta(task.etaSeconds)}")
-                }
-                DownloadState.PAUSED -> {
-                    metaParts.add("⏸ Paused (${"%.1f".format(task.progress)}%)")
-                    if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
-                    metaParts.add("Ready to Resume")
-                }
-                DownloadState.MERGING -> {
-                    metaParts.add(task.statusLine)
-                    if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
-                }
-                DownloadState.COMPLETE -> {
-                    val finalSz = task.outputPath?.let { File(it).takeIf { f -> f.exists() }?.length() }
-                        ?: task.totalBytes
-                    if (finalSz > 0L) metaParts.add(StandaloneEngine.formatBytes(finalSz))
-                    metaParts.add("✓ Saved to Kestrel")
-                }
-                DownloadState.ERROR -> metaParts.add(task.errorMessage ?: "Download failed")
-                DownloadState.CANCELED -> metaParts.add("Canceled")
-            }
-
             val metaTv = TextView(this).apply {
-                text = metaParts.joinToString("  ·  ")
+                text = buildTaskMetaText(task)
                 textSize = 12f
                 setTextColor(
                     when (task.state) {
@@ -2397,6 +2945,7 @@ class MainActivity : AppCompatActivity() {
             }
             card.addView(metaTv)
 
+            var barRef: ProgressBar? = null
             if (task.state in setOf(
                     DownloadState.QUEUED,
                     DownloadState.FETCHING,
@@ -2418,8 +2967,19 @@ class MainActivity : AppCompatActivity() {
                     indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(tintHex))
                     progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#26FFFFFF"))
                 }
+                barRef = bar
                 card.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(7)).apply { bottomMargin = dp(8) })
             }
+
+            activeTaskCardMap[task.id] = TaskCardRefs(
+                taskId = task.id,
+                renderedState = task.state,
+                titleTv = titleTv,
+                availTv = availTv,
+                resTv = resTv,
+                metaTv = metaTv,
+                progressBar = barRef
+            )
 
             // Action Buttons (Prominent ⏸ Pause, ▶ Resume, Cancel, Open, Share, Retry, Remove)
             val actRow = LinearLayout(this).apply {
@@ -2704,17 +3264,18 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#080B12"))
         }
 
-        // 1. Address + Navigation Toolbar
+        // 1. Compact Full-Width Browser Bar (replaces bulky app header when in Browser!)
         val addressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedRect("#121828", dp(15), "#26FFFFFF")
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedRect("#101624", dp(13), "#22FFFFFF")
+            setPadding(dp(6), dp(4), dp(6), dp(4))
         }
+        browserTopChrome = addressRow
         val addressLp = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            marginStart = dp(12)
-            marginEnd = dp(12)
-            bottomMargin = dp(6)
+            marginStart = dp(8)
+            marginEnd = dp(8)
+            bottomMargin = dp(4)
         }
 
         val backBtn = TextView(this).apply {
@@ -2722,7 +3283,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 20f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#EEF0F7"))
-            setPadding(dp(8), dp(2), dp(7), dp(4))
+            setPadding(dp(7), dp(2), dp(6), dp(4))
             setOnClickListener { if (browserWebView.canGoBack()) browserWebView.goBack() }
         }
 
@@ -2731,14 +3292,14 @@ class MainActivity : AppCompatActivity() {
             textSize = 20f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#A7ADC0"))
-            setPadding(dp(6), dp(2), dp(7), dp(4))
+            setPadding(dp(5), dp(2), dp(6), dp(4))
             setOnClickListener { if (browserWebView.canGoForward()) browserWebView.goForward() }
         }
 
         val homeBtn = TextView(this).apply {
             text = "🏠"
-            textSize = 13.5f
-            setPadding(dp(6), dp(5), dp(6), dp(5))
+            textSize = 13f
+            setPadding(dp(5), dp(5), dp(5), dp(5))
             setOnClickListener { loadBrowserHomeStartPage() }
         }
 
@@ -2753,11 +3314,11 @@ class MainActivity : AppCompatActivity() {
                     else -> "🔍G"
                 }
             }
-            textSize = 12f
+            textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#84E6D0"))
-            background = roundedRect("#162332", dp(9), "#3384E6D0")
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundedRect("#162332", dp(8), "#3384E6D0")
+            setPadding(dp(7), dp(5), dp(7), dp(5))
             syncEngineBadge(this)
             setOnClickListener {
                 val order = listOf(
@@ -2776,18 +3337,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         browserUrlBar = EditText(this).apply {
-            hint = "Search web or enter URL / magnet…"
+            hint = "Search or enter URL / magnet…"
             setHintTextColor(Color.parseColor("#6D7690"))
             setTextColor(Color.parseColor("#F4F7FF"))
-            textSize = 13f
+            textSize = 12.5f
             setSingleLine(true)
             maxLines = 1
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            background = roundedRect("#090C15", dp(11))
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = roundedRect("#090C15", dp(10))
+            setPadding(dp(9), dp(7), dp(9), dp(7))
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
-                marginStart = dp(5)
-                marginEnd = dp(5)
+                marginStart = dp(4)
+                marginEnd = dp(4)
             }
             setOnEditorActionListener { _, _, _ ->
                 navigateBrowserTo(text.toString())
@@ -2797,21 +3358,22 @@ class MainActivity : AppCompatActivity() {
 
         val goBtn = TextView(this).apply {
             text = "Go"
-            textSize = 12f
+            textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#061C18"))
-            background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(10))
-            setPadding(dp(11), dp(8), dp(11), dp(8))
+            background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(9))
+            setPadding(dp(9), dp(7), dp(9), dp(7))
             setOnClickListener { navigateBrowserTo(browserUrlBar.text.toString()) }
         }
 
         val desktopToggleBtn = TextView(this).apply {
-            var desktopMode = false
-            text = "📱"
-            textSize = 13.5f
-            setPadding(dp(6), dp(6), dp(5), dp(6))
+            var desktopMode = getSavedDesktopBrowserMode()
+            text = if (desktopMode) "🖥" else "📱"
+            textSize = 13f
+            setPadding(dp(5), dp(5), dp(4), dp(5))
             setOnClickListener {
                 desktopMode = !desktopMode
+                saveDesktopBrowserMode(desktopMode)
                 text = if (desktopMode) "🖥" else "📱"
                 browserWebView.settings.apply {
                     userAgentString = if (desktopMode) StandaloneEngine.DESKTOP_UA else StandaloneEngine.MOBILE_UA
@@ -2833,8 +3395,8 @@ class MainActivity : AppCompatActivity() {
                 t.text = if (on) "🛡" else "🛡✕"
                 t.setTextColor(Color.parseColor(if (on) "#84E6D0" else "#7D87A3"))
             }
-            textSize = 13.5f
-            setPadding(dp(5), dp(6), dp(5), dp(6))
+            textSize = 13f
+            setPadding(dp(4), dp(5), dp(4), dp(5))
             syncLabel(this)
             setOnClickListener {
                 val next = !getAdBlockEnabled()
@@ -2848,13 +3410,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val reloadBtn = TextView(this).apply {
-            text = "↻"
-            textSize = 15.5f
+        val fullScreenToggleBtn = TextView(this).apply {
+            text = "⛶"
+            textSize = 14.5f
             typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#9AF5E1"))
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            setOnClickListener {
+                setBrowserImmersiveMode(true)
+                Toast.makeText(this@MainActivity, "Full-Screen Browser ON · Tap ✕ Fullscreen or Back to show bars", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val browserGearBtn = TextView(this).apply {
+            text = "⚙"
+            textSize = 14f
             setTextColor(Color.parseColor("#A7ADC0"))
-            setPadding(dp(5), dp(6), dp(5), dp(6))
-            setOnClickListener { browserWebView.reload() }
+            setPadding(dp(4), dp(5), dp(4), dp(5))
+            setOnClickListener { showRichSettingsSheet() }
         }
 
         addressRow.addView(backBtn)
@@ -2865,14 +3438,17 @@ class MainActivity : AppCompatActivity() {
         addressRow.addView(goBtn)
         addressRow.addView(desktopToggleBtn)
         addressRow.addView(shieldBtn)
-        addressRow.addView(reloadBtn)
+        addressRow.addView(fullScreenToggleBtn)
+        addressRow.addView(browserGearBtn)
         root.addView(addressRow, addressLp)
 
-        // 2. Quick-Launch Popular Sites & Search Bar
+        // 2. Collapsible Quick-Launch Sites Bar (auto-hides on scroll or toggle in Settings!)
         val quickScroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            setPadding(dp(12), 0, dp(12), dp(6))
+            visibility = if (getBrowserQuickBarVisible()) View.VISIBLE else View.GONE
+            setPadding(dp(8), 0, dp(8), dp(4))
         }
+        browserQuickStrip = quickScroll
         val quickRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
             "🏠 Start" to "kestrel://home",
@@ -2922,22 +3498,46 @@ class MainActivity : AppCompatActivity() {
 
         browserWebView = WebView(this).apply {
             setBackgroundColor(Color.parseColor("#0A0D16"))
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             val cm = CookieManager.getInstance()
             cm.setAcceptCookie(true)
             cm.setAcceptThirdPartyCookies(this, true)
 
+            val initDesktop = getSavedDesktopBrowserMode()
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
+                cacheMode = WebSettings.LOAD_DEFAULT
                 mediaPlaybackRequiresUserGesture = false
                 loadsImagesAutomatically = true
+                setSupportZoom(true)
+                builtInZoomControls = true
+                displayZoomControls = false
+                useWideViewPort = initDesktop
+                loadWithOverviewMode = initDesktop
                 setSupportMultipleWindows(true)
                 javaScriptCanOpenWindowsAutomatically = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                userAgentString = settings.userAgentString
-                    .replace("; wv", "")
-                    .replace(Regex("""Version/\d+\.\d+\s*"""), "")
+                userAgentString = if (initDesktop) {
+                    StandaloneEngine.DESKTOP_UA
+                } else {
+                    settings.userAgentString
+                        .replace("; wv", "")
+                        .replace(Regex("""Version/\d+\.\d+\s*"""), "")
+                }
+            }
+
+            // Auto-collapse Quick-Launch pill strip when scrolling down a webpage, show on scroll back to top!
+            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                if (!browserImmersiveMode && getBrowserQuickBarVisible() && ::browserQuickStrip.isInitialized) {
+                    val dy = scrollY - oldScrollY
+                    if (scrollY > dp(80) && dy > dp(16) && browserQuickStrip.visibility == View.VISIBLE) {
+                        browserQuickStrip.visibility = View.GONE
+                    } else if (scrollY <= dp(16) && dy < -dp(8) && browserQuickStrip.visibility != View.VISIBLE) {
+                        browserQuickStrip.visibility = View.VISIBLE
+                    }
+                }
             }
 
             addJavascriptInterface(KestrelIdmBridge(), "KestrelIDM")
@@ -2993,11 +3593,15 @@ class MainActivity : AppCompatActivity() {
                         currentBrowserPageUrl = safeUrl
                     }
                     currentBrowserPageTitle = view?.title.orEmpty()
-                    // Sync cookies automatically into Kestrel Unified Sign-In Vault so yt-dlp & Aria2c inherit sessions!
-                    CookieManager.getInstance().flush()
-                    uiScope.launch(Dispatchers.IO) {
-                        runCatching { StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity) }
-                        runOnUiThread { updateHeaderEngineBadge(true) }
+                    // Debounced background cookie sync into Kestrel Unified Sign-In Vault (avoids disk thrash)
+                    val now = System.currentTimeMillis()
+                    if (now - lastCookieSyncMs > 6000L) {
+                        lastCookieSyncMs = now
+                        CookieManager.getInstance().flush()
+                        uiScope.launch(Dispatchers.IO) {
+                            runCatching { StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity) }
+                            runOnUiThread { updateHeaderEngineBadge(true) }
+                        }
                     }
                     if (!safeUrl.startsWith("data:")) {
                         injectIdmOverlayScript(view)
@@ -3039,6 +3643,42 @@ class MainActivity : AppCompatActivity() {
             }
 
             webChromeClient = object : WebChromeClient() {
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (view == null) return
+                    if (html5CustomView != null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    html5CustomView = view
+                    html5CustomCallback = callback
+                    browserHtml5VideoLayer.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                    browserHtml5VideoLayer.visibility = View.VISIBLE
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        hide(WindowInsetsCompat.Type.systemBars())
+                        systemBarsBehavior =
+                            androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    }
+                }
+
+                override fun onHideCustomView() {
+                    exitHtml5VideoFullscreen()
+                }
+
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    fileUploadCallback?.onReceiveValue(null)
+                    fileUploadCallback = filePathCallback
+                    val chooser = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                    }
+                    pickWebViewFileLauncher.launch(chooser)
+                    return true
+                }
+
                 override fun onCreateWindow(
                     view: WebView?,
                     isDialog: Boolean,
@@ -3055,9 +3695,8 @@ class MainActivity : AppCompatActivity() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     browserProgress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
                     browserProgress.progress = newProgress
-                    if (newProgress >= 65) {
+                    if (newProgress == 100) {
                         currentBrowserPageTitle = view?.title.orEmpty()
-                        injectIdmOverlayScript(view)
                     }
                 }
 
@@ -3081,18 +3720,36 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Floating Exit-Immersive Pill (only visible when True Full-Screen Browser Mode is active)
+        browserExitImmersiveBtn = TextView(this).apply {
+            text = "✕ Exit Fullscreen"
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            visibility = View.GONE
+            setTextColor(Color.parseColor("#EEF0F7"))
+            background = roundedRect("#CC101624", dp(999), "#4D84E6D0")
+            elevation = dp(8).toFloat()
+            setPadding(dp(13), dp(8), dp(13), dp(8))
+            setOnClickListener { setBrowserImmersiveMode(false) }
+        }
+        val exitImmersiveLp = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
+            marginStart = dp(14)
+            bottomMargin = dp(14)
+        }
+
         // Floating IDM Grabber Pill anchored at bottom-right of Browser
         grabberFloatingPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(999))
             elevation = dp(8).toFloat()
-            setPadding(dp(16), dp(11), dp(16), dp(11))
+            setPadding(dp(15), dp(10), dp(15), dp(10))
             setOnClickListener { showGrabbedStreamsSheet() }
         }
         grabberFloatingText = TextView(this).apply {
             text = "⬇ Download Video"
-            textSize = 13f
+            textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#051B17"))
         }
@@ -3105,6 +3762,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         webFrame.addView(browserWebView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        webFrame.addView(browserExitImmersiveBtn, exitImmersiveLp)
         webFrame.addView(grabberFloatingPill, pillLp)
         root.addView(webFrame, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
@@ -3630,7 +4288,7 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(scanPageLinksBtn)
 
-        sheet.setContentView(ScrollView(this).apply { addView(root) })
+        attachScrollableSheet(sheet, root)
         sheet.show()
     }
 
@@ -3768,13 +4426,199 @@ class MainActivity : AppCompatActivity() {
             root.addView(card)
         }
 
-        sheet.setContentView(ScrollView(this).apply { addView(root) })
+        attachScrollableSheet(sheet, root)
         sheet.show()
     }
 
     // =========================================================================
-    // Optional PC / LAN Remote Server Tab
+    // Dedicated PC / LAN Server Hub Tab (Server Link + Health Check + Full-Screen Remote UI)
     // =========================================================================
+
+    private fun buildPcLanHubPanel(): LinearLayout {
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+
+        val scroll = NestedScrollView(this).apply {
+            isFillViewport = true
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = gradientCard("#141B2E", "#0C111E", dp(22), "#3384E6D0")
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+
+        card.addView(TextView(this).apply {
+            text = "💻 Kestrel PC / LAN Remote Server"
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F4F7FF"))
+        })
+        card.addView(TextView(this).apply {
+            text = "Control Kestrel running on your Windows / macOS / Linux PC over Wi-Fi LAN, or run locally via Termux."
+            textSize = 12f
+            setTextColor(Color.parseColor("#8A94B0"))
+            setPadding(0, dp(4), 0, dp(14))
+        })
+
+        card.addView(fieldLabel("PC / LAN Server Link (URL)"))
+        pcServerInput = styledInput(getSavedServerUrl(), "http://192.168.1.100:8777").apply {
+            setSingleLine(true)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        card.addView(pcServerInput, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            bottomMargin = dp(10)
+        })
+
+        // Quick LAN Preset Chips
+        val presetsScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
+        }
+        val presetsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(
+            "🏠 Local (127.0.0.1:8777)" to "http://127.0.0.1:8777",
+            "📶 192.168.1.x:8777" to "http://192.168.1.100:8777",
+            "📶 192.168.0.x:8777" to "http://192.168.0.100:8777",
+            "📱 Hotspot (192.168.43.x)" to "http://192.168.43.1:8777"
+        ).forEach { (lbl, presetUrl) ->
+            presetsRow.addView(
+                TextView(this).apply {
+                    text = lbl
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.parseColor("#84E6D0"))
+                    background = roundedRect("#12222B", dp(999), "#3384E6D0")
+                    setPadding(dp(11), dp(6), dp(11), dp(6))
+                    layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+                    setOnClickListener {
+                        pcServerInput.setText(presetUrl)
+                        pcServerInput.setSelection(presetUrl.length)
+                    }
+                }
+            )
+        }
+        presetsScroll.addView(presetsRow)
+        card.addView(presetsScroll)
+
+        pcStatusTv = TextView(this).apply {
+            text = "Status: Enter your PC's IP:8777 above to test or launch remote UI"
+            textSize = 12f
+            setTextColor(Color.parseColor("#9AA5C4"))
+            background = roundedRect("#0B0F1A", dp(12), "#1FFFFFFF")
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) }
+        }
+        card.addView(pcStatusTv)
+
+        val actRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val testBtn = Button(this).apply {
+            text = "🔍 Test Ping"
+            isAllCaps = false
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#7CC4F5"))
+            background = roundedRect("#132036", dp(13), "#4D7CC4F5")
+            setOnClickListener {
+                val raw = normalizeServerUrl(pcServerInput.text.toString())
+                pcServerInput.setText(raw)
+                saveServerUrl(raw)
+                pcStatusTv.text = "⏳ Pinging $raw/api/health …"
+                pcStatusTv.setTextColor(Color.parseColor("#FFD580"))
+                uiScope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val t0 = System.currentTimeMillis()
+                            val conn = (URL("$raw/api/health").openConnection() as HttpURLConnection).apply {
+                                connectTimeout = 3500
+                                readTimeout = 3500
+                                setRequestProperty("x-kestrel", "1")
+                            }
+                            val code = conn.responseCode
+                            val body = conn.inputStream.bufferedReader().use { it.readText() }
+                            conn.disconnect()
+                            Triple(code, System.currentTimeMillis() - t0, body)
+                        }.getOrNull()
+                    }
+                    if (res != null && res.first in 200..299) {
+                        val o = runCatching { JSONObject(res.third) }.getOrNull()
+                        val ver = o?.optString("yt_dlp", "").orEmpty()
+                        val dir = o?.optString("download_dir", "").orEmpty()
+                        pcStatusTv.text = "🟢 Online (${res.second} ms) · yt-dlp $ver\n📁 PC Folder: $dir"
+                        pcStatusTv.setTextColor(Color.parseColor("#9AF5E1"))
+                    } else {
+                        pcStatusTv.text = "🔴 Could not reach $raw — verify Kestrel is running on PC with --remote"
+                        pcStatusTv.setTextColor(Color.parseColor("#F88BA0"))
+                    }
+                }
+            }
+        }
+        val connectBtn = Button(this).apply {
+            text = "🚀 Connect & Open Full-Screen"
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#061C18"))
+            background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(13))
+            setOnClickListener {
+                val raw = normalizeServerUrl(pcServerInput.text.toString())
+                pcServerInput.setText(raw)
+                saveServerUrl(raw)
+                standaloneView.visibility = View.GONE
+                remoteContainer.visibility = View.VISIBLE
+                webView.loadUrl(raw)
+            }
+        }
+        actRow.addView(testBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        actRow.addView(connectBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.65f))
+        card.addView(actRow)
+        col.addView(card)
+
+        // Quick PC Setup Guide Card
+        val guideCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedRect("#101624", dp(18), "#1FFFFFFF")
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        guideCard.addView(TextView(this).apply {
+            text = "⚡ How to Start Kestrel LAN Server on Your PC"
+            textSize = 13.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#EEF0F7"))
+        })
+        val cmdStr = "kestrel --host 0.0.0.0 --port 8777 --remote"
+        guideCard.addView(TextView(this).apply {
+            text = "1. On your PC (same Wi-Fi), run:\n   $cmdStr\n2. Enter http://<YOUR-PC-IP>:8777 above and tap Connect!\n(Tap this box to copy the command)"
+            textSize = 11.5f
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextColor(Color.parseColor("#84E6D0"))
+            setPadding(0, dp(6), 0, 0)
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Kestrel PC Command", cmdStr))
+                Toast.makeText(this@MainActivity, "Copied PC command to clipboard!", Toast.LENGTH_SHORT).show()
+            }
+        })
+        col.addView(guideCard)
+
+        scroll.addView(col)
+        outer.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        return outer
+    }
+
+    private fun normalizeServerUrl(raw: String): String {
+        val t = raw.trim().trimEnd('/')
+        if (t.isEmpty()) return DEFAULT_URL
+        return if (t.startsWith("http://", true) || t.startsWith("https://", true)) t else "http://$t"
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun buildRemoteWebViewContainer(): FrameLayout {
@@ -3803,9 +4647,11 @@ class MainActivity : AppCompatActivity() {
                     if (request.isForMainFrame) {
                         Toast.makeText(
                             this@MainActivity,
-                            "PC Server not connected — tap '← Phone Engine' below for standalone downloads!",
+                            "Could not reach PC Server — returning to PC / LAN setup",
                             Toast.LENGTH_LONG
                         ).show()
+                        remoteContainer.visibility = View.GONE
+                        standaloneView.visibility = View.VISIBLE
                     }
                 }
             }
@@ -3841,24 +4687,45 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            elevation = dp(6).toFloat()
+        }
         val backPill = Button(this).apply {
-            text = "← Phone Engine"
+            text = "← PC Settings"
             isAllCaps = false
-            textSize = 12f
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#EEF0F7"))
+            background = roundedRect("#172034", dp(999), "#38FFFFFF")
+            setPadding(dp(13), dp(6), dp(13), dp(6))
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(8) }
+            setOnClickListener {
+                remoteContainer.visibility = View.GONE
+                standaloneView.visibility = View.VISIBLE
+            }
+        }
+        val queuePill = Button(this).apply {
+            text = "Phone Queue"
+            isAllCaps = false
+            textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#061C18"))
             background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(999))
-            setPadding(dp(15), dp(7), dp(15), dp(7))
+            setPadding(dp(13), dp(6), dp(13), dp(6))
             setOnClickListener { switchTab(Tab.DOWNLOADS) }
         }
+        bar.addView(backPill)
+        bar.addView(queuePill)
         val pillLp = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
             gravity = Gravity.BOTTOM or Gravity.START
-            marginStart = dp(16)
-            bottomMargin = dp(16)
+            marginStart = dp(14)
+            bottomMargin = dp(14)
         }
 
         frame.addView(webView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        frame.addView(backPill, pillLp)
+        frame.addView(bar, pillLp)
         return frame
     }
 
@@ -3968,7 +4835,7 @@ class MainActivity : AppCompatActivity() {
         val active = tasks.filter {
             it.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)
         }
-        if (active.isEmpty()) {
+        if (active.isEmpty() || currentTab == Tab.BROWSER) {
             liveMeterBar.visibility = View.GONE
             return
         }
@@ -4034,7 +4901,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun checkClipboardForLinkBanner() {
-        if (!::clipboardBanner.isInitialized || currentTab == Tab.BROWSER) return
+        if (!getClipboardDetectEnabled() || !::clipboardBanner.isInitialized || currentTab == Tab.BROWSER) return
         val clip = runCatching {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
@@ -4070,6 +4937,7 @@ class MainActivity : AppCompatActivity() {
                 }.getOrNull()
             }
             if (bmp != null) {
+                if (thumbCache.size >= 40) thumbCache.clear()
                 thumbCache[url] = bmp
                 imageView.setImageBitmap(bmp)
                 if (showWhenLoaded) imageView.visibility = View.VISIBLE
@@ -4098,9 +4966,17 @@ class MainActivity : AppCompatActivity() {
                     put("kind", t.kind.name)
                     put("quality", t.quality)
                     put("audioOnly", t.audioOnly)
+                    put("audioFormat", t.audioFormat)
                     put("container", t.container)
                     put("connections", t.connections)
                     put("speedLimit", t.speedLimit)
+                    put("proxyUrl", t.proxyUrl)
+                    put("btMaxPeers", t.btMaxPeers)
+                    put("btSeedMinutes", t.btSeedMinutes)
+                    put("sponsorBlock", t.sponsorBlock)
+                    put("embedMetadata", t.embedMetadata)
+                    put("retriesCount", t.retriesCount)
+                    put("socketTimeoutSec", t.socketTimeoutSec)
                     put("downloadDir", t.downloadDir)
                     put("localTorrentPath", t.localTorrentPath ?: "")
                     put("refererUrl", t.refererUrl ?: "")
@@ -4154,9 +5030,17 @@ class MainActivity : AppCompatActivity() {
                         kind = runCatching { TaskKind.valueOf(o.optString("kind")) }.getOrDefault(TaskKind.MEDIA),
                         quality = o.optString("quality", "best"),
                         audioOnly = o.optBoolean("audioOnly", false),
+                        audioFormat = o.optString("audioFormat", getSavedAudioFormat()),
                         container = o.optString("container", getSavedContainer()),
-                        connections = o.optInt("connections", getSavedConnections()).coerceIn(1, 16),
+                        connections = o.optInt("connections", getSavedConnections()).coerceIn(1, 32),
                         speedLimit = o.optString("speedLimit", getSavedSpeedLimit()),
+                        proxyUrl = o.optString("proxyUrl", getSavedProxyUrl()),
+                        btMaxPeers = o.optInt("btMaxPeers", getSavedBtMaxPeers()).coerceIn(20, 400),
+                        btSeedMinutes = o.optInt("btSeedMinutes", getSavedBtSeedMinutes()).coerceIn(0, 1440),
+                        sponsorBlock = o.optBoolean("sponsorBlock", getSponsorBlockEnabled()),
+                        embedMetadata = o.optBoolean("embedMetadata", getEmbedMetadataEnabled()),
+                        retriesCount = o.optInt("retriesCount", getSavedRetriesCount()).coerceIn(1, 30),
+                        socketTimeoutSec = o.optInt("socketTimeoutSec", getSavedSocketTimeoutSec()).coerceIn(5, 60),
                         downloadDir = o.optString("downloadDir", StandaloneEngine.defaultDownloadDir),
                         localTorrentPath = o.optString("localTorrentPath").takeIf { it.isNotBlank() },
                         mirrorUrls = mirrors,
@@ -4191,6 +5075,47 @@ class MainActivity : AppCompatActivity() {
     private fun getSavedSearchEngine(): String = prefs().getString(KEY_SEARCH_ENGINE, "google") ?: "google"
     private fun saveSearchEngine(engine: String) = prefs().edit().putString(KEY_SEARCH_ENGINE, engine).apply()
 
+    private fun getSavedDesktopBrowserMode(): Boolean = prefs().getBoolean(KEY_BROWSER_DESKTOP, false)
+    private fun saveDesktopBrowserMode(on: Boolean) = prefs().edit().putBoolean(KEY_BROWSER_DESKTOP, on).apply()
+
+    private fun getBrowserQuickBarVisible(): Boolean = prefs().getBoolean(KEY_BROWSER_QUICKBAR, true)
+    private fun saveBrowserQuickBarVisible(on: Boolean) = prefs().edit().putBoolean(KEY_BROWSER_QUICKBAR, on).apply()
+
+    private fun getSavedAudioFormat(): String = prefs().getString(KEY_AUDIO_FORMAT, "mp3") ?: "mp3"
+    private fun saveAudioFormat(fmt: String) = prefs().edit().putString(KEY_AUDIO_FORMAT, fmt).apply()
+
+    private fun getSavedMaxConcurrent(): Int = prefs().getInt(KEY_MAX_CONCURRENT, 3).coerceIn(1, 6)
+    private fun saveMaxConcurrent(n: Int) = prefs().edit().putInt(KEY_MAX_CONCURRENT, n.coerceIn(1, 6)).apply()
+
+    private fun getWifiOnlyEnabled(): Boolean = prefs().getBoolean(KEY_WIFI_ONLY, false)
+    private fun saveWifiOnlyEnabled(on: Boolean) = prefs().edit().putBoolean(KEY_WIFI_ONLY, on).apply()
+
+    private fun getClipboardDetectEnabled(): Boolean = prefs().getBoolean(KEY_CLIPBOARD_DETECT, true)
+    private fun saveClipboardDetectEnabled(on: Boolean) = prefs().edit().putBoolean(KEY_CLIPBOARD_DETECT, on).apply()
+
+    private fun getAutoEmbedSubs(): Boolean = prefs().getBoolean(KEY_AUTO_EMBED_SUBS, false)
+    private fun saveAutoEmbedSubs(on: Boolean) = prefs().edit().putBoolean(KEY_AUTO_EMBED_SUBS, on).apply()
+
+    private fun getEmbedMetadataEnabled(): Boolean = prefs().getBoolean(KEY_EMBED_METADATA, true)
+    private fun saveEmbedMetadataEnabled(on: Boolean) = prefs().edit().putBoolean(KEY_EMBED_METADATA, on).apply()
+
+    private fun getSponsorBlockEnabled(): Boolean = prefs().getBoolean(KEY_SPONSORBLOCK, false)
+    private fun saveSponsorBlockEnabled(on: Boolean) = prefs().edit().putBoolean(KEY_SPONSORBLOCK, on).apply()
+
+    private fun getSavedBtMaxPeers(): Int = prefs().getInt(KEY_BT_MAX_PEERS, 120).coerceIn(20, 400)
+    private fun saveBtMaxPeers(n: Int) = prefs().edit().putInt(KEY_BT_MAX_PEERS, n.coerceIn(20, 400)).apply()
+
+    private fun getSavedBtSeedMinutes(): Int = prefs().getInt(KEY_BT_SEED_MINUTES, 0).coerceIn(0, 1440)
+    private fun saveBtSeedMinutes(n: Int) = prefs().edit().putInt(KEY_BT_SEED_MINUTES, n.coerceIn(0, 1440)).apply()
+
+    private fun getSavedRetriesCount(): Int = prefs().getInt(KEY_RETRIES_COUNT, 10).coerceIn(1, 30)
+    private fun saveRetriesCount(n: Int) = prefs().edit().putInt(KEY_RETRIES_COUNT, n.coerceIn(1, 30)).apply()
+
+    private fun getSavedSocketTimeoutSec(): Int = prefs().getInt(KEY_SOCKET_TIMEOUT, 20).coerceIn(5, 60)
+
+    private fun getSavedProxyUrl(): String = prefs().getString(KEY_PROXY_URL, "") ?: ""
+    private fun saveProxyUrl(url: String) = prefs().edit().putString(KEY_PROXY_URL, url).apply()
+
     private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun getSavedDownloadDir(): String =
@@ -4205,8 +5130,8 @@ class MainActivity : AppCompatActivity() {
     private fun getSavedContainer(): String = prefs().getString(KEY_CONTAINER, "mp4") ?: "mp4"
     private fun saveContainer(c: String) = prefs().edit().putString(KEY_CONTAINER, c).apply()
 
-    private fun getSavedConnections(): Int = prefs().getInt(KEY_CONNECTIONS, 8).coerceIn(1, 16)
-    private fun saveConnections(n: Int) = prefs().edit().putInt(KEY_CONNECTIONS, n.coerceIn(1, 16)).apply()
+    private fun getSavedConnections(): Int = prefs().getInt(KEY_CONNECTIONS, 16).coerceIn(1, 32)
+    private fun saveConnections(n: Int) = prefs().edit().putInt(KEY_CONNECTIONS, n.coerceIn(1, 32)).apply()
 
     private fun getSavedSpeedLimit(): String = prefs().getString(KEY_SPEED_LIMIT, "0") ?: "0"
     private fun saveSpeedLimit(s: String) = prefs().edit().putString(KEY_SPEED_LIMIT, s).apply()
@@ -4224,9 +5149,23 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_DOWNLOAD_DIR = "download_dir"
         private const val KEY_QUALITY = "default_quality"
         private const val KEY_CONTAINER = "default_container"
+        private const val KEY_AUDIO_FORMAT = "audio_format"
         private const val KEY_CONNECTIONS = "parallel_connections"
+        private const val KEY_MAX_CONCURRENT = "max_concurrent_downloads"
+        private const val KEY_WIFI_ONLY = "wifi_only_guard"
+        private const val KEY_CLIPBOARD_DETECT = "clipboard_auto_detect"
+        private const val KEY_AUTO_EMBED_SUBS = "auto_embed_subs"
+        private const val KEY_EMBED_METADATA = "embed_metadata"
+        private const val KEY_SPONSORBLOCK = "sponsorblock_skip"
+        private const val KEY_BT_MAX_PEERS = "bt_max_peers"
+        private const val KEY_BT_SEED_MINUTES = "bt_seed_minutes"
+        private const val KEY_RETRIES_COUNT = "retries_count"
+        private const val KEY_SOCKET_TIMEOUT = "socket_timeout_sec"
+        private const val KEY_PROXY_URL = "proxy_url"
         private const val KEY_SPEED_LIMIT = "speed_limit"
         private const val KEY_ADBLOCK = "browser_adblock"
+        private const val KEY_BROWSER_DESKTOP = "browser_desktop_ua"
+        private const val KEY_BROWSER_QUICKBAR = "browser_quickbar_visible"
         private const val KEY_SEARCH_ENGINE = "browser_search_engine"
         private const val DEFAULT_URL = "http://127.0.0.1:8777"
 

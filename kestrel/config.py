@@ -184,7 +184,7 @@ class Settings:
             self.max_overall_speed = saved["max_speed"]
         if isinstance(saved.get("max_concurrent"), int) and 1 <= saved["max_concurrent"] <= 20:
             self.max_concurrent = saved["max_concurrent"]
-        if isinstance(saved.get("split"), int) and 1 <= saved["split"] <= 16:
+        if isinstance(saved.get("split"), int) and 1 <= saved["split"] <= 32:
             self.split = saved["split"]
         if isinstance(saved.get("quality"), str) and saved["quality"]:
             self.media_quality = normalize_quality(saved["quality"])

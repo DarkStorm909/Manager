@@ -464,7 +464,8 @@ a:hover { text-decoration:underline; }
 }
 .sheet-wrap.show { opacity:1; pointer-events:auto; }
 .sheet {
-  width:min(420px,100%); height:100%; overflow-y:auto;
+  width:min(420px,100%); height:100dvh; max-height:100vh; overflow-y:auto;
+  -webkit-overflow-scrolling:touch; overscroll-behavior:contain; touch-action:pan-y;
   background:var(--bg-2); border-left:1px solid var(--line-strong);
   transform:translateX(14px); transition:transform .24s var(--ease);
   padding:18px;
@@ -775,8 +776,8 @@ code.inline {
 
     <div class="field">
       <label for="setSplit">Connections per file</label>
-      <input id="setSplit" type="number" min="1" max="16">
-      <div class="help">Higher is faster on servers that support range requests.</div>
+      <input id="setSplit" type="number" min="1" max="32">
+      <div class="help">Up to 32 parallel connections on servers that support HTTP range requests.</div>
     </div>
 
     <div class="field">

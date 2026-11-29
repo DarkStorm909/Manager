@@ -79,7 +79,7 @@ class AddRequest(BaseModel):
 class SettingsRequest(BaseModel):
     max_speed: str | None = None
     max_concurrent: int | None = Field(default=None, ge=1, le=20)
-    split: int | None = Field(default=None, ge=1, le=16)
+    split: int | None = Field(default=None, ge=1, le=32)
     quality: str | None = None
     container: str | None = None
     download_dir: str | None = None

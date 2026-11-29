@@ -69,11 +69,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > release_notes.md
-          Standalone All-in-One Android APK **v2.6** with **Pause & Resume Controls, Download Availability Status & Resume Support Status, Magnet + Multi-Mirror Swarming & IDM Browser**:
-          - **NEW — Pause & Resume Controls (`⏸ Pause` / `▶ Resume` / `Pause All` / `Resume All`):** Cleanly pause and resume active `yt-dlp` 8K/4K media streams, `Aria2c` BitTorrent / multi-connection downloads, and HTTP Range transfers from exact saved `.part` / `.aria2` bytes — including a `Pause All` button right inside the Android Foreground Notification!
-          - **NEW — Live Download Availability & Resume Support Badges:** Instant pre-download and queue-card status pills showing whether links are `🟢 Available Online`, `🧲 Swarm Ready`, `🔑 Sign-In Needed`, or `🔴 Unavailable / Offline`, alongside live `↻ Resume Supported` vs `⚠ No Resume Support` byte-range/piece detection
-          - **Magnet, InfoHash & Multi-Mirror Swarming (`🌐 + Add Mirror URLs`):** Full `magnet:?`, `.torrent`, and bare 40-char SHA-1 InfoHash support boosted by 25 public DHT trackers + WebSeeds (`ws=`), plus multi-server HTTP/FTP Mirror swarming
-          - **Built-in IDM Browser + Multi-Search Engine + Kestrel Unified 1-Sign-In (`🔑`) + Batch Grabber (`📚 Batch`) + SHA-256 / MD5 Checksums (`Hash`)**
+          Standalone All-in-One Android APK **v2.7** with **Full-Screen IDM Browser + HTML5 Video Fullscreen, Smooth-Scroll Advanced Settings (32× Engine / SponsorBlock / Audio Formats / Wi-Fi Guard / Proxy), Dedicated PC/LAN Hub & Zero-Jank Performance**:
+          - **NEW — Smooth-Scroll Advanced Settings (`⚙`):** Fixed BottomSheet upward-scroll lock with `NestedScrollView` + sticky header/save bar, and expanded real wired options: **32× Parallel Connections**, **Queue Concurrency (`1–6`)**, **Wi-Fi Only Guard**, **SponsorBlock Auto-Skip**, **MP3 / M4A / FLAC / OPUS Audio**, **Auto-Embed Subtitles & Cover Art**, **BitTorrent Max Peers & Seeding Time**, **HTTP/SOCKS5 Proxy**, and **1-Tap Cache Cleaner**
+          - **NEW — Dedicated `💻 PC / LAN` Server Hub:** Moved PC / LAN Server URL out of Settings directly into the `PC / LAN` tab with preset LAN chips, live `🔍 Test Ping` latency & server health check, and `🚀 Connect & Open Full-Screen`
+          - **NEW — True Full-Screen IDM Browser (`⛶`) & HTML5 Video Fullscreen:** Auto-collapses top app chrome in Browser tab, adds `⛶` immersive full-screen mode hiding system bars + nav, auto-hides quick-site pills on scroll, and adds native `<video>` fullscreen support
+          - **NEW — Performance & Throughput Upgrade:** Zero-allocation in-place Queue card updates during active downloads, hardware-accelerated WebView, `10M` chunk streaming & `32M` Aria2c disk cache
 
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF

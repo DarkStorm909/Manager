@@ -991,4 +991,14 @@ def test_probe_and_job_availability_resume_and_pause_resume_all(client):
     assert r_resp.json()["ok"] is True
 
 
+def test_settings_supports_up_to_32_parallel_connections(client):
+    resp = client.patch("/api/settings", json={"split": 32}, headers={"x-kestrel": "1"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["applied"]["split"] == 32
+    state = client.get("/api/state").json()["settings"]
+    assert state["split"] == 32
+    client.patch("/api/settings", json={"split": 8}, headers={"x-kestrel": "1"})
+
+
+
 
