@@ -70,11 +70,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > release_notes.md
-          Standalone All-in-One Android APK **v2.8** with **Advanced Browser Hub (`⭐ Bookmarks`, `🕒 History`, `👤 Account Data`, `🕶 Incognito`, `Find in Page`), Multi-Layer AdShield+, Fixed Browser Scroll & Instagram/OAuth Login, and Status-Bar Safe Area**:
-          - **NEW — Fixed Browser Scroll-Up & Top Status-Bar Safe Area:** Fixed WebView upward-scroll lock, removed scroll-janking quick-bar relayout, and applied proper status-bar safe-area padding above `Queue | 🌐 Browser | Files | 💻 PC / LAN`
-          - **NEW — Fixed Instagram, Facebook & OAuth Login + Account Data Manager (`👤 Accounts`):** Fixed WebView popup/deep-link login blocking on Instagram, added per-platform live connection badges (`Google/YouTube/Drive`, `Instagram/Threads`, `Facebook`, `X`, `TikTok`, `Reddit`, `GitHub`), per-platform Sign In / Sign Out, and bidirectional `cookies.txt` Import & Export into both WebView and `yt-dlp`
-          - **NEW — Multi-Layer AdShield+ (`🛡`):** Expanded 70+ ad/popunder/tracker domain & URL filter + live blocked counter + DOM Cosmetic Ad Hider + automatic YouTube pre-roll ad skipper & transparent clickjacking overlay remover
-          - **NEW — Full Browser Hub (`⋮` Menu):** 1-tap `☆`/`★` Bookmark star, persistent Bookmarks & Timestamped History, Find in Page, `🕶 Incognito Mode`, Share/Copy URL, and 32× Download Engine
+          Standalone All-in-One Android APK **v2.9** with **True Background Download Engine (Zero Swipe-Away Freeze), Exact Monotonic Percentage Counter, Upgraded Download Queue & Files Manager, and Full Browser Hub**:
+          - **NEW — Zero Swipe-Away Freeze (`DownloadQueueManager` + `stopWithTask="false"`):** Decoupled all yt-dlp, Aria2c, BitTorrent & HTTP download workers from `MainActivity` into a process-wide background supervisor backed by `DownloadForegroundService` (`PARTIAL_WAKE_LOCK` + `WIFI_MODE_FULL_LOW_LATENCY` + Unrestricted Battery guard). Swiping Kestrel away from Recents or locking your screen never freezes or kills active downloads!
+          - **NEW — Fixed Percentage Counter (0.0% → 100% Monotonic Accuracy):** Fixed the `youtubedl-android` custom progress-template `0.0%` overwrite bug, added HLS/DASH fragment-index fallback (`fragment_index/fragment_count`), smooth weighted 2-part Video+Audio DASH progression, and magnet metadata-vs-payload filtering so percentages never reset or freeze at `0.0%`
+          - **NEW — Redesigned Download Queue & Saved Files Hub:** Prominent live monospace `%` pill on every card, Queue Filter chips (`All | Active | Paused | Done | Failed`), `Retry Failed` in-place `.part`/`.aria2` resume, and upgraded **Files** manager with Disk Free/Used summary, Search, Category filters (`Video`, `Audio`, `APKs`, `Archives`, `Docs`), and Rename
+          - **Includes v2.8 Browser Hub:** `⭐ Bookmarks`, `🕒 History`, `👤 Account Data`, `🕶 Incognito`, `AdShield+`, and Instagram/Google Unified Sign-In
 
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF

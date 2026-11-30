@@ -1453,6 +1453,8 @@ object StandaloneEngine {
         val fileRe = Regex("""Download complete:\s*(.+)""")
         val lastErrors = ArrayDeque<String>(6)
 
+        var sawTorrentPayload = false
+
         // Read char-by-char splitting on BOTH '\r' and '\n' so aria2c carriage-return progress
         // updates fire immediately instead of blocking until a newline!
         InputStreamReader(proc.inputStream).use { reader ->
@@ -1461,17 +1463,32 @@ object StandaloneEngine {
                 val ln = rawLine.trim()
                 if (ln.isEmpty()) return
 
+                val isMetadataOnlyLine = isTorrent && ln.contains("METADATA", ignoreCase = true)
+                if (isMetadataOnlyLine && !sawTorrentPayload) {
+                    task.statusLine = "Fetching magnet metadata from DHT peers…"
+                    onUpdate(task)
+                    return
+                }
+
                 sizePairRe.find(ln)?.let { m ->
                     val dlB = parseSizeToBytes(m.groupValues[1])
                     val totB = parseSizeToBytes(m.groupValues[2])
+                    if (isTorrent && totB in 1L..524_288L && !sawTorrentPayload && task.totalBytes > 524_288L) {
+                        // Ignore tiny .torrent metadata piece so percentage doesn't jump to 100% prematurely
+                        return
+                    }
+                    if (totB > 524_288L || !isTorrent) sawTorrentPayload = true
                     if (dlB >= 0L) task.downloadedBytes = dlB
                     if (totB > 0L) task.totalBytes = totB
+                    if (totB > 0L && dlB >= 0L) {
+                        val exactPct = ((dlB * 100.0) / totB).toFloat().coerceIn(0f, 99.9f)
+                        task.progress = exactPct
+                    }
                 }
-                pctRe.find(ln)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.let {
-                    task.progress = it.coerceIn(0f, 100f)
-                }
-                if (task.totalBytes > 0L && task.downloadedBytes > 0L && task.progress <= 0f) {
-                    task.progress = ((task.downloadedBytes * 100.0) / task.totalBytes).toFloat().coerceIn(0f, 99.9f)
+                if (task.totalBytes <= 0L) {
+                    pctRe.find(ln)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.let {
+                        task.progress = it.coerceIn(0f, 99.9f)
+                    }
                 }
                 dlRe.find(ln)?.groupValues?.getOrNull(1)?.let { spdToken ->
                     val spdB = parseSizeToBytes(spdToken)
@@ -1487,7 +1504,8 @@ object StandaloneEngine {
                 }
                 fileRe.find(ln)?.groupValues?.getOrNull(1)?.trim()?.let { p ->
                     val f = File(p)
-                    if (f.exists() && !f.name.endsWith(".torrent")) {
+                    if (f.exists() && !f.name.endsWith(".torrent") && !f.name.contains("[METADATA]", true)) {
+                        sawTorrentPayload = true
                         task.outputPath = f.absolutePath
                         task.title = f.name
                     }
@@ -1616,9 +1634,10 @@ object StandaloneEngine {
                 addOption("--socket-timeout", task.socketTimeoutSec.coerceIn(5, 60).toString())
                 addOption("-o", outTemplate)
                 // Machine-readable live telemetry line alongside standard [download] progress lines!
+                // Include fragment_index / fragment_count so HLS (.m3u8) & DASH chunked streams report exact percentage!
                 addOption(
                     "--progress-template",
-                    "download:__KPROG__|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s"
+                    "download:__KPROG__|%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.fragment_index)s|%(progress.fragment_count)s"
                 )
 
                 applySavedCookiesIfAvailable(context, this)
@@ -1694,13 +1713,41 @@ object StandaloneEngine {
             val destRegex = Regex("""(?:Destination:\s*|Merging formats into\s+"?)([^"\r\n]+)""")
 
             // Track multi-part DASH streams (Part 1 = Video, Part 2 = Audio) so total & downloaded bytes
-            // accumulate cleanly instead of resetting to the small audio piece size!
+            // and percentage accumulate monotonically instead of jumping 0 -> 100% -> 0% or freezing at 0%!
             var completedPartsBytes = 0L
             var currentPartTotal = 0L
             var currentPartDone = 0L
+            var currentPartPct = 0f
             var knownFullTotal = task.totalBytes
+            val expectsDualStream = !task.audioOnly && !task.playlist
+            var highWaterProgress = if (task.progress in 0f..99.5f) task.progress else 0f
             var lastSpeedSampleMs = System.currentTimeMillis()
             var lastSpeedSampleBytes = 0L
+
+            fun computeMonotonicMediaProgress(rawPartPct: Float): Float {
+                val cleanPartPct = rawPartPct.coerceIn(0f, 100f)
+                // Case 1: Combined totalBytes is reliably known (and bigger than just Part 1 when dual stream)
+                if (task.totalBytes > 0L && task.downloadedBytes > 0L &&
+                    (!expectsDualStream || task.streamIndex > 1 || knownFullTotal > 0L)
+                ) {
+                    val bytePct = ((task.downloadedBytes * 100.0) / task.totalBytes).toFloat().coerceIn(0f, 99.4f)
+                    if (bytePct > highWaterProgress) highWaterProgress = bytePct
+                    return highWaterProgress
+                }
+                // Case 2: Dual-stream DASH where totalBytes of Audio isn't known yet during Part 1 (Video ~88%, Audio ~11%)
+                val weighted = if (expectsDualStream) {
+                    when {
+                        task.streamIndex <= 1 -> cleanPartPct * 0.88f
+                        else -> 88f + (cleanPartPct * 0.114f)
+                    }
+                } else {
+                    cleanPartPct * 0.994f
+                }
+                if (weighted > highWaterProgress) {
+                    highWaterProgress = weighted.coerceIn(0f, 99.4f)
+                }
+                return highWaterProgress
+            }
 
             val response = YoutubeDL.getInstance().execute(
                 req,
@@ -1714,23 +1761,27 @@ object StandaloneEngine {
 
                 if (!line.isNullOrBlank()) {
                     // 1) Parse exact numeric telemetry from --progress-template:
-                    //    __KPROG__|downloaded_bytes|total_bytes|total_bytes_estimate|speed|eta
+                    //    __KPROG__|_percent_str|downloaded_bytes|total_bytes|total_bytes_estimate|speed|eta|frag_idx|frag_cnt
                     if (line.contains("__KPROG__|")) {
                         val payload = line.substringAfter("__KPROG__|").trim()
                         val parts = payload.split('|')
-                        val dlB = parts.getOrNull(0)?.toDoubleOrNull()?.toLong() ?: -1L
-                        val totB = parts.getOrNull(1)?.toDoubleOrNull()?.toLong()
-                            ?: parts.getOrNull(2)?.toDoubleOrNull()?.toLong()
-                            ?: -1L
-                        val spdF = parts.getOrNull(3)?.toDoubleOrNull() ?: -1.0
-                        val etaS = parts.getOrNull(4)?.toDoubleOrNull()?.toLong() ?: -1L
+                        val pctStrVal = parts.getOrNull(0)?.replace("%", "")?.trim()?.toFloatOrNull() ?: -1f
+                        val dlB = parts.getOrNull(1)?.toDoubleOrNull()?.toLong() ?: -1L
+                        val totExact = parts.getOrNull(2)?.toDoubleOrNull()?.toLong() ?: -1L
+                        val totEst = parts.getOrNull(3)?.toDoubleOrNull()?.toLong() ?: -1L
+                        val totB = if (totExact > 0L) totExact else totEst
+                        val spdF = parts.getOrNull(4)?.toDoubleOrNull() ?: -1.0
+                        val etaS = parts.getOrNull(5)?.toDoubleOrNull()?.toLong() ?: -1L
+                        val fragIdx = parts.getOrNull(6)?.toDoubleOrNull()?.toLong() ?: -1L
+                        val fragCnt = parts.getOrNull(7)?.toDoubleOrNull()?.toLong() ?: -1L
 
                         // Detect rollover to next stream part (e.g. Video finished -> Audio starts at small dlB)
                         if (dlB >= 0L && currentPartDone > 1_048_576L && dlB < currentPartDone / 4) {
                             completedPartsBytes += currentPartTotal.coerceAtLeast(currentPartDone)
                             currentPartTotal = 0L
                             currentPartDone = 0L
-                            task.streamIndex += 1
+                            currentPartPct = 0f
+                            if (task.streamIndex < 2) task.streamIndex = 2 else task.streamIndex += 1
                         }
 
                         if (totB > 0L) {
@@ -1746,19 +1797,29 @@ object StandaloneEngine {
                         if (dlB >= 0L) {
                             currentPartDone = dlB
                             val combinedDone = completedPartsBytes + currentPartDone
-                            task.downloadedBytes = combinedDone
-                            if (task.totalBytes > 0L && combinedDone > task.totalBytes) {
-                                task.totalBytes = combinedDone
+                            if (combinedDone >= task.downloadedBytes || task.streamIndex <= 1) {
+                                task.downloadedBytes = combinedDone
                             }
-                            if (task.totalBytes > 0L) {
-                                parsedLinePct = ((combinedDone * 100.0) / task.totalBytes)
-                                    .toFloat()
-                                    .coerceIn(0f, 99.9f)
-                            } else if (currentPartTotal > 0L) {
-                                parsedLinePct = ((currentPartDone * 100.0) / currentPartTotal)
-                                    .toFloat()
-                                    .coerceIn(0f, 99.9f)
+                            if (task.totalBytes > 0L && task.downloadedBytes > task.totalBytes) {
+                                task.totalBytes = task.downloadedBytes
                             }
+                        }
+
+                        // Compute current stream part percentage from exact bytes, _percent_str, or HLS fragments!
+                        val candidatePartPct = when {
+                            currentPartTotal > 0L && currentPartDone >= 0L ->
+                                ((currentPartDone * 100.0) / currentPartTotal).toFloat().coerceIn(0f, 100f)
+                            pctStrVal in 0f..100f -> pctStrVal
+                            fragCnt > 0L && fragIdx >= 0L ->
+                                ((fragIdx * 100.0) / fragCnt).toFloat().coerceIn(0f, 100f)
+                            else -> -1f
+                        }
+                        if (candidatePartPct >= 0f) {
+                            currentPartPct = candidatePartPct
+                            parsedLinePct = candidatePartPct
+                        }
+                        if (fragCnt > 0L && fragIdx >= 0L && totB <= 0L) {
+                            task.peersText = "Frag $fragIdx/$fragCnt"
                         }
 
                         if (spdF > 0.0) {
@@ -1787,7 +1848,7 @@ object StandaloneEngine {
 
                         task.state = DownloadState.DOWNLOADING
                         task.statusLine = if (task.streamIndex > 1) {
-                            "Downloading Stream Part ${task.streamIndex}…"
+                            "Downloading Audio Stream (Part ${task.streamIndex})…"
                         } else {
                             "Downloading…"
                         }
@@ -1799,6 +1860,7 @@ object StandaloneEngine {
                             completedPartsBytes += currentPartTotal.coerceAtLeast(currentPartDone)
                             currentPartTotal = 0L
                             currentPartDone = 0L
+                            currentPartPct = 0f
                         }
                         task.streamIndex += 1
                     }
@@ -1831,18 +1893,19 @@ object StandaloneEngine {
                         }
                     }
 
-                    if (line.contains("[Merger]") || line.contains("[ExtractAudio]")) {
+                    if (line.contains("[Merger]") || line.contains("[ExtractAudio]") || line.contains("[Fixup")) {
                         task.state = DownloadState.MERGING
                         task.speedBytesPerSec = 0L
                         task.speedText = ""
                         if (task.totalBytes > 0L && task.downloadedBytes < task.totalBytes) {
                             task.downloadedBytes = task.totalBytes
                         }
+                        highWaterProgress = 99.5f
                         task.progress = 99.5f
                         task.statusLine = "Merging Video + Audio streams with FFmpeg…"
                     } else if (line.contains("[download]")) {
                         task.state = DownloadState.DOWNLOADING
-                        task.statusLine = if (task.streamIndex > 1) "Downloading Stream Part ${task.streamIndex}…" else "Downloading…"
+                        task.statusLine = if (task.streamIndex > 1) "Downloading Audio Stream (Part ${task.streamIndex})…" else "Downloading…"
                     }
 
                     destRegex.find(line)?.groupValues?.getOrNull(1)?.trim()?.trim('"')?.let { pathCandidate ->
@@ -1856,22 +1919,23 @@ object StandaloneEngine {
                     }
                 }
 
-                val effectivePct = if (progress >= 0f) progress.coerceIn(0f, 100f) else parsedLinePct
-                if (effectivePct >= 0f && task.state != DownloadState.MERGING) {
+                // IMPORTANT: Prefer our exact parsedLinePct over youtubedl-android's `progress`, because
+                // youtubedl-android returns 0f on every custom `--progress-template` line that lacks `%`!
+                val effectivePartPct = when {
+                    parsedLinePct >= 0f -> parsedLinePct
+                    progress > 0f -> progress.coerceIn(0f, 100f)
+                    progress == 0f && !line.orEmpty().contains("__KPROG__|") && line.orEmpty().contains("0.0%") -> 0f
+                    else -> -1f
+                }
+                if (effectivePartPct >= 0f && task.state != DownloadState.MERGING) {
                     if (!line.orEmpty().contains("__KPROG__|") && currentPartTotal > 0L) {
-                        currentPartDone = ((currentPartTotal * effectivePct) / 100.0).toLong()
+                        currentPartDone = ((currentPartTotal * effectivePartPct) / 100.0).toLong()
                         val combinedDone = completedPartsBytes + currentPartDone
-                        if (combinedDone > 0L) {
+                        if (combinedDone > task.downloadedBytes) {
                             task.downloadedBytes = combinedDone
                         }
                     }
-                    if (task.totalBytes > 0L && task.downloadedBytes > 0L) {
-                        task.progress = ((task.downloadedBytes * 100.0) / task.totalBytes)
-                            .toFloat()
-                            .coerceIn(0f, 99.9f)
-                    } else {
-                        task.progress = effectivePct.coerceIn(0f, 99.9f)
-                    }
+                    task.progress = computeMonotonicMediaProgress(effectivePartPct)
                 }
                 onUpdate(task)
             }
@@ -2275,7 +2339,7 @@ object StandaloneEngine {
                     !it.name.endsWith(".aria2") &&
                     !it.name.endsWith(".torrent") &&
                     !it.name.endsWith(".temp") &&
-                    it.lastModified() >= sinceMs - 4000L
+                    it.lastModified() >= sinceMs - 15_000L
             }
             .maxByOrNull { it.lastModified() }
     }

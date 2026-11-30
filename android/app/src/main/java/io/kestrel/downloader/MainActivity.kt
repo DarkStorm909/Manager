@@ -17,6 +17,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.PowerManager
+import android.provider.Settings
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
@@ -78,8 +80,20 @@ class MainActivity : AppCompatActivity() {
 
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private val tasks = CopyOnWriteArrayList<DownloadTask>()
+    private val tasks: CopyOnWriteArrayList<DownloadTask>
+        get() = DownloadQueueManager.tasks
     private var currentTab: Tab = Tab.DOWNLOADS
+    private var queueFilter: QueueFilter = QueueFilter.ALL
+    private var filesCategory: String = "ALL"
+    private var filesSearchQuery: String = ""
+    private val queueUiListener: (Boolean) -> Unit = { force ->
+        renderTasks(force = force)
+        if (force && currentTab == Tab.FILES) {
+            renderSavedFiles()
+        }
+    }
+
+    private enum class QueueFilter { ALL, ACTIVE, PAUSED, COMPLETED, FAILED }
 
     private lateinit var standaloneView: LinearLayout
     private lateinit var headerBar: LinearLayout
@@ -256,7 +270,8 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        loadPersistedTasks()
+        DownloadQueueManager.ensureLoaded(applicationContext)
+        DownloadQueueManager.registerUiListener(queueUiListener)
         loadBrowserBookmarks()
         loadBrowserHistory()
         switchTab(Tab.DOWNLOADS)
@@ -297,8 +312,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        DownloadQueueManager.registerUiListener(queueUiListener)
         renderTasks(force = true)
+        if (currentTab == Tab.FILES) renderSavedFiles()
         window.decorView.postDelayed({ checkClipboardForLinkBanner() }, 280L)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Save checkpoint & ensure ForegroundService stays active when swiping away / backgrounding
+        DownloadQueueManager.persistTasks(applicationContext)
+        DownloadQueueManager.syncForegroundNotification(applicationContext)
     }
 
     private fun updateHeaderEngineBadge(ok: Boolean = true) {
@@ -318,6 +342,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        DownloadQueueManager.unregisterUiListener(queueUiListener)
         super.onDestroy()
         uiScope.cancel()
     }
@@ -1628,92 +1653,59 @@ class MainActivity : AppCompatActivity() {
             resumeCapability = initialResumeCapability,
             resumeDetail = initialResumeDetail
         )
-        tasks.add(0, task)
-        persistTasks()
+        DownloadQueueManager.enqueue(this, task, autoPump = !wifiBlocked)
         switchTab(Tab.DOWNLOADS)
         renderTasks(force = true)
+        maybeOfferUnrestrictedBackgroundPrompt()
         if (wifiBlocked) {
             Toast.makeText(this, "Queued as Paused (Wi-Fi Only mode active)", Toast.LENGTH_LONG).show()
-        } else {
-            pumpDownloadQueue()
         }
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun requestUnrestrictedBackgroundAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        runCatching {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        }.onFailure {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        }
+    }
+
+    private fun maybeOfferUnrestrictedBackgroundPrompt() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        if (isIgnoringBatteryOptimizations()) return
+        if (prefs().getBoolean("prompted_bg_battery_opt", false)) return
+        prefs().edit().putBoolean("prompted_bg_battery_opt", true).apply()
+        Toast.makeText(
+            this,
+            "Tip: Allow Unrestricted Background usage so Android never freezes downloads when swiping Kestrel!",
+            Toast.LENGTH_LONG
+        ).show()
+        requestUnrestrictedBackgroundAccess()
     }
 
     private fun pauseDownloadTask(task: DownloadTask) {
-        if (task.state !in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)) return
-        task.state = DownloadState.PAUSED
-        task.speedBytesPerSec = 0L
-        task.speedText = ""
-        task.etaSeconds = -1L
-        task.statusLine = "Paused · Tap ▶ Resume to continue"
-        StandaloneEngine.pauseDownload(task.id)
-        persistTasks()
-        renderTasks(force = true)
-        syncForegroundNotification()
-        pumpDownloadQueue()
+        DownloadQueueManager.pauseTask(this, task)
     }
 
     private fun resumeDownloadTask(task: DownloadTask) {
-        if (task.state != DownloadState.PAUSED) return
-        task.errorMessage = null
-        task.state = DownloadState.QUEUED
-        task.statusLine = if (task.downloadedBytes > 0L) {
-            "Resuming from ${StandaloneEngine.formatBytes(task.downloadedBytes)}…"
-        } else {
-            "Waiting in queue…"
-        }
-        persistTasks()
-        renderTasks(force = true)
-        pumpDownloadQueue()
+        DownloadQueueManager.resumeTask(this, task)
     }
-
-    private val runningWorkerIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     private fun pumpDownloadQueue() {
-        val maxConc = getSavedMaxConcurrent().coerceIn(1, 6)
-        while (runningWorkerIds.size < maxConc) {
-            val next = tasks.firstOrNull {
-                it.state == DownloadState.QUEUED && !runningWorkerIds.contains(it.id)
-            } ?: break
-            runningWorkerIds.add(next.id)
-            launchDownloadTaskWorker(next)
-        }
-    }
-
-    private fun launchDownloadTaskWorker(task: DownloadTask) {
-        syncForegroundNotification()
-        uiScope.launch {
-            try {
-                StandaloneEngine.runDownload(this@MainActivity, task) {
-                    val now = System.currentTimeMillis()
-                    val settled = task.state in setOf(
-                        DownloadState.PAUSED,
-                        DownloadState.COMPLETE,
-                        DownloadState.ERROR,
-                        DownloadState.CANCELED
-                    )
-                    if (now - lastRenderMs >= 260 || settled) {
-                        lastRenderMs = now
-                        runOnUiThread {
-                            renderTasks(force = settled)
-                            if (settled) persistTasks()
-                        }
-                    }
-                    if (now - lastNotifMs >= 800 || settled) {
-                        lastNotifMs = now
-                        runOnUiThread { syncForegroundNotification() }
-                    }
-                }
-            } finally {
-                runningWorkerIds.remove(task.id)
-                runOnUiThread {
-                    renderTasks(force = true)
-                    persistTasks()
-                    syncForegroundNotification()
-                    pumpDownloadQueue()
-                }
-            }
-        }
+        DownloadQueueManager.pumpQueue(this)
     }
 
     // =========================================================================
@@ -1939,6 +1931,37 @@ class MainActivity : AppCompatActivity() {
             "Auto-pause new downloads when on mobile data to prevent cellular overages",
             chosenWifiOnly
         ) { chosenWifiOnly = it })
+
+        // Background Unrestricted Mode Card (prevents OEM Doze / Swipe freeze)
+        val bgOk = isIgnoringBatteryOptimizations()
+        val bgCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedRect("#101625", dp(13), if (bgOk) "#3384E6D0" else "#4DFFD580")
+            setPadding(dp(13), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
+        }
+        val bgTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
+        }
+        bgTextCol.addView(TextView(this).apply {
+            text = if (bgOk) "🛡 Unrestricted Background Engine: Active" else "⚠ Background Battery Protection: Restricted"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor(if (bgOk) "#9AF5E1" else "#FFD580"))
+        })
+        bgTextCol.addView(TextView(this).apply {
+            text = "Keeps downloads running smoothly when Kestrel is swiped away or screen is locked"
+            textSize = 11f
+            setTextColor(Color.parseColor("#8A94B0"))
+            setPadding(0, dp(2), 0, 0)
+        })
+        bgCard.addView(bgTextCol)
+        bgCard.addView(smallActionBtn(if (bgOk) "✓ Enabled" else "Allow", if (bgOk) "#84E6D0" else "#FFD580") {
+            requestUnrestrictedBackgroundAccess()
+        })
+        root.addView(bgCard)
 
         root.addView(buildSettingsToggleRow(
             "📋 Smart Clipboard Link Banner",
@@ -2677,80 +2700,146 @@ class MainActivity : AppCompatActivity() {
         val taskId: String,
         var renderedState: DownloadState,
         val titleTv: TextView,
+        val pctPillTv: TextView,
         val availTv: TextView,
         val resTv: TextView,
         val metaTv: TextView,
+        val speedEtaTv: TextView,
         val progressBar: ProgressBar?
     )
 
     private var lastQueueStructureKey: String = ""
     private val activeTaskCardMap = HashMap<String, TaskCardRefs>()
 
+    private fun formatTaskPercentBadge(task: DownloadTask): String {
+        return when (task.state) {
+            DownloadState.COMPLETE -> "100%"
+            DownloadState.MERGING -> "99.5%"
+            DownloadState.ERROR -> "ERR"
+            DownloadState.CANCELED -> "STOP"
+            DownloadState.QUEUED, DownloadState.FETCHING -> {
+                if (task.progress > 0f) "${"%.1f".format(task.progress.coerceIn(0f, 100f))}%" else "WAIT"
+            }
+            DownloadState.PAUSED -> "${"%.1f".format(task.progress.coerceIn(0f, 100f))}%"
+            DownloadState.DOWNLOADING -> {
+                val p = when {
+                    task.progress > 0f -> task.progress
+                    task.totalBytes > 0L && task.downloadedBytes > 0L ->
+                        ((task.downloadedBytes * 100.0) / task.totalBytes).toFloat()
+                    else -> 0f
+                }.coerceIn(0f, 99.9f)
+                "${"%.1f".format(p)}%"
+            }
+        }
+    }
+
     private fun buildTaskMetaText(task: DownloadTask): String {
-        val metaParts = mutableListOf<String>()
+        val sizeSummary = when {
+            task.totalBytes > 0L && task.downloadedBytes > 0L ->
+                "${StandaloneEngine.formatBytes(task.downloadedBytes)} / ${StandaloneEngine.formatBytes(task.totalBytes)}"
+            task.totalBytes > 0L -> "Total ${StandaloneEngine.formatBytes(task.totalBytes)}"
+            task.downloadedBytes > 0L -> "${StandaloneEngine.formatBytes(task.downloadedBytes)} downloaded"
+            else -> ""
+        }
+        return when (task.state) {
+            DownloadState.QUEUED, DownloadState.FETCHING -> buildList {
+                add(task.statusLine.ifBlank { "Starting…" })
+                if (sizeSummary.isNotEmpty()) add(sizeSummary)
+            }.joinToString("  ·  ")
+            DownloadState.DOWNLOADING -> buildList {
+                if (sizeSummary.isNotEmpty()) add(sizeSummary) else add(task.statusLine.ifBlank { "Downloading stream…" })
+                if (task.peersText.isNotBlank()) add(task.peersText)
+                if (task.streamIndex > 1 && task.kind == TaskKind.MEDIA) add("Stream ${task.streamIndex}/2")
+            }.joinToString("  ·  ")
+            DownloadState.PAUSED -> buildList {
+                add(task.statusLine.takeIf { it.contains("Wi-Fi", true) } ?: "⏸ Paused")
+                if (sizeSummary.isNotEmpty()) add(sizeSummary)
+            }.joinToString("  ·  ")
+            DownloadState.MERGING -> buildList {
+                add(task.statusLine.ifBlank { "⚡ Merging Video + Audio with FFmpeg…" })
+                if (sizeSummary.isNotEmpty()) add(sizeSummary)
+            }.joinToString("  ·  ")
+            DownloadState.COMPLETE -> {
+                val finalSz = task.outputPath?.let { File(it).takeIf { f -> f.exists() }?.length() }
+                    ?: task.totalBytes
+                buildList {
+                    if (finalSz > 0L) add(StandaloneEngine.formatBytes(finalSz))
+                    add("✓ Saved to Kestrel")
+                }.joinToString("  ·  ")
+            }
+            DownloadState.ERROR -> task.errorMessage ?: "Download failed"
+            DownloadState.CANCELED -> "Canceled"
+        }
+    }
+
+    private fun buildTaskSpeedEtaText(task: DownloadTask): String {
         val liveSpeedLabel = when {
             task.speedBytesPerSec > 0L -> "${StandaloneEngine.formatBytes(task.speedBytesPerSec)}/s"
             task.speedText.isNotBlank() -> task.speedText
             else -> ""
         }
-        val sizeSummary = when {
-            task.totalBytes > 0L && task.downloadedBytes > 0L ->
-                "${StandaloneEngine.formatBytes(task.downloadedBytes)} / ${StandaloneEngine.formatBytes(task.totalBytes)}"
-            task.totalBytes > 0L -> StandaloneEngine.formatBytes(task.totalBytes)
-            task.downloadedBytes > 0L -> StandaloneEngine.formatBytes(task.downloadedBytes)
+        return when (task.state) {
+            DownloadState.DOWNLOADING -> buildList {
+                if (liveSpeedLabel.isNotBlank()) add("⬇ $liveSpeedLabel") else add("⬇ Connecting…")
+                if (task.etaSeconds > 0) add("ETA ${formatEta(task.etaSeconds)}")
+            }.joinToString("  ·  ")
+            DownloadState.MERGING -> "⚡ FFmpeg Muxing"
+            DownloadState.PAUSED -> "Tap ▶ Resume"
+            DownloadState.QUEUED, DownloadState.FETCHING -> "⏳ Queued"
             else -> ""
         }
-        when (task.state) {
-            DownloadState.QUEUED, DownloadState.FETCHING -> {
-                metaParts.add(task.statusLine.ifBlank { "Starting…" })
-                if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
-            }
-            DownloadState.DOWNLOADING -> {
-                metaParts.add("${"%.1f".format(task.progress)}%")
-                if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
-                if (liveSpeedLabel.isNotBlank()) metaParts.add("⬇ $liveSpeedLabel")
-                if (task.peersText.isNotBlank()) metaParts.add(task.peersText)
-                if (task.etaSeconds > 0) metaParts.add("ETA ${formatEta(task.etaSeconds)}")
-            }
-            DownloadState.PAUSED -> {
-                metaParts.add(task.statusLine.takeIf { it.contains("Wi-Fi", true) } ?: "⏸ Paused (${"%.1f".format(task.progress)}%)")
-                if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
-                metaParts.add("Ready to Resume")
-            }
-            DownloadState.MERGING -> {
-                metaParts.add(task.statusLine)
-                if (sizeSummary.isNotEmpty()) metaParts.add(sizeSummary)
-            }
-            DownloadState.COMPLETE -> {
-                val finalSz = task.outputPath?.let { File(it).takeIf { f -> f.exists() }?.length() }
-                    ?: task.totalBytes
-                if (finalSz > 0L) metaParts.add(StandaloneEngine.formatBytes(finalSz))
-                metaParts.add("✓ Saved to Kestrel")
-            }
-            DownloadState.ERROR -> metaParts.add(task.errorMessage ?: "Download failed")
-            DownloadState.CANCELED -> metaParts.add("Canceled")
+    }
+
+    private fun matchesQueueFilter(task: DownloadTask): Boolean {
+        return when (queueFilter) {
+            QueueFilter.ALL -> true
+            QueueFilter.ACTIVE -> task.state in setOf(
+                DownloadState.QUEUED,
+                DownloadState.FETCHING,
+                DownloadState.DOWNLOADING,
+                DownloadState.MERGING
+            )
+            QueueFilter.PAUSED -> task.state == DownloadState.PAUSED
+            QueueFilter.COMPLETED -> task.state == DownloadState.COMPLETE
+            QueueFilter.FAILED -> task.state in setOf(DownloadState.ERROR, DownloadState.CANCELED)
         }
-        return metaParts.joinToString("  ·  ")
     }
 
     private fun renderTasks(force: Boolean = false) {
         updateLiveSpeedAndSizeMeter()
         if (!force && currentTab != Tab.DOWNLOADS) return
 
-        val structureKey = tasks.joinToString("|") { "${it.id}:${it.state.name}:${it.availability.name}:${it.resumeCapability.name}" }
+        val visibleTasks = tasks.filter { matchesQueueFilter(it) }
+        val bgOptOk = isIgnoringBatteryOptimizations()
+        val structureKey = "$queueFilter|$bgOptOk|" + visibleTasks.joinToString("|") {
+            "${it.id}:${it.state.name}:${it.availability.name}:${it.resumeCapability.name}"
+        }
 
-        // Fast-path: If task list & states haven't changed, update progress bars & text IN PLACE with zero view allocations!
-        if (!force && structureKey == lastQueueStructureKey && tasks.isNotEmpty() && activeTaskCardMap.size == tasks.size) {
-            for (task in tasks) {
+        // Fast-path: If task list & states haven't changed, update percentage pills, progress bars & telemetry IN PLACE!
+        if (!force && structureKey == lastQueueStructureKey && visibleTasks.isNotEmpty() && activeTaskCardMap.size == visibleTasks.size) {
+            for (task in visibleTasks) {
                 val refs = activeTaskCardMap[task.id] ?: continue
                 if (refs.titleTv.text.toString() != task.title) refs.titleTv.text = task.title
+                refs.pctPillTv.text = formatTaskPercentBadge(task)
                 refs.metaTv.text = buildTaskMetaText(task)
+                val spdEta = buildTaskSpeedEtaText(task)
+                refs.speedEtaTv.text = spdEta
+                refs.speedEtaTv.visibility = if (spdEta.isEmpty()) View.GONE else View.VISIBLE
                 refs.progressBar?.let { bar ->
-                    val showIndeterminate = task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.MERGING) &&
+                    val showIndeterminate = task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING) &&
                         task.progress <= 0f && task.downloadedBytes <= 0L
                     if (bar.isIndeterminate != showIndeterminate) bar.isIndeterminate = showIndeterminate
                     if (!showIndeterminate) {
-                        bar.progress = (task.progress * 10f).toInt().coerceIn(0, 1000)
+                        val targetProg = when (task.state) {
+                            DownloadState.MERGING -> 995
+                            DownloadState.COMPLETE -> 1000
+                            else -> (task.progress * 10f).toInt().coerceIn(0, 1000)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            bar.setProgress(targetProg, true)
+                        } else {
+                            bar.progress = targetProg
+                        }
                     }
                 }
             }
@@ -2760,6 +2849,37 @@ class MainActivity : AppCompatActivity() {
         lastQueueStructureKey = structureKey
         activeTaskCardMap.clear()
         tasksListLayout.removeAllViews()
+
+        val activeTasks = tasks.filter {
+            it.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)
+        }
+        val pausedTasks = tasks.filter { it.state == DownloadState.PAUSED }
+        val completedTasks = tasks.filter { it.state == DownloadState.COMPLETE }
+        val failedTasks = tasks.filter { it.state in setOf(DownloadState.ERROR, DownloadState.CANCELED) }
+        val finishedTasks = completedTasks + failedTasks
+
+        // Background Unrestricted Guard Banner (when active downloads exist & Android battery saver might throttle)
+        if (!bgOptOk && (activeTasks.isNotEmpty() || pausedTasks.isNotEmpty())) {
+            val bgBanner = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundedRect("#1B2114", dp(13), "#4DFFD580")
+                setPadding(dp(12), dp(9), dp(10), dp(9))
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                    bottomMargin = dp(9)
+                }
+            }
+            bgBanner.addView(TextView(this).apply {
+                text = "🛡 Keep downloads alive when swiped away: Enable Unrestricted Background"
+                textSize = 11.5f
+                setTextColor(Color.parseColor("#FFE2A4"))
+                layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+            })
+            bgBanner.addView(smallActionBtn("Allow", "#9AF5E1") {
+                requestUnrestrictedBackgroundAccess()
+            })
+            tasksListLayout.addView(bgBanner)
+        }
 
         if (tasks.isEmpty()) {
             val emptyCard = LinearLayout(this).apply {
@@ -2778,7 +2898,8 @@ class MainActivity : AppCompatActivity() {
             emptyCard.addView(TextView(this).apply {
                 text = "• Tap '🌐 Browser' above for Full-Screen IDM on-video popup grabbing\n" +
                     "• 8K / 4K Videos, SponsorBlock & Audio (${getSavedAudioFormat().uppercase()}) across 1,800+ sites\n" +
-                    "• ${getSavedConnections()}× Multi-Connection Direct Files & Standalone BitTorrent"
+                    "• ${getSavedConnections()}× Multi-Connection Direct Files & Standalone BitTorrent\n" +
+                    "• True Background Engine — downloads continue even if swiped away!"
                 textSize = 12.5f
                 gravity = Gravity.CENTER
                 setLineSpacing(dp(3).toFloat(), 1f)
@@ -2803,15 +2924,48 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Global Queue Control Bar (Pause All / Resume All / Clear Finished) when applicable!
-        val activeTasks = tasks.filter {
-            it.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING)
+        // Queue Filter Strip (All | Active | Paused | Done | Failed)
+        val filterScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
         }
-        val pausedTasks = tasks.filter { it.state == DownloadState.PAUSED }
-        val finishedTasks = tasks.filter {
-            it.state in setOf(DownloadState.COMPLETE, DownloadState.CANCELED, DownloadState.ERROR)
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        if (activeTasks.size + pausedTasks.size > 0 || finishedTasks.size > 1) {
+        val filterDefs = listOf(
+            QueueFilter.ALL to "All (${tasks.size})",
+            QueueFilter.ACTIVE to "⬇ Active (${activeTasks.size})",
+            QueueFilter.PAUSED to "⏸ Paused (${pausedTasks.size})",
+            QueueFilter.COMPLETED to "✓ Done (${completedTasks.size})",
+            QueueFilter.FAILED to "⚠ Failed (${failedTasks.size})"
+        )
+        filterDefs.forEach { (flt, label) ->
+            val selected = queueFilter == flt
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor(if (selected) "#061C18" else "#9AA5C4"))
+                background = if (selected) {
+                    horizontalGradient("#9AF5E1", "#65D6F2", dp(999))
+                } else {
+                    roundedRect("#111726", dp(999), "#20FFFFFF")
+                }
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    queueFilter = flt
+                    renderTasks(force = true)
+                }
+            }
+            filterRow.addView(chip)
+        }
+        filterScroll.addView(filterRow)
+        tasksListLayout.addView(filterScroll)
+
+        // Global Queue Control Bar (Pause All / Resume All / Retry Failed / Clear Done)
+        if (activeTasks.isNotEmpty() || pausedTasks.isNotEmpty() || finishedTasks.isNotEmpty()) {
             val queueControlBar = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -2822,9 +2976,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val summaryLabel = buildList {
-                if (activeTasks.isNotEmpty()) add("${activeTasks.size} Active (max ${getSavedMaxConcurrent()})")
+                if (activeTasks.isNotEmpty()) add("${activeTasks.size} Active")
                 if (pausedTasks.isNotEmpty()) add("${pausedTasks.size} Paused")
-                if (finishedTasks.isNotEmpty()) add("${finishedTasks.size} Done")
+                if (completedTasks.isNotEmpty()) add("${completedTasks.size} Saved")
+                if (failedTasks.isNotEmpty()) add("${failedTasks.size} Failed")
             }.joinToString(" · ")
             queueControlBar.addView(TextView(this).apply {
                 text = summaryLabel
@@ -2835,16 +2990,21 @@ class MainActivity : AppCompatActivity() {
             })
             if (activeTasks.isNotEmpty()) {
                 queueControlBar.addView(smallActionBtn("⏸ Pause All", "#FFD580") {
-                    activeTasks.forEach { pauseDownloadTask(it) }
+                    DownloadQueueManager.pauseAll(this)
                 })
             }
             if (pausedTasks.isNotEmpty()) {
                 queueControlBar.addView(smallActionBtn("▶ Resume All", "#9AF5E1") {
-                    pausedTasks.forEach { resumeDownloadTask(it) }
+                    DownloadQueueManager.resumeAll(this)
                 })
             }
-            if (finishedTasks.size > 1 && activeTasks.isEmpty() && pausedTasks.isEmpty()) {
-                queueControlBar.addView(smallActionBtn("Clear History", "#8A94B0") {
+            if (failedTasks.isNotEmpty() && activeTasks.isEmpty()) {
+                queueControlBar.addView(smallActionBtn("↻ Retry Failed", "#7CC4F5") {
+                    failedTasks.forEach { DownloadQueueManager.resumeTask(this, it) }
+                })
+            }
+            if (finishedTasks.isNotEmpty() && activeTasks.isEmpty()) {
+                queueControlBar.addView(smallActionBtn("Clear Done", "#8A94B0") {
                     tasks.removeAll(finishedTasks.toSet())
                     persistTasks()
                     renderTasks(force = true)
@@ -2853,11 +3013,23 @@ class MainActivity : AppCompatActivity() {
             tasksListLayout.addView(queueControlBar)
         }
 
-        for (task in tasks) {
+        if (visibleTasks.isEmpty()) {
+            tasksListLayout.addView(TextView(this).apply {
+                text = "No downloads in this filter right now."
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor("#7D87A3"))
+                setPadding(dp(16), dp(32), dp(16), dp(32))
+            })
+            return
+        }
+
+        for (task in visibleTasks) {
             val borderHex = when (task.state) {
                 DownloadState.ERROR -> "#4DF88BA0"
                 DownloadState.PAUSED -> "#4DFFD580"
                 DownloadState.COMPLETE -> "#3884E6D0"
+                DownloadState.DOWNLOADING, DownloadState.MERGING -> "#4D65D6F2"
                 else -> "#24FFFFFF"
             }
             val card = LinearLayout(this).apply {
@@ -2895,6 +3067,24 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
             }
 
+            // Prominent Live Percentage Counter Badge!
+            val pctColor = when (task.state) {
+                DownloadState.COMPLETE -> "#9AF5E1"
+                DownloadState.PAUSED -> "#FFD580"
+                DownloadState.ERROR, DownloadState.CANCELED -> "#F88BA0"
+                else -> "#65D6F2"
+            }
+            val pctPillTv = TextView(this).apply {
+                text = formatTaskPercentBadge(task)
+                textSize = 12.5f
+                typeface = Typeface.MONOSPACE
+                setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
+                setTextColor(Color.parseColor(pctColor))
+                background = roundedRect("#162235", dp(8), "#2EFFFFFF")
+                setPadding(dp(9), dp(4), dp(9), dp(4))
+                layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+            }
+
             val badgeLabel = when {
                 task.kind == TaskKind.TORRENT -> "TORRENT"
                 task.kind == TaskKind.DIRECT -> "DIRECT"
@@ -2916,9 +3106,10 @@ class MainActivity : AppCompatActivity() {
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor(badgeColor))
                 background = roundedRect("#1F84E6D0", dp(7))
-                setPadding(dp(8), dp(3), dp(8), dp(3))
+                setPadding(dp(8), dp(4), dp(8), dp(4))
             }
             topRow.addView(titleTv)
+            topRow.addView(pctPillTv)
             topRow.addView(badgeTv)
             card.addView(topRow)
 
@@ -2998,20 +3189,38 @@ class MainActivity : AppCompatActivity() {
             statusCapRow.addView(resTv)
             card.addView(statusCapRow)
 
+            // Split telemetry row: Left = Downloaded/Total Size + Stream/Peers, Right = Live Speed + ETA!
+            val telemetryRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(7), 0, dp(7))
+            }
             val metaTv = TextView(this).apply {
                 text = buildTaskMetaText(task)
                 textSize = 12f
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
                 setTextColor(
                     when (task.state) {
                         DownloadState.ERROR -> Color.parseColor("#F88BA0")
                         DownloadState.PAUSED -> Color.parseColor("#FFD580")
                         DownloadState.COMPLETE -> Color.parseColor("#9AF5E1")
-                        else -> Color.parseColor("#9AA5C4")
+                        else -> Color.parseColor("#B6C2DF")
                     }
                 )
-                setPadding(0, dp(6), 0, dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
             }
-            card.addView(metaTv)
+            val spdEtaStr = buildTaskSpeedEtaText(task)
+            val speedEtaTv = TextView(this).apply {
+                text = spdEtaStr
+                visibility = if (spdEtaStr.isEmpty()) View.GONE else View.VISIBLE
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#84E6D0"))
+            }
+            telemetryRow.addView(metaTv)
+            telemetryRow.addView(speedEtaTv)
+            card.addView(telemetryRow)
 
             var barRef: ProgressBar? = null
             if (task.state in setOf(
@@ -3024,11 +3233,14 @@ class MainActivity : AppCompatActivity() {
             ) {
                 val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                     max = 1000
-                    val showIndeterminate = task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.MERGING) &&
+                    val showIndeterminate = task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING) &&
                         task.progress <= 0f && task.downloadedBytes <= 0L
                     isIndeterminate = showIndeterminate
                     if (!showIndeterminate) {
-                        progress = (task.progress * 10f).toInt().coerceIn(0, 1000)
+                        progress = when (task.state) {
+                            DownloadState.MERGING -> 995
+                            else -> (task.progress * 10f).toInt().coerceIn(0, 1000)
+                        }
                     }
                     val tintHex = if (task.state == DownloadState.PAUSED) "#FFD580" else "#84E6D0"
                     progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(tintHex))
@@ -3036,24 +3248,31 @@ class MainActivity : AppCompatActivity() {
                     progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#26FFFFFF"))
                 }
                 barRef = bar
-                card.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(7)).apply { bottomMargin = dp(8) })
+                card.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(8)).apply { bottomMargin = dp(9) })
             }
 
             activeTaskCardMap[task.id] = TaskCardRefs(
                 taskId = task.id,
                 renderedState = task.state,
                 titleTv = titleTv,
+                pctPillTv = pctPillTv,
                 availTv = availTv,
                 resTv = resTv,
                 metaTv = metaTv,
+                speedEtaTv = speedEtaTv,
                 progressBar = barRef
             )
 
-            // Action Buttons (Prominent ⏸ Pause, ▶ Resume, Cancel, Open, Share, Retry, Remove)
+            // Action Buttons (Prominent ⏸ Pause, ▶ Resume, Cancel, Open, Share, Copy URL, Retry, Remove)
             val actRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
             }
+            actRow.addView(smallActionBtn("🔗 Link", "#8A94B0") {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Download URL", task.url))
+                Toast.makeText(this, "Copied source link!", Toast.LENGTH_SHORT).show()
+            })
             if (task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING)) {
                 actRow.addView(smallActionBtn("⏸ Pause", "#FFD580") {
                     pauseDownloadTask(task)
@@ -3073,18 +3292,11 @@ class MainActivity : AppCompatActivity() {
                 )
             ) {
                 actRow.addView(smallActionBtn("✕ Cancel", "#F88BA0") {
-                    if (task.state == DownloadState.PAUSED) {
-                        task.state = DownloadState.CANCELED
-                        task.statusLine = "Canceled"
-                        persistTasks()
-                        renderTasks(force = true)
-                    } else {
-                        StandaloneEngine.cancelDownload(task.id)
-                    }
+                    DownloadQueueManager.cancelTask(this, task)
                 })
             }
             if (task.state == DownloadState.COMPLETE && !task.outputPath.isNullOrBlank()) {
-                actRow.addView(smallActionBtn("Open File", "#84E6D0") {
+                actRow.addView(smallActionBtn("▶ Open", "#84E6D0") {
                     openLocalFile(File(task.outputPath!!))
                 })
                 actRow.addView(smallActionBtn("Share", "#7CC4F5") {
@@ -3099,26 +3311,31 @@ class MainActivity : AppCompatActivity() {
                 })
             }
             if (task.state in setOf(DownloadState.ERROR, DownloadState.CANCELED)) {
-                actRow.addView(smallActionBtn("Retry", "#7CC4F5") {
-                    tasks.remove(task)
-                    enqueueStandaloneDownload(
-                        url = task.url,
-                        title = task.title,
-                        kind = task.kind,
-                        quality = task.quality,
-                        audioOnly = task.audioOnly,
-                        downloadDir = task.downloadDir,
-                        localTorrentPath = task.localTorrentPath,
-                        mirrorUrls = task.mirrorUrls,
-                        extraTrackers = task.extraTrackers,
-                        refererUrl = task.refererUrl,
-                        customCookies = task.customCookies,
-                        clipStart = task.clipStart,
-                        clipEnd = task.clipEnd,
-                        embedSubtitles = task.embedSubtitles,
-                        thumbnailUrl = task.thumbnailUrl,
-                        initialTotalBytes = task.totalBytes
-                    )
+                actRow.addView(smallActionBtn("↻ Retry", "#7CC4F5") {
+                    if (task.downloadedBytes > 0L && task.state == DownloadState.ERROR) {
+                        // Resume in-place keeping already downloaded .part/.aria2 bytes!
+                        DownloadQueueManager.resumeTask(this, task)
+                    } else {
+                        tasks.remove(task)
+                        enqueueStandaloneDownload(
+                            url = task.url,
+                            title = task.title,
+                            kind = task.kind,
+                            quality = task.quality,
+                            audioOnly = task.audioOnly,
+                            downloadDir = task.downloadDir,
+                            localTorrentPath = task.localTorrentPath,
+                            mirrorUrls = task.mirrorUrls,
+                            extraTrackers = task.extraTrackers,
+                            refererUrl = task.refererUrl,
+                            customCookies = task.customCookies,
+                            clipStart = task.clipStart,
+                            clipEnd = task.clipEnd,
+                            embedSubtitles = task.embedSubtitles,
+                            thumbnailUrl = task.thumbnailUrl,
+                            initialTotalBytes = task.totalBytes
+                        )
+                    }
                 })
             }
             if (task.state in setOf(DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED)) {
@@ -3133,51 +3350,166 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun classifySavedFileCategory(file: File): Pair<String, String> {
+        val ext = file.extension.lowercase()
+        return when (ext) {
+            in setOf("mp4", "mkv", "webm", "mov", "avi", "flv", "ts") -> "VIDEO" to "🎬"
+            in setOf("mp3", "m4a", "flac", "wav", "ogg", "opus", "aac") -> "AUDIO" to "🎵"
+            in setOf("apk", "xapk", "apks") -> "APK" to "📦"
+            in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "img") -> "ARCHIVE" to "🗜"
+            in setOf("pdf", "epub", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv") -> "DOCS" to "📄"
+            in setOf("jpg", "jpeg", "png", "webp", "gif", "heic") -> "IMAGE" to "🖼"
+            else -> "OTHER" to "📁"
+        }
+    }
+
     private fun renderSavedFiles() {
         filesListLayout.removeAllViews()
         val dir = File(getSavedDownloadDir())
-        val files = dir.walkTopDown()
-            .maxDepth(2)
-            .filter {
-                it.isFile &&
-                    !it.name.endsWith(".part") &&
-                    !it.name.endsWith(".ytdl") &&
-                    !it.name.endsWith(".aria2")
-            }
-            .sortedByDescending { it.lastModified() }
-            .toList()
+        val allFiles = if (dir.exists()) {
+            dir.walkTopDown()
+                .maxDepth(3)
+                .filter {
+                    it.isFile &&
+                        !it.name.endsWith(".part") &&
+                        !it.name.endsWith(".ytdl") &&
+                        !it.name.endsWith(".aria2") &&
+                        !it.name.endsWith(".temp")
+                }
+                .sortedByDescending { it.lastModified() }
+                .toList()
+        } else {
+            emptyList()
+        }
 
-        filesListLayout.addView(TextView(this).apply {
+        // Storage Summary Card
+        val totalUsedBytes = allFiles.sumOf { it.length() }
+        val freeDiskBytes = runCatching {
+            val target = if (dir.exists()) dir else Environment.getExternalStorageDirectory()
+            android.os.StatFs(target.absolutePath).availableBytes
+        }.getOrDefault(0L)
+
+        val storageCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = gradientCard("#121A2B", "#0C111E", dp(16), "#2E84E6D0")
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        storageCard.addView(TextView(this).apply {
             text = "📁 ${dir.absolutePath}"
             textSize = 11.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.MIDDLE
             setTextColor(Color.parseColor("#84E6D0"))
-            setPadding(dp(4), dp(2), dp(4), dp(12))
         })
+        storageCard.addView(TextView(this).apply {
+            val freeTxt = if (freeDiskBytes > 0L) "  ·  ${StandaloneEngine.formatBytes(freeDiskBytes)} Free" else ""
+            text = "${allFiles.size} Saved Files  ·  ${StandaloneEngine.formatBytes(totalUsedBytes)} Used$freeTxt"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F4F7FF"))
+            setPadding(0, dp(4), 0, 0)
+        })
+        filesListLayout.addView(storageCard)
 
-        if (files.isEmpty()) {
+        // Instant Search Bar
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
+        }
+        val searchBox = styledInput(filesSearchQuery, "🔍 Search downloaded files…").apply {
+            setSingleLine(true)
+        }
+        val searchGoBtn = smallActionBtn("Filter", "#9AF5E1") {
+            filesSearchQuery = searchBox.text.toString().trim()
+            renderSavedFiles()
+        }
+        searchBox.setOnEditorActionListener { _, _, _ ->
+            filesSearchQuery = searchBox.text.toString().trim()
+            renderSavedFiles()
+            true
+        }
+        searchRow.addView(searchBox, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        searchRow.addView(searchGoBtn)
+        if (filesSearchQuery.isNotEmpty()) {
+            searchRow.addView(smallActionBtn("✕", "#F88BA0") {
+                filesSearchQuery = ""
+                renderSavedFiles()
+            })
+        }
+        filesListLayout.addView(searchRow)
+
+        // Category Filter Chips (All | Video | Audio | APK | Archive | Docs)
+        val catScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        val catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cats = listOf(
+            "ALL" to "All (${allFiles.size})",
+            "VIDEO" to "🎬 Video",
+            "AUDIO" to "🎵 Audio",
+            "APK" to "📦 APKs",
+            "ARCHIVE" to "🗜 Archives",
+            "DOCS" to "📄 Docs"
+        )
+        cats.forEach { (code, label) ->
+            val sel = filesCategory == code
+            catRow.addView(TextView(this).apply {
+                text = label
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor(if (sel) "#061C18" else "#9AA5C4"))
+                background = if (sel) horizontalGradient("#9AF5E1", "#65D6F2", dp(999)) else roundedRect("#111726", dp(999), "#20FFFFFF")
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    filesCategory = code
+                    renderSavedFiles()
+                }
+            })
+        }
+        catScroll.addView(catRow)
+        filesListLayout.addView(catScroll)
+
+        val filtered = allFiles.filter { f ->
+            val (cat, _) = classifySavedFileCategory(f)
+            val catOk = filesCategory == "ALL" || cat == filesCategory
+            val qOk = filesSearchQuery.isBlank() || f.name.contains(filesSearchQuery, ignoreCase = true)
+            catOk && qOk
+        }
+
+        if (filtered.isEmpty()) {
             filesListLayout.addView(TextView(this).apply {
-                text = "No finished files in ${dir.absolutePath} yet."
+                text = if (allFiles.isEmpty()) "No finished files in ${dir.absolutePath} yet." else "No matching files found."
                 textSize = 13.5f
                 setTextColor(Color.parseColor("#7D87A3"))
                 gravity = Gravity.CENTER
-                setPadding(dp(20), dp(40), dp(20), dp(40))
+                setPadding(dp(20), dp(36), dp(20), dp(36))
             })
             return
         }
 
-        for (file in files) {
-            val row = LinearLayout(this).apply {
+        val sdf = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.US)
+        for (file in filtered) {
+            val (_, icon) = classifySavedFileCategory(file)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = gradientCard("#131929", "#0E121E", dp(15), "#1FFFFFFF")
+                setPadding(dp(14), dp(12), dp(14), dp(11))
+                setOnClickListener { openLocalFile(file) }
+            }
+            val top = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = gradientCard("#131929", "#0E121E", dp(15), "#1FFFFFFF")
-                setPadding(dp(14), dp(12), dp(14), dp(12))
             }
             val infoCol = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
             }
             infoCol.addView(TextView(this).apply {
-                text = file.name
+                text = "$icon  ${file.name}"
                 textSize = 13.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#F4F7FF"))
@@ -3185,25 +3517,81 @@ class MainActivity : AppCompatActivity() {
                 ellipsize = TextUtils.TruncateAt.END
             })
             infoCol.addView(TextView(this).apply {
-                text = StandaloneEngine.formatBytes(file.length())
+                text = "${StandaloneEngine.formatBytes(file.length())}  ·  ${sdf.format(java.util.Date(file.lastModified()))}"
                 textSize = 11.5f
                 setTextColor(Color.parseColor("#7D87A3"))
+                setPadding(0, dp(3), 0, dp(8))
             })
+            top.addView(infoCol)
+            card.addView(top)
 
-            row.addView(infoCol)
-            row.addView(smallActionBtn("Open", "#84E6D0") { openLocalFile(file) })
-            row.addView(smallActionBtn("Share", "#7CC4F5") { shareLocalFile(file) })
-            row.addView(smallActionBtn("Hash", "#D6C6FF") { showFileHashVerifierDialog(file) })
-            row.addView(smallActionBtn("Del", "#F88BA0") {
+            val actRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+            }
+            actRow.addView(smallActionBtn("▶ Open", "#84E6D0") { openLocalFile(file) })
+            actRow.addView(smallActionBtn("Share", "#7CC4F5") { shareLocalFile(file) })
+            actRow.addView(smallActionBtn("Rename", "#FFD580") { showRenameFileDialog(file) })
+            actRow.addView(smallActionBtn("Hash", "#D6C6FF") { showFileHashVerifierDialog(file) })
+            actRow.addView(smallActionBtn("Del", "#F88BA0") {
                 file.delete()
                 renderSavedFiles()
             })
+            card.addView(actRow)
 
             filesListLayout.addView(
-                row,
+                card,
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
             )
         }
+    }
+
+    private fun showRenameFileDialog(file: File) {
+        if (!file.exists()) return
+        val sheet = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = gradientCard("#141B2D", "#0B0F1A", dp(24), "#3384E6D0")
+            setPadding(dp(20), dp(18), dp(20), dp(26))
+        }
+        root.addView(TextView(this).apply {
+            text = "✏ Rename Downloaded File"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#F4F7FF"))
+            setPadding(0, 0, 0, dp(12))
+        })
+        val nameIn = styledInput(file.name, "New file name…").apply { setSingleLine(true) }
+        root.addView(nameIn, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
+        val saveBtn = Button(this).apply {
+            text = "Save New Name"
+            isAllCaps = false
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#061C18"))
+            background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(13))
+            setOnClickListener {
+                val raw = StandaloneEngine.sanitizeFileName(nameIn.text.toString().trim(), "")
+                if (raw.isNotEmpty()) {
+                    val finalName = if (raw.contains('.') || file.extension.isEmpty()) raw else "$raw.${file.extension}"
+                    val dest = File(file.parentFile, finalName)
+                    if (file.renameTo(dest)) {
+                        tasks.filter { it.outputPath == file.absolutePath }.forEach {
+                            it.outputPath = dest.absolutePath
+                            it.title = dest.name
+                        }
+                        persistTasks()
+                        sheet.dismiss()
+                        renderSavedFiles()
+                        Toast.makeText(this@MainActivity, "Renamed to ${dest.name}", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this@MainActivity, "Could not rename file", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+        root.addView(saveBtn, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        sheet.setContentView(root)
+        sheet.show()
     }
 
     private fun shareLocalFile(file: File) {
@@ -5592,53 +5980,31 @@ class MainActivity : AppCompatActivity() {
         val sumSpeed = active.sumOf { it.speedBytesPerSec }
         val sumDone = active.sumOf { it.downloadedBytes }
         val sumTotal = active.sumOf { it.totalBytes }
+        val avgPct = if (active.all { it.totalBytes > 0L } && sumTotal > 0L) {
+            ((sumDone * 100.0) / sumTotal).toFloat().coerceIn(0f, 99.9f)
+        } else {
+            active.map { it.progress.coerceIn(0f, 100f) }.average().toFloat()
+        }
+        val pctPart = "${"%.1f".format(avgPct)}%"
 
         liveMeterSpeedTv.text = if (sumSpeed > 0L) {
-            "⬇ ${StandaloneEngine.formatBytes(sumSpeed)}/s"
+            "⬇ ${StandaloneEngine.formatBytes(sumSpeed)}/s  ·  $pctPart"
         } else if (active.any { it.state == DownloadState.MERGING }) {
-            "⚡ Merging FFmpeg…"
+            "⚡ Merging FFmpeg…  ·  99.5%"
         } else {
-            "⬇ Connecting…"
+            "⬇ Connecting…  ·  $pctPart"
         }
 
         val sizePart = when {
-            sumTotal > 0L -> "${StandaloneEngine.formatBytes(sumDone)} / ${StandaloneEngine.formatBytes(sumTotal)} Total"
+            sumTotal > 0L && sumDone > 0L -> "${StandaloneEngine.formatBytes(sumDone)} / ${StandaloneEngine.formatBytes(sumTotal)}"
             sumDone > 0L -> "${StandaloneEngine.formatBytes(sumDone)} Downloaded"
-            else -> "Calculating total size…"
+            else -> "Preparing streams…"
         }
         liveMeterTotalsTv.text = "${active.size} active  ·  $sizePart"
     }
 
     private fun syncForegroundNotification() {
-        val active = tasks.filter {
-            it.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)
-        }
-        if (active.isEmpty()) {
-            DownloadForegroundService.stop(this)
-            return
-        }
-        val sumSpeed = active.sumOf { it.speedBytesPerSec }
-        val sumDone = active.sumOf { it.downloadedBytes }
-        val sumTotal = active.sumOf { it.totalBytes }
-        val avgProgress = if (sumTotal > 0L) {
-            ((sumDone * 100L) / sumTotal).toInt().coerceIn(0, 100)
-        } else {
-            active.map { it.progress }.average().toInt().coerceIn(0, 100)
-        }
-        val title = if (active.size == 1) {
-            active.first().title
-        } else {
-            "Downloading ${active.size} files"
-        }
-        val sizeText = if (sumTotal > 0L) {
-            "${StandaloneEngine.formatBytes(sumDone)} / ${StandaloneEngine.formatBytes(sumTotal)}"
-        } else if (sumDone > 0L) {
-            StandaloneEngine.formatBytes(sumDone)
-        } else {
-            "$avgProgress%"
-        }
-        val spdText = if (sumSpeed > 0L) " · ${StandaloneEngine.formatBytes(sumSpeed)}/s" else ""
-        DownloadForegroundService.update(this, title, "$sizeText$spdText", avgProgress)
+        DownloadQueueManager.syncForegroundNotification(this)
     }
 
     private fun formatEta(sec: Long): String {
@@ -5715,121 +6081,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun persistTasks() {
-        runCatching {
-            val arr = JSONArray()
-            tasks.take(60).forEach { t ->
-                val persistedState = when (t.state) {
-                    DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED, DownloadState.PAUSED -> t.state.name
-                    else -> DownloadState.PAUSED.name // Interrupted active downloads safely recover as PAUSED!
-                }
-                val obj = JSONObject().apply {
-                    put("id", t.id)
-                    put("url", t.url)
-                    put("title", t.title)
-                    put("kind", t.kind.name)
-                    put("quality", t.quality)
-                    put("audioOnly", t.audioOnly)
-                    put("audioFormat", t.audioFormat)
-                    put("container", t.container)
-                    put("connections", t.connections)
-                    put("speedLimit", t.speedLimit)
-                    put("proxyUrl", t.proxyUrl)
-                    put("btMaxPeers", t.btMaxPeers)
-                    put("btSeedMinutes", t.btSeedMinutes)
-                    put("sponsorBlock", t.sponsorBlock)
-                    put("embedMetadata", t.embedMetadata)
-                    put("retriesCount", t.retriesCount)
-                    put("socketTimeoutSec", t.socketTimeoutSec)
-                    put("downloadDir", t.downloadDir)
-                    put("localTorrentPath", t.localTorrentPath ?: "")
-                    put("refererUrl", t.refererUrl ?: "")
-                    put("customCookies", t.customCookies ?: "")
-                    put("clipStart", t.clipStart ?: "")
-                    put("clipEnd", t.clipEnd ?: "")
-                    put("embedSubtitles", t.embedSubtitles)
-                    put("mirrorUrls", JSONArray(t.mirrorUrls))
-                    put("extraTrackers", JSONArray(t.extraTrackers))
-                    put("state", persistedState)
-                    put("progress", if (t.state == DownloadState.COMPLETE) 100.0 else t.progress.toDouble())
-                    put("totalBytes", t.totalBytes)
-                    put("downloadedBytes", t.downloadedBytes)
-                    put("outputPath", t.outputPath ?: "")
-                    put("thumbnailUrl", t.thumbnailUrl ?: "")
-                    put("errorMessage", t.errorMessage ?: "")
-                    put("availability", t.availability.name)
-                    put("availabilityDetail", t.availabilityDetail)
-                    put("resumeCapability", t.resumeCapability.name)
-                    put("resumeDetail", t.resumeDetail)
-                }
-                arr.put(obj)
-            }
-            File(filesDir, "kestrel_tasks_history.json").writeText(arr.toString())
-        }
-    }
-
-    private fun loadPersistedTasks() {
-        runCatching {
-            val f = File(filesDir, "kestrel_tasks_history.json")
-            if (!f.exists()) return
-            val arr = JSONArray(f.readText())
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val savedState = runCatching { DownloadState.valueOf(o.optString("state")) }
-                    .getOrDefault(DownloadState.COMPLETE)
-                val outPath = o.optString("outputPath").takeIf { it.isNotBlank() }
-                val mirrors = mutableListOf<String>()
-                o.optJSONArray("mirrorUrls")?.let { ma ->
-                    for (j in 0 until ma.length()) ma.optString(j).takeIf { it.isNotBlank() }?.let { mirrors.add(it) }
-                }
-                val trackers = mutableListOf<String>()
-                o.optJSONArray("extraTrackers")?.let { ta ->
-                    for (j in 0 until ta.length()) ta.optString(j).takeIf { it.isNotBlank() }?.let { trackers.add(it) }
-                }
-                tasks.add(
-                    DownloadTask(
-                        id = o.optString("id", "hist_$i"),
-                        url = o.optString("url"),
-                        title = o.optString("title", "Saved Download"),
-                        kind = runCatching { TaskKind.valueOf(o.optString("kind")) }.getOrDefault(TaskKind.MEDIA),
-                        quality = o.optString("quality", "best"),
-                        audioOnly = o.optBoolean("audioOnly", false),
-                        audioFormat = o.optString("audioFormat", getSavedAudioFormat()),
-                        container = o.optString("container", getSavedContainer()),
-                        connections = o.optInt("connections", getSavedConnections()).coerceIn(1, 32),
-                        speedLimit = o.optString("speedLimit", getSavedSpeedLimit()),
-                        proxyUrl = o.optString("proxyUrl", getSavedProxyUrl()),
-                        btMaxPeers = o.optInt("btMaxPeers", getSavedBtMaxPeers()).coerceIn(20, 400),
-                        btSeedMinutes = o.optInt("btSeedMinutes", getSavedBtSeedMinutes()).coerceIn(0, 1440),
-                        sponsorBlock = o.optBoolean("sponsorBlock", getSponsorBlockEnabled()),
-                        embedMetadata = o.optBoolean("embedMetadata", getEmbedMetadataEnabled()),
-                        retriesCount = o.optInt("retriesCount", getSavedRetriesCount()).coerceIn(1, 30),
-                        socketTimeoutSec = o.optInt("socketTimeoutSec", getSavedSocketTimeoutSec()).coerceIn(5, 60),
-                        downloadDir = o.optString("downloadDir", StandaloneEngine.defaultDownloadDir),
-                        localTorrentPath = o.optString("localTorrentPath").takeIf { it.isNotBlank() },
-                        mirrorUrls = mirrors,
-                        extraTrackers = trackers,
-                        refererUrl = o.optString("refererUrl").takeIf { it.isNotBlank() },
-                        customCookies = o.optString("customCookies").takeIf { it.isNotBlank() },
-                        clipStart = o.optString("clipStart").takeIf { it.isNotBlank() },
-                        clipEnd = o.optString("clipEnd").takeIf { it.isNotBlank() },
-                        embedSubtitles = o.optBoolean("embedSubtitles", false),
-                        thumbnailUrl = o.optString("thumbnailUrl").takeIf { it.isNotBlank() },
-                        state = savedState,
-                        progress = o.optDouble("progress", if (savedState == DownloadState.COMPLETE) 100.0 else 0.0).toFloat(),
-                        totalBytes = o.optLong("totalBytes", 0L),
-                        downloadedBytes = o.optLong("downloadedBytes", 0L),
-                        outputPath = outPath,
-                        errorMessage = o.optString("errorMessage").takeIf { it.isNotBlank() },
-                        availability = runCatching { AvailabilityStatus.valueOf(o.optString("availability")) }
-                            .getOrDefault(AvailabilityStatus.AVAILABLE),
-                        availabilityDetail = o.optString("availabilityDetail", ""),
-                        resumeCapability = runCatching { ResumeCapability.valueOf(o.optString("resumeCapability")) }
-                            .getOrDefault(ResumeCapability.SUPPORTED),
-                        resumeDetail = o.optString("resumeDetail", "")
-                    )
-                )
-            }
-        }
+        DownloadQueueManager.persistTasks(this)
     }
 
     private fun getAdBlockEnabled(): Boolean = prefs().getBoolean(KEY_ADBLOCK, true)
