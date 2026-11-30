@@ -143,6 +143,13 @@ object DownloadQueueManager {
                         clipStart = o.optString("clipStart").takeIf { it.isNotBlank() },
                         clipEnd = o.optString("clipEnd").takeIf { it.isNotBlank() },
                         embedSubtitles = o.optBoolean("embedSubtitles", false),
+                        splitChapters = o.optBoolean("splitChapters", false),
+                        saveThumbnailFile = o.optBoolean("saveThumbnailFile", false),
+                        preferCodec = o.optString("preferCodec", "auto"),
+                        liveFromStart = o.optBoolean("liveFromStart", false),
+                        playlist = o.optBoolean("playlist", false),
+                        playlistItemsSpec = o.optString("playlistItemsSpec").takeIf { it.isNotBlank() },
+                        customHeaders = o.optString("customHeaders").takeIf { it.isNotBlank() },
                         thumbnailUrl = o.optString("thumbnailUrl").takeIf { it.isNotBlank() },
                         state = savedState,
                         progress = reconciledPct,
@@ -197,6 +204,13 @@ object DownloadQueueManager {
                     put("clipStart", t.clipStart ?: "")
                     put("clipEnd", t.clipEnd ?: "")
                     put("embedSubtitles", t.embedSubtitles)
+                    put("splitChapters", t.splitChapters)
+                    put("saveThumbnailFile", t.saveThumbnailFile)
+                    put("preferCodec", t.preferCodec)
+                    put("liveFromStart", t.liveFromStart)
+                    put("playlist", t.playlist)
+                    put("playlistItemsSpec", t.playlistItemsSpec ?: "")
+                    put("customHeaders", t.customHeaders ?: "")
                     put("mirrorUrls", JSONArray(t.mirrorUrls))
                     put("extraTrackers", JSONArray(t.extraTrackers))
                     put("state", persistedState)

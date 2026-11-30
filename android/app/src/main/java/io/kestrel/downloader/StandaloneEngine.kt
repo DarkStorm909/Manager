@@ -97,6 +97,12 @@ data class DownloadTask(
     val clipStart: String? = null,      // e.g. "00:30" or "01:12:00"
     val clipEnd: String? = null,        // e.g. "02:15"
     val embedSubtitles: Boolean = false,
+    val splitChapters: Boolean = false,
+    val saveThumbnailFile: Boolean = false,
+    val preferCodec: String = "auto",   // "auto", "h264", "hevc", "av1"
+    val liveFromStart: Boolean = false,
+    val playlistItemsSpec: String? = null, // e.g. "1-10" or "1,3,5"
+    val customHeaders: String? = null,  // e.g. "Authorization: Bearer ..."
     val thumbnailUrl: String? = null,
     @Volatile var availability: AvailabilityStatus = AvailabilityStatus.CHECKING,
     @Volatile var availabilityDetail: String = "Checking availability…",
@@ -368,7 +374,7 @@ object StandaloneEngine {
             PlatformAccountStatus(
                 id = "google",
                 title = "Google · YouTube · Drive",
-                icon = "🌐",
+                icon = "google",
                 loginUrl = "https://accounts.google.com/ServiceLogin?hl=en&continue=https://m.youtube.com",
                 homeUrl = "https://m.youtube.com",
                 domain = "google.com",
@@ -379,7 +385,7 @@ object StandaloneEngine {
             PlatformAccountStatus(
                 id = "instagram",
                 title = "Instagram & Threads",
-                icon = "📸",
+                icon = "instagram",
                 loginUrl = "https://www.instagram.com/accounts/login/",
                 homeUrl = "https://www.instagram.com/",
                 domain = "instagram.com",
@@ -390,7 +396,7 @@ object StandaloneEngine {
             PlatformAccountStatus(
                 id = "facebook",
                 title = "Facebook / Meta",
-                icon = "📘",
+                icon = "facebook",
                 loginUrl = "https://m.facebook.com/login/",
                 homeUrl = "https://m.facebook.com/",
                 domain = "facebook.com",
@@ -401,7 +407,7 @@ object StandaloneEngine {
             PlatformAccountStatus(
                 id = "x",
                 title = "X / Twitter",
-                icon = "𝕏",
+                icon = "x",
                 loginUrl = "https://x.com/i/flow/login",
                 homeUrl = "https://x.com/home",
                 domain = "x.com",
@@ -412,7 +418,7 @@ object StandaloneEngine {
             PlatformAccountStatus(
                 id = "tiktok",
                 title = "TikTok",
-                icon = "🎵",
+                icon = "tiktok",
                 loginUrl = "https://www.tiktok.com/login",
                 homeUrl = "https://www.tiktok.com/",
                 domain = "tiktok.com",
@@ -423,7 +429,7 @@ object StandaloneEngine {
             PlatformAccountStatus(
                 id = "reddit",
                 title = "Reddit",
-                icon = "👽",
+                icon = "reddit",
                 loginUrl = "https://www.reddit.com/login/",
                 homeUrl = "https://www.reddit.com/",
                 domain = "reddit.com",
@@ -434,7 +440,7 @@ object StandaloneEngine {
             PlatformAccountStatus(
                 id = "github",
                 title = "GitHub",
-                icon = "🐙",
+                icon = "github",
                 loginUrl = "https://github.com/login",
                 homeUrl = "https://github.com/",
                 domain = "github.com",
@@ -1413,6 +1419,12 @@ object StandaloneEngine {
             if (!task.customCookies.isNullOrBlank()) {
                 cmd.add("--header=Cookie: ${task.customCookies}")
             }
+            if (!task.customHeaders.isNullOrBlank()) {
+                task.customHeaders.lineSequence()
+                    .map { it.trim() }
+                    .filter { it.contains(":") }
+                    .forEach { hdr -> cmd.add("--header=$hdr") }
+            }
             // Passing primary URL + all Mirror URLs to a single aria2c invocation tells aria2c
             // to swarm chunks across ALL mirrors simultaneously with automatic dead-mirror failover!
             cmd.add(task.url.trim())
@@ -1647,6 +1659,12 @@ object StandaloneEngine {
                 if (!task.customCookies.isNullOrBlank()) {
                     addOption("--add-header", "Cookie:${task.customCookies}")
                 }
+                if (!task.customHeaders.isNullOrBlank()) {
+                    task.customHeaders.lineSequence()
+                        .map { it.trim() }
+                        .filter { it.contains(":") }
+                        .forEach { hdr -> addOption("--add-header", hdr) }
+                }
                 if (!task.proxyUrl.isNullOrBlank()) {
                     addOption("--proxy", task.proxyUrl.trim())
                 }
@@ -1656,10 +1674,24 @@ object StandaloneEngine {
                     addOption("--limit-rate", spd)
                 }
 
-                if (task.playlist) {
+                if (task.playlist || !task.playlistItemsSpec.isNullOrBlank()) {
                     addOption("--yes-playlist")
+                    if (!task.playlistItemsSpec.isNullOrBlank()) {
+                        addOption("--playlist-items", task.playlistItemsSpec.trim())
+                    }
                 } else {
                     addOption("--no-playlist")
+                }
+
+                if (task.liveFromStart) {
+                    addOption("--live-from-start")
+                }
+                if (task.splitChapters) {
+                    addOption("--split-chapters")
+                }
+                if (task.saveThumbnailFile) {
+                    addOption("--write-thumbnail")
+                    addOption("--convert-thumbnails", "jpg")
                 }
 
                 // Optional SponsorBlock Sponsor-Segment Removal & Metadata/Thumbnail Embedding
@@ -1668,6 +1700,7 @@ object StandaloneEngine {
                 }
                 if (task.embedMetadata) {
                     addOption("--embed-metadata")
+                    addOption("--embed-chapters")
                     if (task.audioOnly) {
                         addOption("--embed-thumbnail")
                     }
@@ -1681,14 +1714,15 @@ object StandaloneEngine {
                     addOption("--force-keyframes-at-cuts")
                 }
 
-                // Optional Subtitle / Caption Embedding
+                // Optional Subtitle / Caption Embedding (Auto-Subs + Manual Subs)
                 if (task.embedSubtitles && !task.audioOnly) {
                     addOption("--embed-subs")
+                    addOption("--write-auto-subs")
                     addOption("--sub-langs", "en.*,all,-live_chat")
                 }
 
                 if (task.audioOnly) {
-                    val af = task.audioFormat.lowercase().takeIf { it in setOf("mp3", "m4a", "flac", "opus") } ?: "mp3"
+                    val af = task.audioFormat.lowercase().takeIf { it in setOf("mp3", "m4a", "flac", "opus", "wav") } ?: "mp3"
                     addOption("-f", "bestaudio/best")
                     addOption("--extract-audio")
                     addOption("--audio-format", af)
@@ -1697,6 +1731,11 @@ object StandaloneEngine {
                     addOption("-f", "bestvideo*+bestaudio/best")
                     val sortSpec = buildList {
                         if (task.quality != "best") add("res:${task.quality}") else add("res")
+                        when (task.preferCodec.lowercase()) {
+                            "h264" -> add("vcodec:h264")
+                            "hevc" -> add("vcodec:h265")
+                            "av1" -> add("vcodec:av01")
+                        }
                         if (task.container == "mp4") {
                             add("vext:mp4")
                             add("aext:m4a")
