@@ -87,7 +87,7 @@ data class DownloadTask(
     val extraTrackers: List<String> = emptyList(),
     val refererUrl: String? = null,
     val customCookies: String? = null,
-    val proxyUrl: String? = null,
+    var proxyUrl: String? = null,
     val btMaxPeers: Int = 120,
     val btSeedMinutes: Int = 0,
     val sponsorBlock: Boolean = false,
@@ -1666,8 +1666,9 @@ object StandaloneEngine {
                         .filter { it.contains(":") }
                         .forEach { hdr -> addOption("--add-header", hdr) }
                 }
-                if (!task.proxyUrl.isNullOrBlank()) {
-                    addOption("--proxy", task.proxyUrl.trim())
+                val taskProxy = task.proxyUrl?.trim().orEmpty()
+                if (taskProxy.isNotEmpty()) {
+                    addOption("--proxy", taskProxy)
                 }
 
                 val spd = task.speedLimit.trim()

@@ -380,6 +380,25 @@ object DownloadQueueManager {
         syncForegroundNotification(appCtx)
         bgScope.launch {
             try {
+                // Enforce VPN Kill-Switch Guard if user enabled "Require VPN / Tunnel"
+                if (VpnProxyManager.isRequireVpnEnabled(appCtx) && !VpnProxyManager.isProtectedNow(appCtx)) {
+                    task.state = DownloadState.PAUSED
+                    task.speedBytesPerSec = 0L
+                    task.speedText = ""
+                    task.etaSeconds = -1L
+                    task.statusLine = "VPN Guard: Connect VPN or Tunnel to resume"
+                    persistTasks(appCtx)
+                    notifyUi(force = true)
+                    syncForegroundNotification(appCtx)
+                    return@launch
+                }
+
+                // Automatically sync active Kestrel Tunnel proxy to queued tasks when enabled
+                val activeTunnelProxy = VpnProxyManager.resolveEffectiveProxyUrl(appCtx)
+                if (activeTunnelProxy.isNotBlank() && task.proxyUrl.isNullOrBlank()) {
+                    task.proxyUrl = activeTunnelProxy
+                }
+
                 StandaloneEngine.runDownload(appCtx, task) {
                     val now = System.currentTimeMillis()
                     val settled = task.state in setOf(

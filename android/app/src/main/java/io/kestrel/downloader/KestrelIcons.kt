@@ -107,7 +107,8 @@ object KestrelIcons {
         SPARKLE, PHONE_CALL, CHAT_WHATSAPP,
         PLAY_RESUME, PAUSE, CANCEL_STOP, SHARE_SEND, LINK_CHAIN, RETRY_CW,
         TRASH_DELETE, EDIT_RENAME, UPLOAD_EXPORT, DOWNLOAD_IMPORT, INCOGNITO_MASK,
-        BOLT_SPEED, CLOCK_WAIT, WIFI_SIGNAL, DOC_FILE, ARCHIVE_BOX, APK_PACKAGE, IMAGE_PIC
+        BOLT_SPEED, CLOCK_WAIT, WIFI_SIGNAL, DOC_FILE, ARCHIVE_BOX, APK_PACKAGE, IMAGE_PIC,
+        SIDEBAR_MENU, PLUS_NEW, TABS_STACK, VPN_SHIELD, MOBILE_PHONE
     }
 
     private fun dpPx(context: Context, dp: Float): Int =
@@ -414,6 +415,11 @@ object KestrelIcons {
             Brand.ARCHIVE_BOX -> drawStrokePath(c, "M3,4h18v4H3V4zM5,8v11a1,1,0,0,0,1,1h12a1,1,0,0,0,1-1V8M10,12h4", fg, 1.95f)
             Brand.APK_PACKAGE -> drawStrokePath(c, "M12,2.5L3.5,7v10L12,21.5L20.5,17V7L12,2.5zM3.5,7L12,11.5L20.5,7M12,11.5v10", fg, 1.95f)
             Brand.IMAGE_PIC -> drawStrokePath(c, "M4,4h16a1,1,0,0,1,1,1v14a1,1,0,0,1-1,1H4a1,1,0,0,1-1-1V5a1,1,0,0,1,1-1zM8.5,10a1.5,1.5,0,1,0,0-3a1.5,1.5,0,1,0,0,3zM21,15l-5-5L5,20", fg, 1.95f)
+            Brand.SIDEBAR_MENU -> drawStrokePath(c, "M4,6.5h16M4,12h12M4,17.5h16", fg, 2.2f)
+            Brand.PLUS_NEW -> drawStrokePath(c, "M12,5v14M5,12h14", fg, 2.3f)
+            Brand.TABS_STACK -> drawStrokePath(c, "M7,7h12a1.5,1.5,0,0,1,1.5,1.5v10A1.5,1.5,0,0,1,19,20H7a1.5,1.5,0,0,1-1.5-1.5v-10A1.5,1.5,0,0,1,7,7zM4,16.5V5.5A1.5,1.5,0,0,1,5.5,4h11", fg, 1.95f)
+            Brand.VPN_SHIELD -> drawStrokePath(c, "M12,2.5L4.5,5.6v5.4c0,5,3.2,8.6,7.5,10.3c4.3-1.7,7.5-5.3,7.5-10.3V5.6L12,2.5zM9.5,11.5V10a2.5,2.5,0,0,1,5,0v1.5M8.5,11.5h7v4.5h-7v-4.5z", fg, 1.85f)
+            Brand.MOBILE_PHONE -> drawStrokePath(c, "M7,3.5h10A1.5,1.5,0,0,1,18.5,5v14A1.5,1.5,0,0,1,17,20.5H7A1.5,1.5,0,0,1,5.5,19V5A1.5,1.5,0,0,1,7,3.5zM11,17.5h2", fg, 2.0f)
         }
     }
 
@@ -482,6 +488,35 @@ object KestrelIcons {
             })
             setOnClickListener { onClick() }
         }
+    }
+
+    /**
+     * Renders any Brand icon as a crisp base64 PNG data URI (`data:image/png;base64,...`)
+     * for 100% WebView/Chromium immunity — zero SVG fill/stroke inheritance or dark-mode overrides!
+     */
+    fun inlineBrandDataImg(context: Context, brand: Brand, sizePx: Int = 20, tintHex: String? = null): String {
+        val renderPx = (sizePx * 3).coerceIn(48, 128)
+        val bmp = Bitmap.createBitmap(renderPx, renderPx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.save()
+        val scale = renderPx / 24f
+        c.scale(scale, scale)
+        val effectiveTint = tintHex ?: when (brand) {
+            Brand.ARCHIVE -> "#F3D393"
+            Brand.TORRENT_MAGNET -> "#C4A7FF"
+            Brand.BOOKMARK, Brand.STAR_FILLED, Brand.STAR_OUTLINE -> "#F3D393"
+            Brand.HISTORY -> "#7BE5D2"
+            Brand.ACCOUNT_SHIELD, Brand.LOCK_KEY -> "#9AF5E1"
+            Brand.VPN_SHIELD -> "#7CC4F5"
+            Brand.MIRROR_GLOBE -> "#7BE5D2"
+            else -> null
+        }
+        drawVector24(c, brand, effectiveTint, false)
+        c.restore()
+        val bos = java.io.ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, bos)
+        val b64 = android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)
+        return """<img src="data:image/png;base64,$b64" width="$sizePx" height="$sizePx" alt="" style="display:inline-block;vertical-align:middle;flex-shrink:0;object-fit:contain">"""
     }
 
     fun inlineBrandSvg(brand: Brand, sizePx: Int = 20): String {

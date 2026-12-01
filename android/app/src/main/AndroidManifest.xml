@@ -17,6 +17,24 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <queries>
+        <package android:name="com.wireguard.android" />
+        <package android:name="ch.protonvpn.android" />
+        <package android:name="org.torproject.android" />
+        <package android:name="com.cloudflare.onedotonedotonedotone" />
+        <package android:name="net.openvpn.openvpn" />
+        <package android:name="de.blinkt.openvpn" />
+        <package android:name="com.windscribe.vpn" />
+        <package android:name="net.mullvad.mullvadvpn" />
+        <package android:name="com.nordvpn.android" />
+        <package android:name="com.surfshark.vpnclient.android" />
+        <package android:name="com.v2ray.ang" />
+        <package android:name="io.nekohasekai.sagernet" />
+        <intent>
+            <action android:name="android.net.vpn.SETTINGS" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:extractNativeLibs="true"

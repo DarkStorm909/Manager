@@ -70,22 +70,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > release_notes.md
-          Kestrel Release Version: 3.1.0 (versionCode 15)
+          Kestrel Release Version: 3.2.0 (versionCode 16)
 
-          Standalone All-in-One Android APK **v3.1.0 (Atelier Edition)** — **Crisp Vector UI Icons Everywhere (Zero Emojis), Browser Start Page SVG Icon Fix, Pause Download Stability Fix, and Version-Aware Update Checker**:
-          - **FIXED — Browser Start Page Missing / Solid-Square Icons:** Replaced colliding gradient IDs and WebView stroke-fill overrides with crisp standalone inline SVGs (`Instagram`, `Bookmarks`, `History`, `Accounts`, `FossHub`, `Google`, `YouTube`, `GitHub`, etc.).
-          - **FIXED — Pause Download Crash:** Offloaded native `yt-dlp` / `aria2c` process interruption off the UI thread and hardened Android 12–15 Foreground Service lifecycle transitions so pausing active or queued downloads never crashes or closes the app.
-          - **NEW — 100% Vector Icon System (Zero Emojis):** Replaced every remaining emoji across Queue cards (`Resume`, `Pause`, `Cancel`, `Retry`, `Share`, `Link`, `Open`), Status Badges, Settings, Files Explorer, Browser Hub, PC/LAN, and Floating WebView controls with crisp `KestrelIcons` vector icons.
-          - **FIXED — Smart Version-Aware APK Update Checker:** Compares the published GitHub Release version (`3.1.0`) against installed `BuildConfig.VERSION_NAME` so checking for updates when already up-to-date confirms you are on the latest version instead of re-downloading the same APK.
+          Standalone All-in-One Android APK **v3.2.0 (Atelier Edition)** — **Multi-Tab Browser, Slide-Out Tools Sidebar, Organized Browser Toolbar (Bookmarks, AdBlock, Desktop Mode, VPN), Fullscreen Top-Bar Auto-Hide, and Built-In VPN & Proxy Tunnel Support**:
+          - **NEW — Multi-Tab Browser & Full Tab Manager:** Open unlimited normal or Private/Incognito tabs via the `+` button or `Tabs` counter badge, switch seamlessly without losing scroll/playback state, duplicate tabs, handle `target="_blank"` popups in new tabs, or close one/all tabs.
+          - **NEW — Slide-Out Tools & Command Sidebar:** Swipe from the left edge or tap the Sidebar button in the header/browser bar to access VPN Shield, Tab Manager, Bookmarks, History, IDM Stream Grabber, Webpage Link Scanner, Batch Downloader, `.Torrent` opener, Connected Accounts, Settings, Update Checker, and Developer Contact in an organized drawer.
+          - **NEW — Spacious Address Bar & Dedicated Browser Toolbar:** Uncrowded the top URL bar and organized **Bookmarks**, **AdBlock (`AdShield+`)**, **Desktop Mode**, **VPN Shield**, Start/Reload/Forward, and **Fullscreen** into a clean dedicated toolbar.
+          - **IMPROVED — True Fullscreen Browser Mode:** Entering Fullscreen cleanly hides the top navigation dock, URL bar, dedicated Browser Toolbar, quick strip, and Android system bars for edge-to-edge browsing.
+          - **NEW — VPN & Proxy Tunnel Shield:** Live Android `TRANSPORT_VPN` status detection, one-tap launch for installed VPN clients (WireGuard, Proton VPN, Orbot, Cloudflare 1.1.1.1 WARP, Mullvad, OpenVPN, v2rayNG) + Android VPN Settings, **and** built-in app-level `ProxyController` + `yt-dlp`/`aria2c` SOCKS5/HTTP/Tor tunnel routing with endpoint latency testing and an optional **VPN Kill-Switch Guard** for downloads.
 
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF
           sed -i 's/^          //' release_notes.md
           if gh release view latest-android >/dev/null 2>&1; then
-            gh release edit latest-android --title "Kestrel v3.1.0 for Android (Standalone APK)" --notes-file release_notes.md
+            gh release edit latest-android --title "Kestrel v3.2.0 for Android (Standalone APK)" --notes-file release_notes.md
             gh release upload latest-android dist-apk/*.apk --clobber
           else
             gh release create latest-android dist-apk/*.apk \
-              --title "Kestrel v3.1.0 for Android (Standalone APK)" \
+              --title "Kestrel v3.2.0 for Android (Standalone APK)" \
               --notes-file release_notes.md
           fi
