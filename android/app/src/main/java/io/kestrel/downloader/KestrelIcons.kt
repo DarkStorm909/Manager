@@ -108,7 +108,8 @@ object KestrelIcons {
         PLAY_RESUME, PAUSE, CANCEL_STOP, SHARE_SEND, LINK_CHAIN, RETRY_CW,
         TRASH_DELETE, EDIT_RENAME, UPLOAD_EXPORT, DOWNLOAD_IMPORT, INCOGNITO_MASK,
         BOLT_SPEED, CLOCK_WAIT, WIFI_SIGNAL, DOC_FILE, ARCHIVE_BOX, APK_PACKAGE, IMAGE_PIC,
-        SIDEBAR_MENU, PLUS_NEW, TABS_STACK, VPN_SHIELD, MOBILE_PHONE
+        SIDEBAR_MENU, PLUS_NEW, TABS_STACK, VPN_SHIELD, MOBILE_PHONE,
+        READER_BOOK, QR_SCAN, SPLIT_VIEW, ARROW_UP, ARROW_DOWN
     }
 
     private fun dpPx(context: Context, dp: Float): Int =
@@ -420,6 +421,11 @@ object KestrelIcons {
             Brand.TABS_STACK -> drawStrokePath(c, "M7,7h12a1.5,1.5,0,0,1,1.5,1.5v10A1.5,1.5,0,0,1,19,20H7a1.5,1.5,0,0,1-1.5-1.5v-10A1.5,1.5,0,0,1,7,7zM4,16.5V5.5A1.5,1.5,0,0,1,5.5,4h11", fg, 1.95f)
             Brand.VPN_SHIELD -> drawStrokePath(c, "M12,2.5L4.5,5.6v5.4c0,5,3.2,8.6,7.5,10.3c4.3-1.7,7.5-5.3,7.5-10.3V5.6L12,2.5zM9.5,11.5V10a2.5,2.5,0,0,1,5,0v1.5M8.5,11.5h7v4.5h-7v-4.5z", fg, 1.85f)
             Brand.MOBILE_PHONE -> drawStrokePath(c, "M7,3.5h10A1.5,1.5,0,0,1,18.5,5v14A1.5,1.5,0,0,1,17,20.5H7A1.5,1.5,0,0,1,5.5,19V5A1.5,1.5,0,0,1,7,3.5zM11,17.5h2", fg, 2.0f)
+            Brand.READER_BOOK -> drawStrokePath(c, "M3,5.5A2,2,0,0,1,5,3.5h5.5A1.5,1.5,0,0,1,12,5v14.5a1.5,1.5,0,0,0-1.5-1.5H5a2,2,0,0,0-2,2V5.5zM21,5.5a2,2,0,0,0-2-2h-5.5A1.5,1.5,0,0,0,12,5v14.5a1.5,1.5,0,0,1,1.5-1.5H19a2,2,0,0,1,2,2V5.5z", fg, 1.9f)
+            Brand.QR_SCAN -> drawStrokePath(c, "M4,4h6v6H4V4zM14,4h6v6h-6V4zM4,14h6v6H4v-6zM14,14h3v3h-3v-3zM17,17h3v3h-3v-3zM17,14h3M14,17v3", fg, 1.9f)
+            Brand.SPLIT_VIEW -> drawStrokePath(c, "M4,5a1.5,1.5,0,0,1,1.5-1.5h13A1.5,1.5,0,0,1,20,5v14a1.5,1.5,0,0,1-1.5,1.5h-13A1.5,1.5,0,0,1,4,19V5zM12,3.5v17", fg, 1.95f)
+            Brand.ARROW_UP -> drawStrokePath(c, "M12,19V5M6,11l6-6l6,6", fg, 2.2f)
+            Brand.ARROW_DOWN -> drawStrokePath(c, "M12,5v14M6,13l6,6l6-6", fg, 2.2f)
         }
     }
 
