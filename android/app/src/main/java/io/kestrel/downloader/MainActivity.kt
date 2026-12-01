@@ -5407,7 +5407,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            prefs.edit()
+            prefs().edit()
                 .putString("saved_open_tabs_v33", arr.toString())
                 .putString("saved_active_tab_url_v33", activeUrl)
                 .apply()
@@ -5416,10 +5416,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun restoreOpenBrowserTabs(): Boolean {
         return runCatching {
-            val raw = prefs.getString("saved_open_tabs_v33", null) ?: return false
+            val raw = prefs().getString("saved_open_tabs_v33", null) ?: return false
             val arr = org.json.JSONArray(raw)
             if (arr.length() == 0) return false
-            val targetActiveUrl = prefs.getString("saved_active_tab_url_v33", "").orEmpty()
+            val targetActiveUrl = prefs().getString("saved_active_tab_url_v33", "").orEmpty()
             var activeTabIdToSelect: String? = null
             for (i in 0 until arr.length().coerceAtMost(10)) {
                 val obj = arr.optJSONObject(i) ?: continue
@@ -6593,10 +6593,10 @@ class MainActivity : AppCompatActivity() {
 
         val input = styledInput("", "Search word or phrase on this page…").apply {
             setSingleLine(true)
-            addTextChangedListener(object : TextWatcher {
+            addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
+                override fun afterTextChanged(s: android.text.Editable?) {
                     val q = s?.toString()?.trim().orEmpty()
                     if (q.isEmpty()) {
                         browserWebView.clearMatches()
@@ -6629,7 +6629,6 @@ class MainActivity : AppCompatActivity() {
         col.addView(navRow)
 
         sheet.setContentView(col)
-        styleBottomSheetWindow(sheet)
         sheet.show()
     }
 
