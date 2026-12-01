@@ -132,6 +132,7 @@ object StandaloneEngine {
     private val activeCancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
     private val activePauseFlags = ConcurrentHashMap<String, AtomicBoolean>()
     private val activeNativeProcs = ConcurrentHashMap<String, Process>()
+    private val activeYtDlpIds = ConcurrentHashMap.newKeySet<String>()
 
     val defaultDownloadDir: String
         get() {
@@ -1076,7 +1077,7 @@ object StandaloneEngine {
                     kind = kind,
                     suggestedExt = null,
                     availability = AvailabilityStatus.LOGIN_REQUIRED,
-                    availabilityDetail = "Sign-In Required · Tap 🔑 1-Sign-In",
+                    availabilityDetail = "Sign-In Required - Tap 1-Sign-In",
                     resumeCapability = ResumeCapability.SUPPORTED,
                     resumeDetail = "Resume Supported after Sign-In"
                 )
@@ -1215,9 +1216,9 @@ object StandaloneEngine {
                     task.errorMessage?.contains("not available", ignoreCase = true) == true
                 ) {
                     task.availability = AvailabilityStatus.LOGIN_REQUIRED
-                    task.availabilityDetail = "Sign-In Required · Tap 🔑 1-Sign-In"
+                    task.availabilityDetail = "Sign-In Required - Tap 1-Sign-In"
                     task.errorMessage =
-                        "Instagram requires login for this Reel on your IP. Tap 'Connect Instagram' on this card (or in Settings ⚙) once — then every Reel downloads effortlessly!"
+                        "Instagram requires login for this Reel on your IP. Tap 'Connect Instagram' on this card (or in Settings) once — then every Reel downloads effortlessly!"
                     onUpdate(task)
                 }
             }
@@ -1560,7 +1561,7 @@ object StandaloneEngine {
             task.speedText = ""
             task.speedBytesPerSec = 0L
             task.etaSeconds = -1L
-            task.statusLine = "Paused · Tap ▶ Resume to continue"
+            task.statusLine = "Paused - Tap Resume to continue"
             onUpdate(task)
             return true
         }
@@ -1788,14 +1789,19 @@ object StandaloneEngine {
                 return highWaterProgress
             }
 
-            val response = YoutubeDL.getInstance().execute(
-                req,
-                task.id,
-                true
-            ) { progress, etaInSeconds, line ->
-                if (etaInSeconds >= 0L) {
-                    task.etaSeconds = etaInSeconds
-                }
+            activeYtDlpIds.add(task.id)
+            val response = try {
+                YoutubeDL.getInstance().execute(
+                    req,
+                    task.id,
+                    true
+                ) { progress, etaInSeconds, line ->
+                    if (pauseFlag.get() || cancelFlag.get()) {
+                        return@execute
+                    }
+                    if (etaInSeconds >= 0L) {
+                        task.etaSeconds = etaInSeconds
+                    }
                 var parsedLinePct = -1f
 
                 if (!line.isNullOrBlank()) {
@@ -1978,6 +1984,9 @@ object StandaloneEngine {
                 }
                 onUpdate(task)
             }
+            } finally {
+                activeYtDlpIds.remove(task.id)
+            }
 
             val resolvedFile = resolveFinishedFile(targetDir, task.outputPath, task.createdAt)
             if (resolvedFile != null) {
@@ -2013,7 +2022,7 @@ object StandaloneEngine {
                 task.speedText = ""
                 task.speedBytesPerSec = 0L
                 task.etaSeconds = -1L
-                task.statusLine = "Paused · Tap ▶ Resume to continue"
+                task.statusLine = "Paused - Tap Resume to continue"
             } else {
                 task.state = DownloadState.CANCELED
                 task.speedText = ""
@@ -2026,7 +2035,7 @@ object StandaloneEngine {
             if (pauseFlag.get()) {
                 task.state = DownloadState.PAUSED
                 task.etaSeconds = -1L
-                task.statusLine = "Paused · Tap ▶ Resume to continue"
+                task.statusLine = "Paused - Tap Resume to continue"
             } else if (cancelFlag.get()) {
                 task.state = DownloadState.CANCELED
                 task.statusLine = "Canceled"
@@ -2093,8 +2102,12 @@ object StandaloneEngine {
 
     fun pauseDownload(taskId: String) {
         activePauseFlags[taskId]?.set(true)
-        activeNativeProcs.remove(taskId)?.let { runCatching { it.destroy() } }
-        runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }
+        activeNativeProcs.remove(taskId)?.let { proc ->
+            runCatching { proc.destroy() }
+        }
+        if (activeYtDlpIds.remove(taskId) && initDone.get()) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }
+        }
     }
 
     fun pauseAllActive() {
@@ -2103,8 +2116,12 @@ object StandaloneEngine {
 
     fun cancelDownload(taskId: String) {
         activeCancelFlags[taskId]?.set(true)
-        activeNativeProcs.remove(taskId)?.let { runCatching { it.destroy() } }
-        runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }
+        activeNativeProcs.remove(taskId)?.let { proc ->
+            runCatching { proc.destroy() }
+        }
+        if (activeYtDlpIds.remove(taskId) && initDone.get()) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(taskId) }
+        }
     }
 
     fun cancelAllActive() {
@@ -2269,7 +2286,7 @@ object StandaloneEngine {
                             task.speedBytesPerSec = 0L
                             task.speedText = ""
                             task.etaSeconds = -1L
-                            task.statusLine = "Paused at ${formatBytes(downloaded)} · Tap ▶ Resume"
+                            task.statusLine = "Paused at ${formatBytes(downloaded)} - Tap Resume"
                             onUpdate(task)
                             return true
                         }
@@ -2325,7 +2342,7 @@ object StandaloneEngine {
                 task.speedBytesPerSec = 0L
                 task.speedText = ""
                 task.etaSeconds = -1L
-                task.statusLine = "Paused · Tap ▶ Resume to continue"
+                task.statusLine = "Paused - Tap Resume to continue"
                 onUpdate(task)
                 return true
             }
@@ -2452,10 +2469,30 @@ object StandaloneEngine {
         return (num * mult).toLong()
     }
 
+    data class ReleaseUpdateInfo(
+        val apkUrl: String,
+        val latestVersion: String,
+        val isNewer: Boolean,
+        val notes: String
+    )
+
+    fun compareSemanticVersions(a: String, b: String): Int {
+        val partsA = Regex("""\d+""").findAll(a).mapNotNull { it.value.toIntOrNull() }.toList()
+        val partsB = Regex("""\d+""").findAll(b).mapNotNull { it.value.toIntOrNull() }.toList()
+        val maxLen = maxOf(partsA.size, partsB.size, 3)
+        for (i in 0 until maxLen) {
+            val va = partsA.getOrElse(i) { 0 }
+            val vb = partsB.getOrElse(i) { 0 }
+            if (va != vb) return va.compareTo(vb)
+        }
+        return 0
+    }
+
     /**
-     * Checks GitHub Releases for a newer Kestrel Android APK and returns its download URL + release notes!
+     * Checks GitHub Releases for a newer Kestrel Android APK, parses the published release version
+     * from release title/notes, and compares it against the installed `installedVersion`!
      */
-    suspend fun checkLatestReleaseApk(): Pair<String, String>? = withContext(Dispatchers.IO) {
+    suspend fun checkLatestReleaseApk(installedVersion: String = BuildConfig.VERSION_NAME): ReleaseUpdateInfo? = withContext(Dispatchers.IO) {
         runCatching {
             val conn = (URL("https://api.github.com/repos/DarkStorm909/Kestrel/releases/tags/latest-android")
                 .openConnection() as HttpURLConnection).apply {
@@ -2468,6 +2505,7 @@ object StandaloneEngine {
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             conn.disconnect()
             val json = JSONObject(body)
+            val title = json.optString("name", "")
             val notes = json.optString("body", "")
             val assets = json.optJSONArray("assets") ?: return@runCatching null
             var apkUrl = ""
@@ -2478,7 +2516,22 @@ object StandaloneEngine {
                     break
                 }
             }
-            if (apkUrl.isNotBlank()) apkUrl to notes else null
+            if (apkUrl.isBlank()) return@runCatching null
+
+            val combinedMeta = "$title\n$notes"
+            val explicitVer = Regex("""Kestrel Release Version:\s*v?(\d+(?:\.\d+){1,2})""", RegexOption.IGNORE_CASE)
+                .find(combinedMeta)?.groupValues?.getOrNull(1)
+                ?: Regex("""\bv(\d+\.\d+(?:\.\d+)?)\b""", RegexOption.IGNORE_CASE)
+                    .find(combinedMeta)?.groupValues?.getOrNull(1)
+                ?: installedVersion
+
+            val isNewer = compareSemanticVersions(explicitVer, installedVersion) > 0
+            ReleaseUpdateInfo(
+                apkUrl = apkUrl,
+                latestVersion = explicitVer,
+                isNewer = isNewer,
+                notes = notes
+            )
         }.getOrNull()
     }
 

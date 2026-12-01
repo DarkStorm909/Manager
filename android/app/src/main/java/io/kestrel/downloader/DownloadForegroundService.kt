@@ -23,6 +23,7 @@ class DownloadForegroundService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var isInForeground: Boolean = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -65,32 +66,50 @@ class DownloadForegroundService : Service() {
 
         when (intent?.action) {
             ACTION_PAUSE_ALL -> {
+                ensureForegroundSafe("Pausing downloads…", "Saving progress…", -1)
                 DownloadQueueManager.pauseAll(applicationContext)
                 stopSelfCleanly()
                 return START_NOT_STICKY
             }
             ACTION_RESUME_ALL -> {
+                ensureForegroundSafe("Resuming downloads…", "Starting queue…", -1)
                 DownloadQueueManager.resumeAll(applicationContext)
                 return START_STICKY
             }
             ACTION_CANCEL_ALL -> {
+                ensureForegroundSafe("Canceling downloads…", "Stopping active tasks…", -1)
                 DownloadQueueManager.cancelAll(applicationContext)
                 stopSelfCleanly()
                 return START_NOT_STICKY
             }
             ACTION_STOP -> {
+                // CRITICAL: If startForegroundService(UPDATE) was followed within milliseconds by
+                // stop(), Android 12–15 throws ForegroundServiceDidNotStartInTimeException and kills
+                // the entire app process UNLESS startForeground() was entered before stopSelf()!
+                if (!isInForeground) {
+                    ensureForegroundSafe("Kestrel", "Downloads paused", 0)
+                }
                 stopSelfCleanly()
                 return START_NOT_STICKY
             }
         }
 
+        // If all downloads already paused/finished by the time ACTION_UPDATE arrived, satisfy
+        // Android's startForeground() contract cleanly and immediately stop!
+        if (!DownloadQueueManager.hasActiveDownloads()) {
+            if (!isInForeground) {
+                ensureForegroundSafe("Kestrel", "Downloads paused", 0)
+            }
+            stopSelfCleanly()
+            return START_NOT_STICKY
+        }
+
         acquireBackgroundLocks()
 
-        // If Android restarted START_STICKY service with null intent after memory pressure,
-        // automatically recover & pump any queued tasks!
         if (intent == null) {
             DownloadQueueManager.pumpQueue(applicationContext)
             if (!DownloadQueueManager.hasActiveDownloads()) {
+                ensureForegroundSafe("Kestrel", "Idle", 0)
                 stopSelfCleanly()
                 return START_NOT_STICKY
             }
@@ -103,6 +122,11 @@ class DownloadForegroundService : Service() {
         val progress = intent?.getIntExtra(EXTRA_PROGRESS, -1)
             ?: DownloadQueueManager.buildNotificationSnapshot().third
 
+        ensureForegroundSafe(title, subtitle, progress)
+        return START_STICKY
+    }
+
+    private fun ensureForegroundSafe(title: String, subtitle: String, progress: Int) {
         val notif = buildProgressNotification(title, subtitle, progress)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -110,8 +134,8 @@ class DownloadForegroundService : Service() {
             } else {
                 startForeground(NOTIF_ID, notif)
             }
+            isInForeground = true
         }
-        return START_STICKY
     }
 
     /**
@@ -136,13 +160,16 @@ class DownloadForegroundService : Service() {
 
     private fun stopSelfCleanly() {
         releaseBackgroundLocks()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
+        isInForeground = false
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
         }
-        stopSelf()
+        runCatching { stopSelf() }
     }
 
     override fun onDestroy() {
@@ -266,8 +293,8 @@ class DownloadForegroundService : Service() {
 
                 val notif = NotificationCompat.Builder(appCtx, FINISH_CHANNEL_ID)
                     .setSmallIcon(if (isError) android.R.drawable.stat_notify_error else android.R.drawable.stat_sys_download_done)
-                    .setContentTitle(if (isError) "Download Failed: $taskTitle" else "✓ Download Complete")
-                    .setContentText(if (isError) savedInfo else "$taskTitle · $savedInfo")
+                    .setContentTitle(if (isError) "Download Failed: $taskTitle" else "Download Complete")
+                    .setContentText(if (isError) savedInfo else "$taskTitle - $savedInfo")
                     .setAutoCancel(true)
                     .setContentIntent(contentPi)
                     .build()
@@ -278,10 +305,8 @@ class DownloadForegroundService : Service() {
         fun stop(context: Context) {
             runCatching {
                 val appCtx = context.applicationContext
-                val intent = Intent(appCtx, DownloadForegroundService::class.java).apply {
-                    action = ACTION_STOP
-                }
-                appCtx.startService(intent)
+                val intent = Intent(appCtx, DownloadForegroundService::class.java)
+                appCtx.stopService(intent)
             }
         }
     }

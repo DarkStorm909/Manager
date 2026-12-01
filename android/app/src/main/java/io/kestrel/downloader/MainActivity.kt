@@ -123,8 +123,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var browserQuickStrip: android.widget.HorizontalScrollView
     private lateinit var browserWebView: WebView
     private lateinit var browserUrlBar: EditText
-    private lateinit var browserStarBtn: TextView
-    private lateinit var browserMenuBtn: TextView
+    private lateinit var browserStarBtn: ImageView
+    private lateinit var browserMenuBtn: ImageView
     private lateinit var browserProgress: ProgressBar
     private lateinit var grabberFloatingPill: LinearLayout
     private lateinit var grabberFloatingText: TextView
@@ -519,11 +519,12 @@ class MainActivity : AppCompatActivity() {
 
         // Calligraphic Hero Crest + Supported Engine Vector Capability Badges
         val crestTitle = TextView(this).apply {
-            text = "✦  Universal Media, Torrent & Multi-Mirror Atelier  ✦"
+            text = "Universal Media, Torrent & Multi-Mirror Atelier"
             textSize = 11.5f
             typeface = KestrelIcons.calligraphicSerifItalic
             setTextColor(Color.parseColor(KestrelIcons.GOLD_PRIMARY))
             setPadding(0, 0, 0, dp(8))
+            setLeadingIcon(this, KestrelIcons.Brand.SPARKLE, KestrelIcons.GOLD_PRIMARY, 13, 6)
         }
         heroCard.addView(crestTitle)
 
@@ -686,10 +687,8 @@ class MainActivity : AppCompatActivity() {
                 if (u.isNotBlank()) showDownloadConfirmSheet(u)
             }
         }
-        val clipDismissBtn = TextView(this).apply {
-            text = "✕"
-            textSize = 13f
-            setTextColor(Color.parseColor("#8A94B0"))
+        val clipDismissBtn = ImageView(this).apply {
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 15, "#8A94B0"))
             setPadding(dp(8), dp(4), dp(4), dp(4))
             setOnClickListener { clipboardBanner.visibility = View.GONE }
         }
@@ -1015,20 +1014,36 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val availabilityBadgeTv = TextView(this).apply {
-            text = if (detectedKind == TaskKind.TORRENT) "🧲 Swarm Ready" else "⏳ Checking Availability…"
+            text = if (detectedKind == TaskKind.TORRENT) "Swarm Ready" else "Checking Availability…"
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor(if (detectedKind == TaskKind.TORRENT) "#D6C6FF" else "#9AA5C4"))
+            val initHex = if (detectedKind == TaskKind.TORRENT) "#D6C6FF" else "#9AA5C4"
+            setTextColor(Color.parseColor(initHex))
             background = roundedRect("#141C2E", dp(9), "#28FFFFFF")
             setPadding(dp(10), dp(6), dp(10), dp(6))
+            setLeadingIcon(
+                this,
+                if (detectedKind == TaskKind.TORRENT) KestrelIcons.Brand.TORRENT_MAGNET else KestrelIcons.Brand.CLOCK_WAIT,
+                initHex,
+                13,
+                5
+            )
         }
         val resumeBadgeTv = TextView(this).apply {
-            text = if (detectedKind == TaskKind.TORRENT) "🟢 Resume Supported" else "⏳ Checking Resume…"
+            text = if (detectedKind == TaskKind.TORRENT) "Resume Supported" else "Checking Resume…"
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor(if (detectedKind == TaskKind.TORRENT) "#9AF5E1" else "#9AA5C4"))
+            val initHex = if (detectedKind == TaskKind.TORRENT) "#9AF5E1" else "#9AA5C4"
+            setTextColor(Color.parseColor(initHex))
             background = roundedRect("#141C2E", dp(9), "#28FFFFFF")
             setPadding(dp(10), dp(6), dp(10), dp(6))
+            setLeadingIcon(
+                this,
+                if (detectedKind == TaskKind.TORRENT) KestrelIcons.Brand.CHECK_VERIFIED else KestrelIcons.Brand.CLOCK_WAIT,
+                initHex,
+                13,
+                5
+            )
         }
         statusBadgesRow.addView(
             availabilityBadgeTv,
@@ -1043,49 +1058,57 @@ class MainActivity : AppCompatActivity() {
         fun applyAvailabilityAndResumeUi(avail: AvailabilityStatus, availDetail: String, resCap: ResumeCapability, resDetail: String) {
             when (avail) {
                 AvailabilityStatus.AVAILABLE -> {
-                    availabilityBadgeTv.text = "🟢 ${availDetail.ifBlank { "Available Online" }}"
+                    availabilityBadgeTv.text = availDetail.ifBlank { "Available Online" }
                     availabilityBadgeTv.setTextColor(Color.parseColor("#9AF5E1"))
                     availabilityBadgeTv.background = roundedRect("#102824", dp(9), "#4D84E6D0")
+                    setLeadingIcon(availabilityBadgeTv, KestrelIcons.Brand.CHECK_VERIFIED, "#9AF5E1", 13, 5)
                 }
                 AvailabilityStatus.SWARM_READY -> {
-                    availabilityBadgeTv.text = "🧲 ${availDetail.ifBlank { "Swarm Ready" }}"
+                    availabilityBadgeTv.text = availDetail.ifBlank { "Swarm Ready" }
                     availabilityBadgeTv.setTextColor(Color.parseColor("#D6C6FF"))
                     availabilityBadgeTv.background = roundedRect("#1D1633", dp(9), "#4DB49AFF")
+                    setLeadingIcon(availabilityBadgeTv, KestrelIcons.Brand.TORRENT_MAGNET, "#D6C6FF", 13, 5)
                 }
                 AvailabilityStatus.LOGIN_REQUIRED -> {
-                    availabilityBadgeTv.text = "🔑 ${availDetail.ifBlank { "Sign-In Needed" }}"
+                    availabilityBadgeTv.text = availDetail.ifBlank { "Sign-In Needed" }
                     availabilityBadgeTv.setTextColor(Color.parseColor("#FFD580"))
                     availabilityBadgeTv.background = roundedRect("#2B2112", dp(9), "#4DFFD580")
+                    setLeadingIcon(availabilityBadgeTv, KestrelIcons.Brand.LOCK_KEY, "#FFD580", 13, 5)
                     availabilityBadgeTv.setOnClickListener {
                         sheet.dismiss()
                         showSocialAccountsSheet()
                     }
                 }
                 AvailabilityStatus.UNAVAILABLE -> {
-                    availabilityBadgeTv.text = "🔴 ${availDetail.ifBlank { "Unavailable / Offline" }}"
+                    availabilityBadgeTv.text = availDetail.ifBlank { "Unavailable / Offline" }
                     availabilityBadgeTv.setTextColor(Color.parseColor("#F88BA0"))
                     availabilityBadgeTv.background = roundedRect("#2C141B", dp(9), "#4DF88BA0")
+                    setLeadingIcon(availabilityBadgeTv, KestrelIcons.Brand.CANCEL_STOP, "#F88BA0", 13, 5)
                 }
                 AvailabilityStatus.CHECKING -> {
-                    availabilityBadgeTv.text = "⏳ Checking Availability…"
+                    availabilityBadgeTv.text = "Checking Availability…"
                     availabilityBadgeTv.setTextColor(Color.parseColor("#9AA5C4"))
+                    setLeadingIcon(availabilityBadgeTv, KestrelIcons.Brand.CLOCK_WAIT, "#9AA5C4", 13, 5)
                 }
             }
 
             when (resCap) {
                 ResumeCapability.SUPPORTED -> {
-                    resumeBadgeTv.text = "🟢 ${resDetail.ifBlank { "Resume Supported" }}"
+                    resumeBadgeTv.text = resDetail.ifBlank { "Resume Supported" }
                     resumeBadgeTv.setTextColor(Color.parseColor("#84E6D0"))
                     resumeBadgeTv.background = roundedRect("#102824", dp(9), "#4D84E6D0")
+                    setLeadingIcon(resumeBadgeTv, KestrelIcons.Brand.RETRY_CW, "#84E6D0", 13, 5)
                 }
                 ResumeCapability.UNSUPPORTED -> {
-                    resumeBadgeTv.text = "🟠 ${resDetail.ifBlank { "No Resume Support" }}"
+                    resumeBadgeTv.text = resDetail.ifBlank { "No Resume Support" }
                     resumeBadgeTv.setTextColor(Color.parseColor("#FFBE76"))
                     resumeBadgeTv.background = roundedRect("#2B1F12", dp(9), "#4DFFBE76")
+                    setLeadingIcon(resumeBadgeTv, KestrelIcons.Brand.ABOUT_INFO, "#FFBE76", 13, 5)
                 }
                 ResumeCapability.CHECKING -> {
-                    resumeBadgeTv.text = "⏳ Checking Resume…"
+                    resumeBadgeTv.text = "Checking Resume…"
                     resumeBadgeTv.setTextColor(Color.parseColor("#9AA5C4"))
+                    setLeadingIcon(resumeBadgeTv, KestrelIcons.Brand.CLOCK_WAIT, "#9AA5C4", 13, 5)
                 }
             }
         }
@@ -1157,7 +1180,8 @@ class MainActivity : AppCompatActivity() {
                     TaskKind.MEDIA -> add(if (isAudioOnly) "MP3 Audio" else "Video + Audio")
                 }
             }.joinToString(" · ")
-            probeStatus.text = "✓ $details"
+            probeStatus.text = details
+            setLeadingIcon(probeStatus, KestrelIcons.Brand.CHECK_VERIFIED, "#84E6D0", 13, 5)
         }
 
         fun updateModeUi() {
@@ -1169,11 +1193,11 @@ class MainActivity : AppCompatActivity() {
 
         mediaOptionsContainer.addView(fieldLabel("Format Type"))
         val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        btnVideoMode = createChoiceChip("🎬  Video + Audio") {
+        btnVideoMode = createChoiceChip("Video + Audio", KestrelIcons.Brand.VIDEO_FILM) {
             isAudioOnly = false
             updateModeUi()
         }
-        btnAudioMode = createChoiceChip("🎵  Audio Only (${getSavedAudioFormat().uppercase()})") {
+        btnAudioMode = createChoiceChip("Audio Only (${getSavedAudioFormat().uppercase()})", KestrelIcons.Brand.AUDIO_WAVE) {
             isAudioOnly = true
             updateModeUi()
         }
@@ -1373,7 +1397,10 @@ class MainActivity : AppCompatActivity() {
         proMediaPanel.addView(playlistItemsInput)
 
         lateinit var proToggleBtn: TextView
-        proToggleBtn = createChoiceChip("✦ Pro Studio Options (Codec · Chapters · Playlist · FLAC/WAV)") {
+        proToggleBtn = createChoiceChip(
+            "Pro Studio Options (Codec · Chapters · Playlist · FLAC/WAV)",
+            KestrelIcons.Brand.STUDIO_TOOLS
+        ) {
             proStudioExpanded = !proStudioExpanded
             styleChoiceChip(proToggleBtn, proStudioExpanded)
             proMediaPanel.visibility = if (proStudioExpanded) View.VISIBLE else View.GONE
@@ -1391,24 +1418,25 @@ class MainActivity : AppCompatActivity() {
 
         if (detectedKind != TaskKind.TORRENT) {
             val engineToggle = TextView(this).apply {
-                text = if (forceDirectMode) {
-                    "⚡ Engine: Direct + Mirrors (${getSavedConnections()}× Aria2c) — tap to switch to Video Extractor"
-                } else {
-                    "🎬 Engine: Smart Media Extractor (yt-dlp + FFmpeg) — tap to force Direct + Mirrors"
+                fun syncEngineToggle(tv: TextView) {
+                    if (forceDirectMode) {
+                        tv.text = "Engine: Direct + Mirrors (${getSavedConnections()}× Aria2c) — tap to switch to Video Extractor"
+                        setLeadingIcon(tv, KestrelIcons.Brand.BOLT_SPEED, "#7CC4F5", 13, 5)
+                    } else {
+                        tv.text = "Engine: Smart Media Extractor (yt-dlp + FFmpeg) — tap to force Direct + Mirrors"
+                        setLeadingIcon(tv, KestrelIcons.Brand.VIDEO_FILM, "#7CC4F5", 13, 5)
+                    }
                 }
                 textSize = 11.5f
                 setTextColor(Color.parseColor("#7CC4F5"))
                 setPadding(0, dp(4), 0, dp(10))
+                syncEngineToggle(this)
                 setOnClickListener {
                     forceDirectMode = !forceDirectMode
                     detectedKind = if (forceDirectMode) TaskKind.DIRECT else TaskKind.MEDIA
                     mediaOptionsContainer.visibility = if (forceDirectMode) View.GONE else View.VISIBLE
                     mirrorsBoxWrapper.visibility = if (forceDirectMode) View.VISIBLE else View.GONE
-                    this.text = if (forceDirectMode) {
-                        "⚡ Engine: Direct + Mirrors (${getSavedConnections()}× Aria2c) — tap to switch to Video Extractor"
-                    } else {
-                        "🎬 Engine: Smart Media Extractor (yt-dlp + FFmpeg) — tap to force Direct + Mirrors"
-                    }
+                    syncEngineToggle(this)
                 }
             }
             root.addView(engineToggle)
@@ -1445,7 +1473,8 @@ class MainActivity : AppCompatActivity() {
         }
         lateinit var mirrorsToggleBtn: TextView
         mirrorsToggleBtn = createChoiceChip(
-            if (detectedKind == TaskKind.TORRENT) "🌐 + Add WebSeed Mirrors / Extra Trackers" else "🌐 + Add Mirror URLs (Multi-Server Swarm)"
+            if (detectedKind == TaskKind.TORRENT) "+ Add WebSeed Mirrors / Extra Trackers" else "+ Add Mirror URLs (Multi-Server Swarm)",
+            KestrelIcons.Brand.MIRROR_GLOBE
         ) {
             mirrorsExpanded = !mirrorsExpanded
             styleChoiceChip(mirrorsToggleBtn, mirrorsExpanded)
@@ -1497,7 +1526,10 @@ class MainActivity : AppCompatActivity() {
         netAdvBox.addView(taskHeadersInput)
 
         lateinit var netAdvToggle: TextView
-        netAdvToggle = createChoiceChip("⚡ Network & Headers Override (${taskConnections}× · Speed Cap · Headers)") {
+        netAdvToggle = createChoiceChip(
+            "Network & Headers Override (${taskConnections}× · Speed Cap · Headers)",
+            KestrelIcons.Brand.BOLT_SPEED
+        ) {
             netAdvExpanded = !netAdvExpanded
             styleChoiceChip(netAdvToggle, netAdvExpanded)
             netAdvBox.visibility = if (netAdvExpanded) View.VISIBLE else View.GONE
@@ -1558,7 +1590,7 @@ class MainActivity : AppCompatActivity() {
             }.onFailure {
                 val isIgNoCookie = StandaloneEngine.isInstagramUrl(rawUrl) && !StandaloneEngine.hasSavedCookies(this@MainActivity, "instagram")
                 val hint = if (isIgNoCookie) {
-                    "Ready · Tip: tap 🔑 if Instagram asks for login"
+                    "Ready · Tip: tap Sign-In if Instagram asks for login"
                 } else {
                     "Ready to download (filename resolves automatically)"
                 }
@@ -1660,10 +1692,11 @@ class MainActivity : AppCompatActivity() {
         )
 
         root.addView(TextView(this).apply {
-            text = "📚 Batch Multi-Link Grabber"
+            text = "Batch Multi-Link Grabber"
             textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = KestrelIcons.editorialSerifBold
             setTextColor(Color.parseColor("#F4F7FF"))
+            setLeadingIcon(this, KestrelIcons.Brand.BATCH_LAYERS, KestrelIcons.GOLD_BRIGHT, 18, 7)
         })
         root.addView(TextView(this).apply {
             text = "Paste multiple video links, direct file URLs, or magnet:? links (one per line) to queue them all at once"
@@ -1687,12 +1720,12 @@ class MainActivity : AppCompatActivity() {
         }
         lateinit var bVidBtn: TextView
         lateinit var bAudBtn: TextView
-        bVidBtn = createChoiceChip("🎬 Video (${getSavedDefaultQuality()})") {
+        bVidBtn = createChoiceChip("Video (${getSavedDefaultQuality()})", KestrelIcons.Brand.VIDEO_FILM) {
             batchAudioOnly = false
             styleChoiceChip(bVidBtn, true)
             styleChoiceChip(bAudBtn, false)
         }
-        bAudBtn = createChoiceChip("🎵 MP3 Audio Only") {
+        bAudBtn = createChoiceChip("MP3 Audio Only", KestrelIcons.Brand.AUDIO_WAVE) {
             batchAudioOnly = true
             styleChoiceChip(bVidBtn, false)
             styleChoiceChip(bAudBtn, true)
@@ -1959,6 +1992,7 @@ class MainActivity : AppCompatActivity() {
         title: String,
         subtitle: String,
         initialValue: Boolean,
+        brand: KestrelIcons.Brand? = null,
         onChanged: (Boolean) -> Unit
     ): LinearLayout {
         var current = initialValue
@@ -1978,6 +2012,9 @@ class MainActivity : AppCompatActivity() {
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#EEF0F7"))
+            if (brand != null) {
+                setLeadingIcon(this, brand, KestrelIcons.GOLD_PRIMARY, 15, 6)
+            }
         })
         textCol.addView(TextView(this).apply {
             text = subtitle
@@ -2019,7 +2056,7 @@ class MainActivity : AppCompatActivity() {
     private fun showRichSettingsSheet() {
         val sheet = BottomSheetDialog(this)
 
-        // Sticky Header (always reachable at top, with instant ✕ Close button!)
+        // Sticky Header (always reachable at top, with instant Close button!)
         val stickyHeader = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(14), dp(18), dp(10))
@@ -2034,10 +2071,11 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
         }
         titleCol.addView(TextView(this).apply {
-            text = "⚙ Kestrel Advanced Settings"
+            text = "Kestrel Advanced Settings"
             textSize = 19f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = KestrelIcons.editorialSerifBold
             setTextColor(Color.parseColor("#F4F7FF"))
+            setLeadingIcon(this, KestrelIcons.Brand.SETTINGS, KestrelIcons.GOLD_BRIGHT, 18, 7)
         })
         titleCol.addView(TextView(this).apply {
             text = "32× Engine · Queue · 8K/Audio · Torrents · Browser · Privacy"
@@ -2045,14 +2083,10 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#84E6D0"))
             setPadding(0, dp(2), 0, 0)
         })
-        val closeTopBtn = TextView(this).apply {
-            text = "✕"
-            textSize = 16f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#C7D0E8"))
+        val closeTopBtn = ImageView(this).apply {
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 16, "#C7D0E8"))
             background = roundedRect("#1D253B", dp(999), "#28FFFFFF")
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
             setOnClickListener { sheet.dismiss() }
         }
         titleRow.addView(titleCol)
@@ -2095,24 +2129,28 @@ class MainActivity : AppCompatActivity() {
         }
         socialCard.addView(TextView(this).apply {
             text = if (connectedApps.isNotEmpty()) {
-                "✓ Connected via Kestrel Single Sign-On:\n${connectedApps.joinToString("  ·  ")}"
+                "Connected via Kestrel Single Sign-On:\n${connectedApps.joinToString("  ·  ")}"
             } else if (cookieStatus) {
-                "✓ Kestrel Unified Session Vault active across Built-in Browser, yt-dlp & Aria2c"
+                "Kestrel Unified Session Vault active across Built-in Browser, yt-dlp & Aria2c"
             } else {
                 "Sign in ONCE inside Kestrel to unlock YouTube, Drive, Instagram, Facebook, Threads, X, TikTok & Reddit across Browser & download engines."
             }
             textSize = 12f
             setTextColor(Color.parseColor(if (cookieStatus) "#84E6D0" else "#B8C1DA"))
             setPadding(0, 0, 0, dp(10))
+            if (cookieStatus) {
+                setLeadingIcon(this, KestrelIcons.Brand.CHECK_VERIFIED, "#84E6D0", 14, 6)
+            }
         })
         val socialBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val loginIgBtn = Button(this).apply {
-            text = "🔑 Connect Apps"
+            text = "Connect Apps"
             isAllCaps = false
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#061C18"))
             background = horizontalGradient("#9AF5E1", "#65D6F2", dp(11))
+            setLeadingIcon(this, KestrelIcons.Brand.ACCOUNT_SHIELD, "#061C18", 14, 6)
             setOnClickListener {
                 sheet.dismiss()
                 showSocialAccountsSheet()
@@ -2170,9 +2208,10 @@ class MainActivity : AppCompatActivity() {
         root.addView(concRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
         root.addView(buildSettingsToggleRow(
-            "📶 Wi-Fi / Unmetered Only Guard",
+            "Wi-Fi / Unmetered Only Guard",
             "Auto-pause new downloads when on mobile data to prevent cellular overages",
-            chosenWifiOnly
+            chosenWifiOnly,
+            KestrelIcons.Brand.WIFI_SIGNAL
         ) { chosenWifiOnly = it })
 
         // Background Unrestricted Mode Card (prevents OEM Doze / Swipe freeze)
@@ -2188,11 +2227,13 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
         }
+        val bgHex = if (bgOk) "#9AF5E1" else "#FFD580"
         bgTextCol.addView(TextView(this).apply {
-            text = if (bgOk) "🛡 Unrestricted Background Engine: Active" else "⚠ Background Battery Protection: Restricted"
+            text = if (bgOk) "Unrestricted Background Engine: Active" else "Background Battery Protection: Restricted"
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor(if (bgOk) "#9AF5E1" else "#FFD580"))
+            setTextColor(Color.parseColor(bgHex))
+            setLeadingIcon(this, if (bgOk) KestrelIcons.Brand.SHIELD else KestrelIcons.Brand.ABOUT_INFO, bgHex, 15, 6)
         })
         bgTextCol.addView(TextView(this).apply {
             text = "Keeps downloads running smoothly when Kestrel is swiped away or screen is locked"
@@ -2201,15 +2242,20 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(2), 0, 0)
         })
         bgCard.addView(bgTextCol)
-        bgCard.addView(smallActionBtn(if (bgOk) "✓ Enabled" else "Allow", if (bgOk) "#84E6D0" else "#FFD580") {
+        bgCard.addView(smallActionBtn(
+            if (bgOk) "Enabled" else "Allow",
+            if (bgOk) "#84E6D0" else "#FFD580",
+            if (bgOk) KestrelIcons.Brand.CHECK_VERIFIED else KestrelIcons.Brand.SHIELD
+        ) {
             requestUnrestrictedBackgroundAccess()
         })
         root.addView(bgCard)
 
         root.addView(buildSettingsToggleRow(
-            "📋 Smart Clipboard Link Banner",
+            "Smart Clipboard Link Banner",
             "Automatically detect copied video, file, or magnet links when opening Kestrel",
-            chosenClipboardDetect
+            chosenClipboardDetect,
+            KestrelIcons.Brand.LINK_CHAIN
         ) { chosenClipboardDetect = it })
 
         // 3. Engine Speed, Connections, Retries & Proxy
@@ -2300,21 +2346,24 @@ class MainActivity : AppCompatActivity() {
         root.addView(audRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
         root.addView(buildSettingsToggleRow(
-            "💬 Auto-Embed Subtitles",
+            "Auto-Embed Subtitles",
             "Automatically fetch & mux English/auto captions into downloaded videos",
-            chosenEmbedSubs
+            chosenEmbedSubs,
+            KestrelIcons.Brand.SUBTITLES_CC
         ) { chosenEmbedSubs = it })
 
         root.addView(buildSettingsToggleRow(
-            "🎵 Embed Metadata & Cover Art",
+            "Embed Metadata & Cover Art",
             "Write artist/title tags and album cover thumbnails into audio & video files",
-            chosenEmbedMeta
+            chosenEmbedMeta,
+            KestrelIcons.Brand.AUDIO_WAVE
         ) { chosenEmbedMeta = it })
 
         root.addView(buildSettingsToggleRow(
-            "⏭ SponsorBlock (Auto-Remove Sponsors)",
+            "SponsorBlock (Auto-Remove Sponsors)",
             "Automatically strip in-video sponsor & self-promo segments on YouTube via FFmpeg",
-            chosenSponsorBlock
+            chosenSponsorBlock,
+            KestrelIcons.Brand.FORWARD
         ) { chosenSponsorBlock = it })
 
         // 5. BitTorrent & Swarm Engine
@@ -2367,21 +2416,24 @@ class MainActivity : AppCompatActivity() {
         root.addView(seRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
         root.addView(buildSettingsToggleRow(
-            "🛡 Built-in Ad & Popup Shield",
+            "Built-in Ad & Popup Shield",
             "Block ad networks, trackers & invisible redirect popups inside Browser",
-            chosenAdBlock
+            chosenAdBlock,
+            KestrelIcons.Brand.SHIELD_ADBLOCK
         ) { chosenAdBlock = it })
 
         root.addView(buildSettingsToggleRow(
-            "🖥 Default Desktop User-Agent",
+            "Default Desktop User-Agent",
             "Request desktop layouts by default inside Kestrel Browser",
-            chosenDesktopUa
+            chosenDesktopUa,
+            KestrelIcons.Brand.PC_LAN
         ) { chosenDesktopUa = it })
 
         root.addView(buildSettingsToggleRow(
-            "⚡ Show Quick-Launch Site Strip",
+            "Show Quick-Launch Site Strip",
             "Display quick site shortcuts under the address bar (auto-hides on scroll)",
-            chosenQuickBar
+            chosenQuickBar,
+            KestrelIcons.Brand.BOLT_SPEED
         ) { chosenQuickBar = it })
 
         val clearCacheRow = LinearLayout(this).apply {
@@ -2389,11 +2441,12 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) }
         }
         val clearWebBtn = Button(this).apply {
-            text = "🧹 Clear Browser Cache"
+            text = "Clear Browser Cache"
             isAllCaps = false
             textSize = 11.5f
             setTextColor(Color.parseColor("#EEF0F7"))
             background = roundedRect("#1B2236", dp(11), "#26FFFFFF")
+            setLeadingIcon(this, KestrelIcons.Brand.TRASH_DELETE, "#EEF0F7", 14, 5)
             setOnClickListener {
                 if (::browserWebView.isInitialized) browserWebView.clearCache(true)
                 cacheDir.walkBottomUp().filter { it.isFile && it != cacheDir }.forEach { runCatching { it.delete() } }
@@ -2401,12 +2454,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val openPcTabBtn = Button(this).apply {
-            text = "💻 Configure PC / LAN"
+            text = "Configure PC / LAN"
             isAllCaps = false
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#84E6D0"))
             background = roundedRect("#13252B", dp(11), "#3384E6D0")
+            setLeadingIcon(this, KestrelIcons.Brand.PC_LAN, "#84E6D0", 14, 5)
             setOnClickListener {
                 sheet.dismiss()
                 switchTab(Tab.REMOTE)
@@ -2419,12 +2473,13 @@ class MainActivity : AppCompatActivity() {
         // 7. Extractor Maintenance & App Updates
         root.addView(sectionHeader("7 · ENGINE MAINTENANCE & UPDATES"))
         val btnNightly = Button(this).apply {
-            text = "🔄 Update yt-dlp Extractor (Nightly — Best for IG/YT)"
+            text = "Update yt-dlp Extractor (Nightly — Best for IG/YT)"
             isAllCaps = false
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#84E6D0"))
             background = roundedRect("#142628", dp(12), "#4D84E6D0")
+            setLeadingIcon(this, KestrelIcons.Brand.REFRESH, "#84E6D0", 15, 6)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
             setOnClickListener {
                 Toast.makeText(this@MainActivity, "Updating yt-dlp to latest Nightly…", Toast.LENGTH_SHORT).show()
@@ -2438,33 +2493,16 @@ class MainActivity : AppCompatActivity() {
         root.addView(btnNightly)
 
         val btnAppUpdate = Button(this).apply {
-            text = "⬆ Check for Kestrel APK Update (GitHub Release)"
+            text = "Check for Kestrel APK Update (Installed v${BuildConfig.VERSION_NAME})"
             isAllCaps = false
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#7CC4F5"))
             background = roundedRect("#132036", dp(12), "#4D7CC4F5")
+            setLeadingIcon(this, KestrelIcons.Brand.DOWNLOAD_IMPORT, "#7CC4F5", 15, 6)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(16) }
             setOnClickListener {
-                Toast.makeText(this@MainActivity, "Checking GitHub Releases for Kestrel updates…", Toast.LENGTH_SHORT).show()
-                uiScope.launch {
-                    val latest = StandaloneEngine.checkLatestReleaseApk()
-                    if (latest == null) {
-                        Toast.makeText(this@MainActivity, "Could not reach GitHub Releases right now.", Toast.LENGTH_LONG).show()
-                    } else {
-                        val (apkUrl, _) = latest
-                        sheet.dismiss()
-                        Toast.makeText(this@MainActivity, "Downloading latest Kestrel APK — tap Open File when complete!", Toast.LENGTH_LONG).show()
-                        enqueueStandaloneDownload(
-                            url = apkUrl,
-                            title = "Kestrel-Android-Latest",
-                            kind = TaskKind.DIRECT,
-                            quality = "best",
-                            audioOnly = false,
-                            downloadDir = getSavedDownloadDir()
-                        )
-                    }
-                }
+                handleCheckForKestrelUpdate(onStartDownload = { sheet.dismiss() })
             }
         }
         root.addView(btnAppUpdate)
@@ -2483,13 +2521,14 @@ class MainActivity : AppCompatActivity() {
             background = roundedRect("#0D121F", dp(0))
         }
         val saveBtn = Button(this).apply {
-            text = "✓ Save All Settings"
+            text = "Save All Settings"
             isAllCaps = false
             textSize = 14.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#061C18"))
             background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(14))
             setPadding(dp(16), dp(12), dp(16), dp(12))
+            setLeadingIcon(this, KestrelIcons.Brand.CHECK_VERIFIED, "#061C18", 16, 6)
             setOnClickListener {
                 val d = dirEdit.text.toString().trim().ifBlank { StandaloneEngine.defaultDownloadDir }
                 saveDownloadDir(d)
@@ -2523,7 +2562,7 @@ class MainActivity : AppCompatActivity() {
                         loadWithOverviewMode = chosenDesktopUa
                     }
                 }
-                dirHintLabel.text = "📁 $d"
+                dirHintLabel.text = "Storage Vault: $d"
                 updateHeaderEngineBadge(true)
                 pumpDownloadQueue()
                 Toast.makeText(this@MainActivity, "All Kestrel Settings saved!", Toast.LENGTH_SHORT).show()
@@ -2534,6 +2573,42 @@ class MainActivity : AppCompatActivity() {
 
         attachScrollableSheet(sheet, root, stickyHeader = stickyHeader, stickyFooter = stickyFooter)
         sheet.show()
+    }
+
+    private fun handleCheckForKestrelUpdate(onStartDownload: (() -> Unit)? = null) {
+        val installedVer = BuildConfig.VERSION_NAME
+        Toast.makeText(this, "Checking GitHub Releases (installed v$installedVer)…", Toast.LENGTH_SHORT).show()
+        uiScope.launch {
+            val info = StandaloneEngine.checkLatestReleaseApk(installedVer)
+            when {
+                info == null -> {
+                    Toast.makeText(this@MainActivity, "Could not reach GitHub Releases right now.", Toast.LENGTH_LONG).show()
+                }
+                !info.isNewer -> {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "You are already on the latest Kestrel version (v$installedVer)!",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                else -> {
+                    onStartDownload?.invoke()
+                    Toast.makeText(
+                        this@MainActivity,
+                        "New Kestrel v${info.latestVersion} found! Downloading APK — tap Open when complete.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    enqueueStandaloneDownload(
+                        url = info.apkUrl,
+                        title = "Kestrel-Android-v${info.latestVersion}",
+                        kind = TaskKind.DIRECT,
+                        quality = "best",
+                        audioOnly = false,
+                        downloadDir = getSavedDownloadDir()
+                    )
+                }
+            }
+        }
     }
 
     // =========================================================================
@@ -2586,7 +2661,7 @@ class MainActivity : AppCompatActivity() {
         })
         val appVerLabel = runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrDefault("3.0.0")
+        }.getOrDefault(BuildConfig.VERSION_NAME)
         brandTextCol.addView(TextView(this).apply {
             text = "Sovereign All-in-One Media, Torrent & Browser Suite · v$appVerLabel"
             textSize = 11.5f
@@ -2718,12 +2793,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun sectionHeader(title: String): TextView {
         return TextView(this).apply {
-            text = "✦  $title"
+            text = title
             textSize = 12f
             typeface = KestrelIcons.calligraphicSerifBoldItalic
             letterSpacing = 0.04f
             setTextColor(Color.parseColor(KestrelIcons.GOLD_PRIMARY))
             setPadding(0, dp(4), 0, dp(8))
+            setLeadingIcon(this, KestrelIcons.Brand.SPARKLE, KestrelIcons.GOLD_PRIMARY, 12, 6)
         }
     }
 
@@ -2759,19 +2835,26 @@ class MainActivity : AppCompatActivity() {
             val statuses = StandaloneEngine.getDetailedAccountStatuses(this)
             val connectedCount = statuses.count { it.connected }
             connectedSummaryBar.text = if (connectedCount > 0) {
-                "✓ Connected ($connectedCount/${statuses.size}): " +
+                "Connected ($connectedCount/${statuses.size}): " +
                     statuses.filter { it.connected }.joinToString(" · ") { it.title } +
-                    "\n💡 Note: Google unlocks YouTube/Drive & 'Continue with Google'; Meta (Instagram/Facebook) requires signing in once on its tab below."
+                    "\nNote: Google unlocks YouTube/Drive & 'Continue with Google'; Meta (Instagram/Facebook) requires signing in once on its tab below."
             } else {
                 "Sign in below — Kestrel automatically syncs your session across Kestrel Browser, yt-dlp & Aria2c!"
             }
             connectedSummaryBar.setTextColor(
                 Color.parseColor(if (connectedCount > 0) "#9AF5E1" else "#9AA5C4")
             )
+            setLeadingIcon(
+                connectedSummaryBar,
+                if (connectedCount > 0) KestrelIcons.Brand.CHECK_VERIFIED else KestrelIcons.Brand.ACCOUNT_SHIELD,
+                if (connectedCount > 0) "#9AF5E1" else "#9AA5C4",
+                14,
+                6
+            )
             siteBar.removeAllViews()
             statuses.forEach { st ->
                 val shortLbl = st.title.substringBefore(" ·").substringBefore(" &").substringBefore(" /")
-                val badgeLbl = if (st.connected) "$shortLbl ✓" else shortLbl
+                val badgeLbl = if (st.connected) "$shortLbl (Active)" else shortLbl
                 val chip = KestrelIcons.createIconChip(
                     this@MainActivity,
                     brandForAccountId(st.id),
@@ -2804,11 +2887,9 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor(KestrelIcons.GOLD_PRIMARY))
         })
 
-        val closeBtn = TextView(this).apply {
-            text = "✕"
-            textSize = 16f
-            setTextColor(Color.parseColor("#A7ADC0"))
-            setPadding(dp(10), dp(6), dp(12), dp(6))
+        val closeBtn = ImageView(this).apply {
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 18, "#A7ADC0"))
+            setPadding(dp(10), dp(8), dp(12), dp(8))
             setOnClickListener {
                 uiScope.launch(Dispatchers.IO) {
                     runCatching { StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity) }
@@ -2867,7 +2948,7 @@ class MainActivity : AppCompatActivity() {
         refreshConnectedBanner()
         container.addView(connectedSummaryBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        // Scrollable Ecosystem & App Switcher Bar with live ✓ Connected indicators!
+        // Scrollable Ecosystem & App Switcher Bar with live Connected indicators!
         val siteScroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             setBackgroundColor(Color.parseColor("#0E1320"))
@@ -3019,11 +3100,11 @@ class MainActivity : AppCompatActivity() {
                 if (task.streamIndex > 1 && task.kind == TaskKind.MEDIA) add("Stream ${task.streamIndex}/2")
             }.joinToString("  ·  ")
             DownloadState.PAUSED -> buildList {
-                add(task.statusLine.takeIf { it.contains("Wi-Fi", true) } ?: "⏸ Paused")
+                add(task.statusLine.takeIf { it.contains("Wi-Fi", true) } ?: "Paused")
                 if (sizeSummary.isNotEmpty()) add(sizeSummary)
             }.joinToString("  ·  ")
             DownloadState.MERGING -> buildList {
-                add(task.statusLine.ifBlank { "⚡ Merging Video + Audio with FFmpeg…" })
+                add(task.statusLine.ifBlank { "Merging Video + Audio with FFmpeg…" })
                 if (sizeSummary.isNotEmpty()) add(sizeSummary)
             }.joinToString("  ·  ")
             DownloadState.COMPLETE -> {
@@ -3031,7 +3112,7 @@ class MainActivity : AppCompatActivity() {
                     ?: task.totalBytes
                 buildList {
                     if (finalSz > 0L) add(StandaloneEngine.formatBytes(finalSz))
-                    add("✓ Saved to Kestrel")
+                    add("Saved to Kestrel")
                 }.joinToString("  ·  ")
             }
             DownloadState.ERROR -> task.errorMessage ?: "Download failed"
@@ -3047,12 +3128,12 @@ class MainActivity : AppCompatActivity() {
         }
         return when (task.state) {
             DownloadState.DOWNLOADING -> buildList {
-                if (liveSpeedLabel.isNotBlank()) add("⬇ $liveSpeedLabel") else add("⬇ Connecting…")
+                if (liveSpeedLabel.isNotBlank()) add(liveSpeedLabel) else add("Connecting…")
                 if (task.etaSeconds > 0) add("ETA ${formatEta(task.etaSeconds)}")
             }.joinToString("  ·  ")
-            DownloadState.MERGING -> "⚡ FFmpeg Muxing"
-            DownloadState.PAUSED -> "Tap ▶ Resume"
-            DownloadState.QUEUED, DownloadState.FETCHING -> "⏳ Queued"
+            DownloadState.MERGING -> "FFmpeg Muxing"
+            DownloadState.PAUSED -> "Tap Resume"
+            DownloadState.QUEUED, DownloadState.FETCHING -> "Queued"
             else -> ""
         }
     }
@@ -3137,12 +3218,13 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             bgBanner.addView(TextView(this).apply {
-                text = "🛡 Keep downloads alive when swiped away: Enable Unrestricted Background"
+                text = "Keep downloads alive when swiped away: Enable Unrestricted Background"
                 textSize = 11.5f
                 setTextColor(Color.parseColor("#FFE2A4"))
+                setLeadingIcon(this, KestrelIcons.Brand.SHIELD, "#FFE2A4", 14, 6)
                 layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
             })
-            bgBanner.addView(smallActionBtn("Allow", "#9AF5E1") {
+            bgBanner.addView(smallActionBtn("Allow", "#9AF5E1", KestrelIcons.Brand.CHECK_VERIFIED) {
                 requestUnrestrictedBackgroundAccess()
             })
             tasksListLayout.addView(bgBanner)
@@ -3156,7 +3238,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(24), dp(36), dp(24), dp(36))
             }
             emptyCard.addView(TextView(this).apply {
-                text = "✦  Kestrel Atelier Queue  ✦"
+                text = "Kestrel Atelier Queue"
                 textSize = 11.5f
                 typeface = KestrelIcons.calligraphicSerifItalic
                 gravity = Gravity.CENTER
@@ -3282,22 +3364,22 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
             })
             if (activeTasks.isNotEmpty()) {
-                queueControlBar.addView(smallActionBtn("⏸ Pause All", "#FFD580") {
+                queueControlBar.addView(smallActionBtn("Pause All", "#FFD580", KestrelIcons.Brand.PAUSE) {
                     DownloadQueueManager.pauseAll(this)
                 })
             }
             if (pausedTasks.isNotEmpty()) {
-                queueControlBar.addView(smallActionBtn("▶ Resume All", "#9AF5E1") {
+                queueControlBar.addView(smallActionBtn("Resume All", "#9AF5E1", KestrelIcons.Brand.PLAY_RESUME) {
                     DownloadQueueManager.resumeAll(this)
                 })
             }
             if (failedTasks.isNotEmpty() && activeTasks.isEmpty()) {
-                queueControlBar.addView(smallActionBtn("↻ Retry Failed", "#7CC4F5") {
+                queueControlBar.addView(smallActionBtn("Retry Failed", "#7CC4F5", KestrelIcons.Brand.RETRY_CW) {
                     failedTasks.forEach { DownloadQueueManager.resumeTask(this, it) }
                 })
             }
             if (finishedTasks.isNotEmpty() && activeTasks.isEmpty()) {
-                queueControlBar.addView(smallActionBtn("Clear Done", "#8A94B0") {
+                queueControlBar.addView(smallActionBtn("Clear Done", "#8A94B0", KestrelIcons.Brand.TRASH_DELETE) {
                     tasks.removeAll(finishedTasks.toSet())
                     persistTasks()
                     renderTasks(force = true)
@@ -3438,69 +3520,85 @@ class MainActivity : AppCompatActivity() {
                     topMargin = dp(7)
                 }
             }
-            val (availText, availHex, availBg) = when (task.availability) {
-                AvailabilityStatus.AVAILABLE -> Triple(
-                    "🟢 ${task.availabilityDetail.ifBlank { "Available" }}",
+            data class CapBadgeSpec(
+                val text: String,
+                val hex: String,
+                val bg: String,
+                val brand: KestrelIcons.Brand
+            )
+            val availSpec = when (task.availability) {
+                AvailabilityStatus.AVAILABLE -> CapBadgeSpec(
+                    task.availabilityDetail.ifBlank { "Available" },
                     "#9AF5E1",
-                    "#102824"
+                    "#102824",
+                    KestrelIcons.Brand.CHECK_VERIFIED
                 )
-                AvailabilityStatus.SWARM_READY -> Triple(
-                    "🧲 ${task.availabilityDetail.ifBlank { "Swarm Ready" }}",
+                AvailabilityStatus.SWARM_READY -> CapBadgeSpec(
+                    task.availabilityDetail.ifBlank { "Swarm Ready" },
                     "#D6C6FF",
-                    "#1D1633"
+                    "#1D1633",
+                    KestrelIcons.Brand.TORRENT_MAGNET
                 )
-                AvailabilityStatus.LOGIN_REQUIRED -> Triple(
-                    "🔑 ${task.availabilityDetail.ifBlank { "Sign-In Needed" }}",
+                AvailabilityStatus.LOGIN_REQUIRED -> CapBadgeSpec(
+                    task.availabilityDetail.ifBlank { "Sign-In Needed" },
                     "#FFD580",
-                    "#2B2112"
+                    "#2B2112",
+                    KestrelIcons.Brand.LOCK_KEY
                 )
-                AvailabilityStatus.UNAVAILABLE -> Triple(
-                    "🔴 ${task.availabilityDetail.ifBlank { "Unavailable" }}",
+                AvailabilityStatus.UNAVAILABLE -> CapBadgeSpec(
+                    task.availabilityDetail.ifBlank { "Unavailable" },
                     "#F88BA0",
-                    "#2C141B"
+                    "#2C141B",
+                    KestrelIcons.Brand.CANCEL_STOP
                 )
-                AvailabilityStatus.CHECKING -> Triple(
-                    if (task.state == DownloadState.COMPLETE) "🟢 Saved Offline" else "⏳ Checking Link…",
+                AvailabilityStatus.CHECKING -> CapBadgeSpec(
+                    if (task.state == DownloadState.COMPLETE) "Saved Offline" else "Checking Link…",
                     if (task.state == DownloadState.COMPLETE) "#9AF5E1" else "#9AA5C4",
-                    "#141C2E"
+                    "#141C2E",
+                    if (task.state == DownloadState.COMPLETE) KestrelIcons.Brand.CHECK_VERIFIED else KestrelIcons.Brand.CLOCK_WAIT
                 )
             }
-            val (resText, resHex, resBg) = when (task.resumeCapability) {
-                ResumeCapability.SUPPORTED -> Triple(
-                    "↻ Resume Supported",
+            val resSpec = when (task.resumeCapability) {
+                ResumeCapability.SUPPORTED -> CapBadgeSpec(
+                    "Resume Supported",
                     "#84E6D0",
-                    "#102824"
+                    "#102824",
+                    KestrelIcons.Brand.RETRY_CW
                 )
-                ResumeCapability.UNSUPPORTED -> Triple(
-                    "⚠ No Resume Support",
+                ResumeCapability.UNSUPPORTED -> CapBadgeSpec(
+                    "No Resume Support",
                     "#FFBE76",
-                    "#2B1F12"
+                    "#2B1F12",
+                    KestrelIcons.Brand.ABOUT_INFO
                 )
-                ResumeCapability.CHECKING -> Triple(
-                    if (task.kind == TaskKind.TORRENT) "↻ Piece Resume" else "↻ Resume Ready",
+                ResumeCapability.CHECKING -> CapBadgeSpec(
+                    if (task.kind == TaskKind.TORRENT) "Piece Resume" else "Resume Ready",
                     "#84E6D0",
-                    "#141C2E"
+                    "#141C2E",
+                    KestrelIcons.Brand.RETRY_CW
                 )
             }
             val availTv = TextView(this).apply {
-                text = availText
+                text = availSpec.text
                 textSize = 10.5f
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setTextColor(Color.parseColor(availHex))
-                background = roundedRect(availBg, dp(6), "#24FFFFFF")
+                setTextColor(Color.parseColor(availSpec.hex))
+                background = roundedRect(availSpec.bg, dp(6), "#24FFFFFF")
                 setPadding(dp(7), dp(3), dp(7), dp(3))
+                setLeadingIcon(this, availSpec.brand, availSpec.hex, 11, 4)
                 layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
             }
             val resTv = TextView(this).apply {
-                text = resText
+                text = resSpec.text
                 textSize = 10.5f
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 1
-                setTextColor(Color.parseColor(resHex))
-                background = roundedRect(resBg, dp(6), "#24FFFFFF")
+                setTextColor(Color.parseColor(resSpec.hex))
+                background = roundedRect(resSpec.bg, dp(6), "#24FFFFFF")
                 setPadding(dp(7), dp(3), dp(7), dp(3))
+                setLeadingIcon(this, resSpec.brand, resSpec.hex, 11, 4)
             }
             statusCapRow.addView(availTv)
             statusCapRow.addView(resTv)
@@ -3580,23 +3678,23 @@ class MainActivity : AppCompatActivity() {
                 progressBar = barRef
             )
 
-            // Action Buttons (Prominent ⏸ Pause, ▶ Resume, Cancel, Open, Share, Copy URL, Retry, Remove)
+            // Action Buttons (Crisp Vector Icons: Pause, Resume, Cancel, Open, Share, Link, Retry, Remove)
             val actRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
             }
-            actRow.addView(smallActionBtn("🔗 Link", "#8A94B0") {
+            actRow.addView(smallActionBtn("Link", "#8A94B0", KestrelIcons.Brand.LINK_CHAIN) {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Download URL", task.url))
                 Toast.makeText(this, "Copied source link!", Toast.LENGTH_SHORT).show()
             })
             if (task.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING)) {
-                actRow.addView(smallActionBtn("⏸ Pause", "#FFD580") {
+                actRow.addView(smallActionBtn("Pause", "#FFD580", KestrelIcons.Brand.PAUSE) {
                     pauseDownloadTask(task)
                 })
             }
             if (task.state == DownloadState.PAUSED) {
-                actRow.addView(smallActionBtn("▶ Resume", "#9AF5E1") {
+                actRow.addView(smallActionBtn("Resume", "#9AF5E1", KestrelIcons.Brand.PLAY_RESUME) {
                     resumeDownloadTask(task)
                 })
             }
@@ -3608,27 +3706,27 @@ class MainActivity : AppCompatActivity() {
                     DownloadState.MERGING
                 )
             ) {
-                actRow.addView(smallActionBtn("✕ Cancel", "#F88BA0") {
+                actRow.addView(smallActionBtn("Cancel", "#F88BA0", KestrelIcons.Brand.CANCEL_STOP) {
                     DownloadQueueManager.cancelTask(this, task)
                 })
             }
             if (task.state == DownloadState.COMPLETE && !task.outputPath.isNullOrBlank()) {
-                actRow.addView(smallActionBtn("▶ Open", "#84E6D0") {
+                actRow.addView(smallActionBtn("Open", "#84E6D0", KestrelIcons.Brand.PLAY_RESUME) {
                     openLocalFile(File(task.outputPath!!))
                 })
-                actRow.addView(smallActionBtn("Share", "#7CC4F5") {
+                actRow.addView(smallActionBtn("Share", "#7CC4F5", KestrelIcons.Brand.SHARE_SEND) {
                     shareLocalFile(File(task.outputPath!!))
                 })
             }
             // One-tap Connect Instagram / 1-Sign-In button right on the card if a site asked for login!
             if (task.state == DownloadState.ERROR && StandaloneEngine.isInstagramUrl(task.url)) {
-                actRow.addView(smallActionBtn("🔑 1-Sign-In", "#9AF5E1") {
+                actRow.addView(smallActionBtn("Sign-In", "#9AF5E1", KestrelIcons.Brand.LOCK_KEY) {
                     pendingRetryTask = task
                     showSocialAccountsSheet("https://www.instagram.com/accounts/login/")
                 })
             }
             if (task.state in setOf(DownloadState.ERROR, DownloadState.CANCELED)) {
-                actRow.addView(smallActionBtn("↻ Retry", "#7CC4F5") {
+                actRow.addView(smallActionBtn("Retry", "#7CC4F5", KestrelIcons.Brand.RETRY_CW) {
                     if (task.downloadedBytes > 0L && task.state == DownloadState.ERROR) {
                         // Resume in-place keeping already downloaded .part/.aria2 bytes!
                         DownloadQueueManager.resumeTask(this, task)
@@ -3656,7 +3754,7 @@ class MainActivity : AppCompatActivity() {
                 })
             }
             if (task.state in setOf(DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED)) {
-                actRow.addView(smallActionBtn("Remove", "#8A94B0") {
+                actRow.addView(smallActionBtn("Remove", "#8A94B0", KestrelIcons.Brand.TRASH_DELETE) {
                     tasks.remove(task)
                     persistTasks()
                     renderTasks(force = true)
@@ -3667,16 +3765,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun classifySavedFileCategory(file: File): Pair<String, String> {
+    private fun classifySavedFileCategory(file: File): Pair<String, KestrelIcons.Brand> {
         val ext = file.extension.lowercase()
         return when (ext) {
-            in setOf("mp4", "mkv", "webm", "mov", "avi", "flv", "ts") -> "VIDEO" to "🎬"
-            in setOf("mp3", "m4a", "flac", "wav", "ogg", "opus", "aac") -> "AUDIO" to "🎵"
-            in setOf("apk", "xapk", "apks") -> "APK" to "📦"
-            in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "img") -> "ARCHIVE" to "🗜"
-            in setOf("pdf", "epub", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv") -> "DOCS" to "📄"
-            in setOf("jpg", "jpeg", "png", "webp", "gif", "heic") -> "IMAGE" to "🖼"
-            else -> "OTHER" to "📁"
+            in setOf("mp4", "mkv", "webm", "mov", "avi", "flv", "ts") -> "VIDEO" to KestrelIcons.Brand.VIDEO_FILM
+            in setOf("mp3", "m4a", "flac", "wav", "ogg", "opus", "aac") -> "AUDIO" to KestrelIcons.Brand.AUDIO_WAVE
+            in setOf("apk", "xapk", "apks") -> "APK" to KestrelIcons.Brand.APK_PACKAGE
+            in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "img") -> "ARCHIVE" to KestrelIcons.Brand.ARCHIVE_BOX
+            in setOf("pdf", "epub", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv") -> "DOCS" to KestrelIcons.Brand.DOC_FILE
+            in setOf("jpg", "jpeg", "png", "webp", "gif", "heic") -> "IMAGE" to KestrelIcons.Brand.IMAGE_PIC
+            else -> "OTHER" to KestrelIcons.Brand.FOLDER
         }
     }
 
@@ -3713,11 +3811,12 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
         storageCard.addView(TextView(this).apply {
-            text = "📁 ${dir.absolutePath}"
+            text = dir.absolutePath
             textSize = 11.5f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
             setTextColor(Color.parseColor("#84E6D0"))
+            setLeadingIcon(this, KestrelIcons.Brand.FOLDER, "#84E6D0", 14, 6)
         })
         storageCard.addView(TextView(this).apply {
             val freeTxt = if (freeDiskBytes > 0L) "  ·  ${StandaloneEngine.formatBytes(freeDiskBytes)} Free" else ""
@@ -3735,10 +3834,11 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
         }
-        val searchBox = styledInput(filesSearchQuery, "🔍 Search downloaded files…").apply {
+        val searchBox = styledInput(filesSearchQuery, "Search downloaded files…").apply {
             setSingleLine(true)
+            setLeadingIcon(this, KestrelIcons.Brand.SEARCH, "#8A94B0", 15, 7)
         }
-        val searchGoBtn = smallActionBtn("Filter", "#9AF5E1") {
+        val searchGoBtn = smallActionBtn("Filter", "#9AF5E1", KestrelIcons.Brand.SEARCH) {
             filesSearchQuery = searchBox.text.toString().trim()
             renderSavedFiles()
         }
@@ -3750,7 +3850,7 @@ class MainActivity : AppCompatActivity() {
         searchRow.addView(searchBox, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         searchRow.addView(searchGoBtn)
         if (filesSearchQuery.isNotEmpty()) {
-            searchRow.addView(smallActionBtn("✕", "#F88BA0") {
+            searchRow.addView(smallActionBtn("", "#F88BA0", KestrelIcons.Brand.CANCEL_STOP) {
                 filesSearchQuery = ""
                 renderSavedFiles()
             })
@@ -3764,22 +3864,24 @@ class MainActivity : AppCompatActivity() {
         }
         val catRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val cats = listOf(
-            "ALL" to "All (${allFiles.size})",
-            "VIDEO" to "🎬 Video",
-            "AUDIO" to "🎵 Audio",
-            "APK" to "📦 APKs",
-            "ARCHIVE" to "🗜 Archives",
-            "DOCS" to "📄 Docs"
+            Triple("ALL", "All (${allFiles.size})", KestrelIcons.Brand.FOLDER),
+            Triple("VIDEO", "Video", KestrelIcons.Brand.VIDEO_FILM),
+            Triple("AUDIO", "Audio", KestrelIcons.Brand.AUDIO_WAVE),
+            Triple("APK", "APKs", KestrelIcons.Brand.APK_PACKAGE),
+            Triple("ARCHIVE", "Archives", KestrelIcons.Brand.ARCHIVE_BOX),
+            Triple("DOCS", "Docs", KestrelIcons.Brand.DOC_FILE)
         )
-        cats.forEach { (code, label) ->
+        cats.forEach { (code, label, catBrand) ->
             val sel = filesCategory == code
+            val fgHex = if (sel) "#061C18" else "#9AA5C4"
             catRow.addView(TextView(this).apply {
                 text = label
                 textSize = 11.5f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor(if (sel) "#061C18" else "#9AA5C4"))
+                setTextColor(Color.parseColor(fgHex))
                 background = if (sel) horizontalGradient("#9AF5E1", "#65D6F2", dp(999)) else roundedRect("#111726", dp(999), "#20FFFFFF")
                 setPadding(dp(12), dp(6), dp(12), dp(6))
+                setLeadingIcon(this, catBrand, fgHex, 13, 5)
                 layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
                 setOnClickListener {
                     filesCategory = code
@@ -3810,7 +3912,7 @@ class MainActivity : AppCompatActivity() {
 
         val sdf = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.US)
         for (file in filtered) {
-            val (_, icon) = classifySavedFileCategory(file)
+            val (_, fileBrand) = classifySavedFileCategory(file)
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = gradientCard("#131929", "#0E121E", dp(15), "#1FFFFFFF")
@@ -3821,12 +3923,17 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
+            val iconBadge = ImageView(this).apply {
+                setImageDrawable(KestrelIcons.drawable(this@MainActivity, fileBrand, 34, KestrelIcons.GOLD_BRIGHT, withBadgeBg = true))
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(11) }
+            }
+            top.addView(iconBadge)
             val infoCol = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
             }
             infoCol.addView(TextView(this).apply {
-                text = "$icon  ${file.name}"
+                text = file.name
                 textSize = 13.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#F4F7FF"))
@@ -3846,11 +3953,11 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
             }
-            actRow.addView(smallActionBtn("▶ Open", "#84E6D0") { openLocalFile(file) })
-            actRow.addView(smallActionBtn("Share", "#7CC4F5") { shareLocalFile(file) })
-            actRow.addView(smallActionBtn("Rename", "#FFD580") { showRenameFileDialog(file) })
-            actRow.addView(smallActionBtn("Hash", "#D6C6FF") { showFileHashVerifierDialog(file) })
-            actRow.addView(smallActionBtn("Del", "#F88BA0") {
+            actRow.addView(smallActionBtn("Open", "#84E6D0", KestrelIcons.Brand.PLAY_RESUME) { openLocalFile(file) })
+            actRow.addView(smallActionBtn("Share", "#7CC4F5", KestrelIcons.Brand.SHARE_SEND) { shareLocalFile(file) })
+            actRow.addView(smallActionBtn("Rename", "#FFD580", KestrelIcons.Brand.EDIT_RENAME) { showRenameFileDialog(file) })
+            actRow.addView(smallActionBtn("Hash", "#D6C6FF", KestrelIcons.Brand.SHIELD) { showFileHashVerifierDialog(file) })
+            actRow.addView(smallActionBtn("Del", "#F88BA0", KestrelIcons.Brand.TRASH_DELETE) {
                 file.delete()
                 renderSavedFiles()
             })
@@ -3872,11 +3979,12 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(18), dp(20), dp(26))
         }
         root.addView(TextView(this).apply {
-            text = "✏ Rename Downloaded File"
+            text = "Rename Downloaded File"
             textSize = 17f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = KestrelIcons.editorialSerifBold
             setTextColor(Color.parseColor("#F4F7FF"))
             setPadding(0, 0, 0, dp(12))
+            setLeadingIcon(this, KestrelIcons.Brand.EDIT_RENAME, KestrelIcons.GOLD_BRIGHT, 16, 7)
         })
         val nameIn = styledInput(file.name, "New file name…").apply { setSingleLine(true) }
         root.addView(nameIn, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
@@ -3955,10 +4063,11 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(20), dp(18), dp(20), dp(26))
             }
             root.addView(TextView(this@MainActivity).apply {
-                text = "🛡 File Integrity Checksum"
+                text = "File Integrity Checksum"
                 textSize = 17.5f
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = KestrelIcons.editorialSerifBold
                 setTextColor(Color.parseColor("#F4F7FF"))
+                setLeadingIcon(this, KestrelIcons.Brand.SHIELD, KestrelIcons.GOLD_BRIGHT, 17, 7)
             })
             root.addView(TextView(this@MainActivity).apply {
                 text = "${file.name}  ·  ${StandaloneEngine.formatBytes(file.length())}"
@@ -4172,12 +4281,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        browserStarBtn = TextView(this).apply {
-            text = "☆"
-            textSize = 15.5f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor(KestrelIcons.GOLD_BRIGHT))
-            setPadding(dp(4), dp(4), dp(4), dp(5))
+        browserStarBtn = ImageView(this).apply {
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.STAR_OUTLINE, 15, "#A7ADC0"))
+            setPadding(dp(4), dp(6), dp(4), dp(6))
             setOnClickListener { toggleCurrentPageBookmark() }
         }
 
@@ -4216,13 +4322,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        browserMenuBtn = TextView(this).apply {
-            text = "⋮"
-            textSize = 17f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor(KestrelIcons.GOLD_BRIGHT))
+        browserMenuBtn = ImageView(this).apply {
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.MENU_DOTS, 15, KestrelIcons.GOLD_BRIGHT))
             background = roundedRect("#172238", dp(8), KestrelIcons.STROKE_GOLD)
-            setPadding(dp(8), dp(3), dp(8), dp(4))
+            setPadding(dp(7), dp(6), dp(7), dp(6))
             setOnClickListener { showBrowserHubSheet() }
         }
 
@@ -4331,6 +4434,9 @@ class MainActivity : AppCompatActivity() {
                 javaScriptCanOpenWindowsAutomatically = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 userAgentString = if (initDesktop) StandaloneEngine.DESKTOP_UA else StandaloneEngine.MOBILE_UA
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    isAlgorithmicDarkeningAllowed = false
+                }
             }
 
             // Track native WebView vertical scroll position in real time
@@ -4609,7 +4715,7 @@ class MainActivity : AppCompatActivity() {
 
         // Floating Exit-Immersive Pill (only visible when True Full-Screen Browser Mode is active)
         browserExitImmersiveBtn = TextView(this).apply {
-            text = "✕ Exit Fullscreen"
+            text = "Exit Fullscreen"
             textSize = 11.5f
             typeface = KestrelIcons.editorialSerifBold
             visibility = View.GONE
@@ -4617,6 +4723,7 @@ class MainActivity : AppCompatActivity() {
             background = roundedRect("#DD101624", dp(999), KestrelIcons.STROKE_GOLD)
             elevation = dp(8).toFloat()
             setPadding(dp(13), dp(8), dp(13), dp(8))
+            setLeadingIcon(this, KestrelIcons.Brand.CANCEL_STOP, KestrelIcons.GOLD_BRIGHT, 13, 5)
             setOnClickListener { setBrowserImmersiveMode(false) }
         }
         val exitImmersiveLp = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
@@ -4693,20 +4800,25 @@ class MainActivity : AppCompatActivity() {
         val connectedCount = statuses.count { it.connected }
         val accountChipsHtml = statuses.joinToString("") { st ->
             val cls = if (st.connected) "acct ok" else "acct"
-            val mark = if (st.connected) "✓" else "+"
+            val mark = if (st.connected) "ON" else "+"
             val targetLink = if (st.connected) st.homeUrl else "kestrel://login?u=${Uri.encode(st.loginUrl)}"
             val shortName = st.title.substringBefore(" ·").substringBefore(" &").substringBefore(" /")
             val svg = KestrelIcons.inlineBrandSvg(brandForAccountId(st.id), 14)
             """<a class="$cls" href="$targetLink">$svg<span>$shortName</span><b>$mark</b></a>"""
         }
-        val bmSvg = KestrelIcons.inlineBrandSvg(KestrelIcons.Brand.BOOKMARK, 20)
         val savedBmHtml = if (browserBookmarks.isEmpty()) {
             ""
         } else {
             val items = browserBookmarks.take(8).joinToString("") { bm ->
                 val safeT = bm.title.take(18).replace("<", "&lt;").replace(">", "&gt;")
                 val safeU = bm.url.replace("\"", "&quot;")
-                """<a class="tile" href="$safeU"><span class="ico">$bmSvg</span>$safeT</a>"""
+                val siteBrand = KestrelIcons.brandForKey(bm.url)
+                val itemSvg = if (siteBrand != KestrelIcons.Brand.MIRROR_GLOBE) {
+                    KestrelIcons.inlineBrandSvg(siteBrand, 22)
+                } else {
+                    KestrelIcons.inlineBrandSvg(KestrelIcons.Brand.BOOKMARK, 20)
+                }
+                """<a class="tile" href="$safeU"><span class="ico">$itemSvg</span>$safeT</a>"""
             }
             """<div class="sec">Saved Bookmarks <a href="kestrel://bookmarks" style="float:right;color:#E6C37A;text-decoration:none">Manage ›</a></div><div class="grid">$items</div>"""
         }
@@ -4728,7 +4840,7 @@ class MainActivity : AppCompatActivity() {
         val svgArch = KestrelIcons.inlineBrandSvg(KestrelIcons.Brand.ARCHIVE, 24)
         val svgGh = KestrelIcons.inlineBrandSvg(KestrelIcons.Brand.GITHUB, 24)
         val svgMag = KestrelIcons.inlineBrandSvg(KestrelIcons.Brand.TORRENT_MAGNET, 24)
-        val svgGlobe = KestrelIcons.inlineBrandSvg(KestrelIcons.Brand.MIRROR_GLOBE, 24)
+        val svgGlobe = KestrelIcons.inlineBrandSvg("fosshub").replace("""width="22"""", """width="24"""").replace("""height="22"""", """height="24"""")
         val svgShield = KestrelIcons.inlineBrandSvg(KestrelIcons.Brand.ACCOUNT_SHIELD, 15)
         val svgHist = KestrelIcons.inlineBrandSvg(KestrelIcons.Brand.HISTORY, 15)
         val svgStar = KestrelIcons.inlineBrandSvg(KestrelIcons.Brand.BOOKMARK, 15)
@@ -4738,10 +4850,13 @@ class MainActivity : AppCompatActivity() {
             <html>
             <head>
               <meta charset="utf-8">
+              <meta name="color-scheme" content="dark">
               <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
               <title>Kestrel Sovereign Browser</title>
               <style>
+                :root{color-scheme:dark}
                 *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}
+                svg{forced-color-adjust:none}
                 html,body{overflow-y:auto!important;-webkit-overflow-scrolling:touch;touch-action:pan-y}
                 body{background:radial-gradient(circle at 50% 0%,#1B2540 0%,#060911 68%);color:#F6F8FF;min-height:100vh;padding:18px 15px 104px}
                 .hero{text-align:center;margin:4px 0 15px}
@@ -4773,7 +4888,7 @@ class MainActivity : AppCompatActivity() {
             </head>
             <body>
               <div class="hero">
-                <div class="crest">✦ Sovereign Web &amp; Media Suite ✦</div>
+                <div class="crest">Sovereign Web &amp; Media Suite</div>
                 <div class="title">Kestrel Browser</div>
                 <div class="sub">Pull-Down Refresh · AdShield+ · IDM Stream Grabber · Account Vault</div>
               </div>
@@ -4807,7 +4922,7 @@ class MainActivity : AppCompatActivity() {
 
               $savedBmHtml
 
-              <div class="sec">✦ Video, Social &amp; Cloud Platforms</div>
+              <div class="sec">Video, Social &amp; Cloud Platforms</div>
               <div class="grid">
                 <a class="tile" href="https://m.youtube.com"><span class="ico">$svgYt</span>YouTube</a>
                 <a class="tile" href="https://www.instagram.com"><span class="ico">$svgIg</span>Instagram</a>
@@ -4819,7 +4934,7 @@ class MainActivity : AppCompatActivity() {
                 <a class="tile" href="https://soundcloud.com"><span class="ico">$svgSc</span>SoundCloud</a>
               </div>
 
-              <div class="sec">✦ Open Source, Torrents &amp; Software Mirrors</div>
+              <div class="sec">Open Source, Torrents &amp; Software Mirrors</div>
               <div class="grid">
                 <a class="tile" href="https://github.com/explore"><span class="ico">$svgGh</span>GitHub</a>
                 <a class="tile" href="https://archive.org"><span class="ico">$svgArch</span>Archive.org</a>
@@ -4883,8 +4998,14 @@ class MainActivity : AppCompatActivity() {
         if (!::browserStarBtn.isInitialized) return
         val cur = currentBrowserPageUrl.trim()
         val starred = cur.isNotEmpty() && browserBookmarks.any { it.url.equals(cur, ignoreCase = true) }
-        browserStarBtn.text = if (starred) "★" else "☆"
-        browserStarBtn.setTextColor(Color.parseColor(if (starred) "#FFD580" else "#A7ADC0"))
+        browserStarBtn.setImageDrawable(
+            KestrelIcons.drawable(
+                this,
+                if (starred) KestrelIcons.Brand.STAR_FILLED else KestrelIcons.Brand.STAR_OUTLINE,
+                15,
+                if (starred) "#FFD580" else "#A7ADC0"
+            )
+        )
     }
 
     private fun toggleCurrentPageBookmark() {
@@ -4904,7 +5025,7 @@ class MainActivity : AppCompatActivity() {
             browserBookmarks.add(0, BookmarkEntry(title = title, url = url))
             saveBrowserBookmarks()
             syncBookmarkStarIcon()
-            Toast.makeText(this, "⭐ Saved to Bookmarks: $title", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Saved to Bookmarks: $title", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -5042,7 +5163,7 @@ class MainActivity : AppCompatActivity() {
                   var overlays = document.querySelectorAll('div[style*="z-index: 2147483647"], div[style*="z-index:2147483647"]');
                   for (var i = 0; i < overlays.length; i++) {
                     var el = overlays[i];
-                    if (el.innerText !== '⬇ Download Video' && el.offsetWidth >= window.innerWidth * 0.85 && el.offsetHeight >= window.innerHeight * 0.75) {
+                    if (!el.hasAttribute('data-kestrel-idm') && el.offsetWidth >= window.innerWidth * 0.85 && el.offsetHeight >= window.innerHeight * 0.75) {
                       var bg = window.getComputedStyle(el).backgroundColor || '';
                       if (bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') {
                         el.remove();
@@ -5057,11 +5178,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Unified Browser Hub Sheet (`⋮` menu):
-     * Tab 0 = ⭐ Bookmarks
-     * Tab 1 = 🕒 History
-     * Tab 2 = 👤 Account Data & Sign-In Vault (Instagram, Google/YouTube, Facebook, X, TikTok, Reddit, GitHub)
-     * Tab 3 = 🛠 Browser Tools (Find in Page, Copy/Share Link, Scan Page Links, Incognito Mode, Export Cookies, Clear Data)
+     * Unified Browser Hub Sheet (menu):
+     * Tab 0 = Bookmarks
+     * Tab 1 = History
+     * Tab 2 = Account Data & Sign-In Vault (Instagram, Google/YouTube, Facebook, X, TikTok, Reddit, GitHub)
+     * Tab 3 = Browser Tools (Find in Page, Copy/Share Link, Scan Page Links, Incognito Mode, Export Cookies, Clear Data)
      */
     private fun showBrowserHubSheet(initialTab: Int = 0) {
         val sheet = BottomSheetDialog(this)
@@ -5080,25 +5201,24 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
         }
         titleCol.addView(TextView(this).apply {
-            text = "🌐 Kestrel Browser Hub"
+            text = "Kestrel Browser Hub"
             textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = KestrelIcons.editorialSerifBold
             setTextColor(Color.parseColor("#F4F7FF"))
+            setLeadingIcon(this, KestrelIcons.Brand.MIRROR_GLOBE, KestrelIcons.GOLD_BRIGHT, 17, 7)
         })
         titleCol.addView(TextView(this).apply {
-            val incogLbl = if (browserIncognitoMode) " · 🕶 Incognito ON" else ""
-            text = "🛡 $adBlockedCountSession ads/trackers blocked$incogLbl"
+            val incogLbl = if (browserIncognitoMode) " · Incognito ON" else ""
+            text = "$adBlockedCountSession ads/trackers blocked$incogLbl"
             textSize = 11.5f
             setTextColor(Color.parseColor("#84E6D0"))
             setPadding(0, dp(2), 0, 0)
+            setLeadingIcon(this, KestrelIcons.Brand.SHIELD_ADBLOCK, "#84E6D0", 13, 5)
         })
-        val closeBtn = TextView(this).apply {
-            text = "✕"
-            textSize = 15.5f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#C7D0E8"))
+        val closeBtn = ImageView(this).apply {
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 16, "#C7D0E8"))
             background = roundedRect("#1D253B", dp(999), "#28FFFFFF")
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
             setOnClickListener { sheet.dismiss() }
         }
         hdrRow.addView(titleCol)
@@ -5132,12 +5252,13 @@ class MainActivity : AppCompatActivity() {
                     if (curUrl.isNotEmpty() && !curUrl.startsWith("https://kestrel.local")) {
                         val isStarred = browserBookmarks.any { it.url.equals(curUrl, ignoreCase = true) }
                         bodyCol.addView(Button(this).apply {
-                            text = if (isStarred) "★ Remove Current Page Bookmark" else "☆ Bookmark Current Page"
+                            text = if (isStarred) "Remove Current Page Bookmark" else "Bookmark Current Page"
                             isAllCaps = false
                             textSize = 12.5f
                             typeface = Typeface.DEFAULT_BOLD
                             setTextColor(Color.parseColor("#061C18"))
                             background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(12))
+                            setLeadingIcon(this, if (isStarred) KestrelIcons.Brand.STAR_FILLED else KestrelIcons.Brand.STAR_OUTLINE, "#061C18", 15, 6)
                             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
                             setOnClickListener {
                                 toggleCurrentPageBookmark()
@@ -5147,7 +5268,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (browserBookmarks.isEmpty()) {
                         bodyCol.addView(TextView(this).apply {
-                            text = "No bookmarks yet. Tap ☆ in the address bar on any site to save it here!"
+                            text = "No bookmarks yet. Tap the Star icon in the address bar on any site to save it here!"
                             textSize = 12.5f
                             setTextColor(Color.parseColor("#8A94B0"))
                             setPadding(dp(6), dp(24), dp(6), dp(24))
@@ -5166,12 +5287,19 @@ class MainActivity : AppCompatActivity() {
                                     navigateBrowserTo(bm.url)
                                 }
                             }
+                            row.addView(ImageView(this).apply {
+                                val bmBrand = KestrelIcons.brandForKey(bm.url).let {
+                                    if (it == KestrelIcons.Brand.MIRROR_GLOBE) KestrelIcons.Brand.STAR_FILLED else it
+                                }
+                                setImageDrawable(KestrelIcons.drawable(this@MainActivity, bmBrand, 18))
+                                layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) }
+                            })
                             val info = LinearLayout(this).apply {
                                 orientation = LinearLayout.VERTICAL
                                 layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
                             }
                             info.addView(TextView(this).apply {
-                                text = "⭐ ${bm.title}"
+                                text = bm.title
                                 textSize = 13f
                                 typeface = Typeface.DEFAULT_BOLD
                                 maxLines = 1
@@ -5186,7 +5314,7 @@ class MainActivity : AppCompatActivity() {
                                 setTextColor(Color.parseColor("#7D87A3"))
                             })
                             row.addView(info)
-                            row.addView(smallActionBtn("Del", "#F88BA0") {
+                            row.addView(smallActionBtn("Del", "#F88BA0", KestrelIcons.Brand.TRASH_DELETE) {
                                 browserBookmarks.remove(bm)
                                 saveBrowserBookmarks()
                                 syncBookmarkStarIcon()
@@ -5199,12 +5327,13 @@ class MainActivity : AppCompatActivity() {
                 1 -> { // HISTORY
                     if (browserHistory.isNotEmpty()) {
                         val clearHistBtn = Button(this).apply {
-                            text = "🗑 Clear All Browsing History (${browserHistory.size})"
+                            text = "Clear All Browsing History (${browserHistory.size})"
                             isAllCaps = false
                             textSize = 12f
                             typeface = Typeface.DEFAULT_BOLD
                             setTextColor(Color.parseColor("#F88BA0"))
                             background = roundedRect("#241520", dp(11), "#4DF88BA0")
+                            setLeadingIcon(this, KestrelIcons.Brand.TRASH_DELETE, "#F88BA0", 15, 6)
                             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
                             setOnClickListener {
                                 browserHistory.clear()
@@ -5218,7 +5347,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (browserHistory.isEmpty()) {
                         bodyCol.addView(TextView(this).apply {
-                            text = if (browserIncognitoMode) "🕶 Incognito Mode is active — history is not recorded." else "Your browsing history is empty."
+                            text = if (browserIncognitoMode) "Incognito Mode is active — history is not recorded." else "Your browsing history is empty."
                             textSize = 12.5f
                             setTextColor(Color.parseColor("#8A94B0"))
                             setPadding(dp(6), dp(24), dp(6), dp(24))
@@ -5258,7 +5387,7 @@ class MainActivity : AppCompatActivity() {
                                 setTextColor(Color.parseColor("#7D87A3"))
                             })
                             row.addView(info)
-                            row.addView(smallActionBtn("✕", "#8A94B0") {
+                            row.addView(smallActionBtn("", "#8A94B0", KestrelIcons.Brand.CANCEL_STOP) {
                                 browserHistory.remove(h)
                                 saveBrowserHistory()
                                 renderHubTab(1)
@@ -5304,10 +5433,14 @@ class MainActivity : AppCompatActivity() {
                             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
                         })
                         top.addView(TextView(this).apply {
-                            text = if (st.connected) "✓ Connected" else "Not Signed In"
+                            text = if (st.connected) "Connected" else "Not Signed In"
                             textSize = 11f
                             typeface = Typeface.DEFAULT_BOLD
-                            setTextColor(Color.parseColor(if (st.connected) KestrelIcons.EMERALD_OK else "#8A94B0"))
+                            val stHex = if (st.connected) KestrelIcons.EMERALD_OK else "#8A94B0"
+                            setTextColor(Color.parseColor(stHex))
+                            if (st.connected) {
+                                setLeadingIcon(this, KestrelIcons.Brand.CHECK_VERIFIED, stHex, 12, 4)
+                            }
                         })
                         card.addView(top)
                         card.addView(TextView(this).apply {
@@ -5317,7 +5450,11 @@ class MainActivity : AppCompatActivity() {
                             setPadding(0, dp(4), 0, dp(8))
                         })
                         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                        btnRow.addView(smallActionBtn(if (st.connected) "Open ${st.title.substringBefore(' ')}" else "Connect Account", KestrelIcons.GOLD_BRIGHT) {
+                        btnRow.addView(smallActionBtn(
+                            if (st.connected) "Open ${st.title.substringBefore(' ')}" else "Connect Account",
+                            KestrelIcons.GOLD_BRIGHT,
+                            if (st.connected) KestrelIcons.Brand.PLAY_RESUME else KestrelIcons.Brand.LOCK_KEY
+                        ) {
                             sheet.dismiss()
                             if (st.connected) {
                                 switchTab(Tab.BROWSER)
@@ -5327,7 +5464,7 @@ class MainActivity : AppCompatActivity() {
                             }
                         })
                         if (st.connected) {
-                            btnRow.addView(smallActionBtn("Sign Out", "#F88BA0") {
+                            btnRow.addView(smallActionBtn("Sign Out", "#F88BA0", KestrelIcons.Brand.CANCEL_STOP) {
                                 StandaloneEngine.clearDomainCookies(this@MainActivity, st.domain, st.targetUrls)
                                 updateHeaderEngineBadge(true)
                                 Toast.makeText(this@MainActivity, "Signed out of ${st.title}", Toast.LENGTH_SHORT).show()
@@ -5344,22 +5481,24 @@ class MainActivity : AppCompatActivity() {
                         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) }
                     }
                     val importBtn = Button(this).apply {
-                        text = "📥 Import cookies.txt"
+                        text = "Import cookies.txt"
                         isAllCaps = false
                         textSize = 12f
                         setTextColor(Color.parseColor("#EEF0F7"))
                         background = roundedRect("#1B2338", dp(11), "#28FFFFFF")
+                        setLeadingIcon(this, KestrelIcons.Brand.DOWNLOAD_IMPORT, "#EEF0F7", 14, 5)
                         setOnClickListener {
                             sheet.dismiss()
                             pickCookiesLauncher.launch("*/*")
                         }
                     }
                     val exportBtn = Button(this).apply {
-                        text = "📤 Export cookies.txt"
+                        text = "Export cookies.txt"
                         isAllCaps = false
                         textSize = 12f
                         setTextColor(Color.parseColor("#84E6D0"))
                         background = roundedRect("#13252B", dp(11), "#3384E6D0")
+                        setLeadingIcon(this, KestrelIcons.Brand.UPLOAD_EXPORT, "#84E6D0", 14, 5)
                         setOnClickListener {
                             val count = StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity)
                             val outFile = File(getSavedDownloadDir(), "kestrel_exported_cookies.txt")
@@ -5405,25 +5544,26 @@ class MainActivity : AppCompatActivity() {
                     bodyCol.addView(findRow)
 
                     bodyCol.addView(buildSettingsToggleRow(
-                        "🕶 Incognito / Private Browsing",
+                        "Incognito / Private Browsing",
                         "Pause browsing history & automatic cookie-vault saving during this session",
-                        browserIncognitoMode
+                        browserIncognitoMode,
+                        KestrelIcons.Brand.INCOGNITO_MASK
                     ) {
                         browserIncognitoMode = it
                         Toast.makeText(this, if (it) "Incognito Mode ON" else "Incognito Mode OFF", Toast.LENGTH_SHORT).show()
                     })
 
-                    val actions = listOf<Pair<String, () -> Unit>>(
-                        "↻ Reload Current Page" to {
+                    val actions = listOf<Triple<KestrelIcons.Brand, String, () -> Unit>>(
+                        Triple(KestrelIcons.Brand.REFRESH, "Reload Current Page") {
                             sheet.dismiss()
                             if (currentBrowserPageUrl.isBlank()) loadBrowserHomeStartPage() else browserWebView.reload()
                         },
-                        "⬆ Scroll Page Back to Top" to {
+                        Triple(KestrelIcons.Brand.UPLOAD_EXPORT, "Scroll Page Back to Top") {
                             sheet.dismiss()
                             browserWebView.scrollTo(0, 0)
                             browserWebView.evaluateJavascript("window.scrollTo({top:0,behavior:'smooth'});", null)
                         },
-                        "🔗 Copy & Share Current Page URL" to {
+                        Triple(KestrelIcons.Brand.SHARE_SEND, "Copy & Share Current Page URL") {
                             val u = currentBrowserPageUrl.ifBlank { browserUrlBar.text.toString() }
                             if (u.isNotBlank()) {
                                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -5435,25 +5575,25 @@ class MainActivity : AppCompatActivity() {
                             }
                             sheet.dismiss()
                         },
-                        "🧲 Scan Page for All Magnet / File / Mirror Links" to {
+                        Triple(KestrelIcons.Brand.TORRENT_MAGNET, "Scan Page for All Magnet / File / Mirror Links") {
                             sheet.dismiss()
                             scanWebpageForDownloadLinks()
                         },
-                        "⬇ Grab Video / Audio from Current Page" to {
+                        Triple(KestrelIcons.Brand.DOWNLOAD, "Grab Video / Audio from Current Page") {
                             sheet.dismiss()
                             showGrabbedStreamsSheet()
                         },
-                        "🧹 Clear WebView Cache (Keep Logins)" to {
+                        Triple(KestrelIcons.Brand.TRASH_DELETE, "Clear WebView Cache (Keep Logins)") {
                             browserWebView.clearCache(true)
                             Toast.makeText(this, "Cleared Browser image & script cache (logins preserved)!", Toast.LENGTH_SHORT).show()
                             sheet.dismiss()
                         },
-                        "⚙ Open Full Kestrel App Settings" to {
+                        Triple(KestrelIcons.Brand.SETTINGS, "Open Full Kestrel App Settings") {
                             sheet.dismiss()
                             showRichSettingsSheet()
                         }
                     )
-                    actions.forEach { (lbl, act) ->
+                    actions.forEach { (actBrand, lbl, act) ->
                         bodyCol.addView(Button(this).apply {
                             text = lbl
                             isAllCaps = false
@@ -5463,6 +5603,7 @@ class MainActivity : AppCompatActivity() {
                             setTextColor(Color.parseColor("#EEF0F7"))
                             background = roundedRect("#12192B", dp(12), "#22FFFFFF")
                             setPadding(dp(14), dp(11), dp(14), dp(11))
+                            setLeadingIcon(this, actBrand, KestrelIcons.GOLD_PRIMARY, 16, 9)
                             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
                             setOnClickListener { act() }
                         })
@@ -5601,7 +5742,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Injects the Windows IDM-style floating "⬇ Download Video" overlay bar directly on top of
+     * Injects the Windows IDM-style floating "Download Video" SVG overlay bar directly on top of
      * every HTML5 <video> player on the webpage — no link copying required!
      */
     private fun injectIdmOverlayScript(view: WebView?) {
@@ -5630,7 +5771,8 @@ class MainActivity : AppCompatActivity() {
                 v.__kestrelAttached = true;
 
                 var btn = document.createElement('div');
-                btn.innerHTML = '⬇ Download Video';
+                btn.setAttribute('data-kestrel-idm', '1');
+                btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:none;stroke:#051B17;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round" d="M12 3.5v11.5M7.5 10.8L12 15.3l4.5-4.5M4.5 19.5h15"/></svg><span>Download Video</span>';
                 btn.style.cssText = [
                   'position:fixed',
                   'z-index:2147483647',
@@ -5826,10 +5968,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         pageCard.addView(TextView(this).apply {
-            text = "🎬  Extract Video / Audio from Current Page (Up to 8K / 4K)"
+            text = "Extract Video / Audio from Current Page (Up to 8K / 4K)"
             textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#9AF5E1"))
+            setLeadingIcon(this, KestrelIcons.Brand.VIDEO_FILM, "#9AF5E1", 16, 7)
         })
         pageCard.addView(TextView(this).apply {
             text = pageTitle.ifBlank { pageUrl }
@@ -5850,7 +5993,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(sectionHeader("DETECTED PLAYER STREAMS ON THIS PAGE (${detectedBrowserMedia.size})"))
         if (detectedBrowserMedia.isEmpty()) {
             root.addView(TextView(this).apply {
-                text = "Press Play ▶ on any embedded website video — Kestrel automatically sniffs hidden MP4 / HLS (.m3u8) streams and pops a '⬇ Download Video' button right on top of the video!"
+                text = "Press Play on any embedded website video — Kestrel automatically sniffs hidden MP4 / HLS (.m3u8) streams and pops a 'Download Video' button right on top of the video!"
                 textSize = 12f
                 setTextColor(Color.parseColor("#8A94B0"))
                 background = roundedRect("#101522", dp(14), "#1FFFFFFF")
@@ -5917,13 +6060,14 @@ class MainActivity : AppCompatActivity() {
 
         // Page Link Sniffer: Scan current webpage DOM for all Magnet, .Torrent, and Direct File/Mirror Links!
         val scanPageLinksBtn = Button(this).apply {
-            text = "🧲 Scan Page for Magnet, Torrent & Mirror File Links"
+            text = "Scan Page for Magnet, Torrent & Mirror File Links"
             isAllCaps = false
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#D6C6FF"))
             background = roundedRect("#191730", dp(14), "#4DB49AFF")
             setPadding(dp(14), dp(11), dp(14), dp(11))
+            setLeadingIcon(this, KestrelIcons.Brand.TORRENT_MAGNET, "#D6C6FF", 16, 7)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 topMargin = dp(12)
             }
@@ -5994,10 +6138,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(16), dp(20), dp(26))
         }
         root.addView(TextView(this).apply {
-            text = "🧲 Found ${links.size} Links on Page"
+            text = "Found ${links.size} Links on Page"
             textSize = 17.5f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = KestrelIcons.editorialSerifBold
             setTextColor(Color.parseColor("#F4F7FF"))
+            setLeadingIcon(this, KestrelIcons.Brand.TORRENT_MAGNET, KestrelIcons.GOLD_BRIGHT, 17, 7)
         })
         root.addView(TextView(this).apply {
             text = "Tap any Magnet / File link to download, or swarm multiple HTTP mirrors together"
@@ -6010,12 +6155,13 @@ class MainActivity : AppCompatActivity() {
         val httpLinks = links.map { it.first }.filter { it.startsWith("http", true) && !it.endsWith(".torrent", true) }
         if (httpLinks.size >= 2) {
             val swarmBtn = Button(this).apply {
-                text = "⚡ Swarm Top ${httpLinks.size.coerceAtMost(8)} HTTP Links Together as Mirrors"
+                text = "Swarm Top ${httpLinks.size.coerceAtMost(8)} HTTP Links Together as Mirrors"
                 isAllCaps = false
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#061C18"))
                 background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(12))
+                setLeadingIcon(this, KestrelIcons.Brand.BOLT_SPEED, "#061C18", 14, 6)
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
                 setOnClickListener {
                     sheet.dismiss()
@@ -6052,14 +6198,22 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
+            val linkHex = if (isMag) "#D6C6FF" else "#EEF0F7"
             card.addView(TextView(this).apply {
-                text = (if (isMag) "🧲 MAGNET · " else "📦 FILE · ") +
+                text = (if (isMag) "MAGNET · " else "FILE · ") +
                     (label.ifBlank { StandaloneEngine.guessTitleFromUrl(url) })
                 textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setTextColor(Color.parseColor(if (isMag) "#D6C6FF" else "#EEF0F7"))
+                setTextColor(Color.parseColor(linkHex))
+                setLeadingIcon(
+                    this,
+                    if (isMag) KestrelIcons.Brand.TORRENT_MAGNET else KestrelIcons.Brand.APK_PACKAGE,
+                    linkHex,
+                    14,
+                    6
+                )
             })
             card.addView(TextView(this).apply {
                 text = url
@@ -6099,10 +6253,11 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
         }
         hero.addView(TextView(this).apply {
-            text = "✦  Kestrel Command Studio  ✦"
+            text = "Kestrel Command Studio"
             textSize = 11.5f
             typeface = KestrelIcons.calligraphicSerifItalic
             setTextColor(Color.parseColor(KestrelIcons.GOLD_PRIMARY))
+            setLeadingIcon(this, KestrelIcons.Brand.SPARKLE, KestrelIcons.GOLD_PRIMARY, 13, 6)
         })
         hero.addView(TextView(this).apply {
             text = "All Download, Torrent, Browser & System Tools"
@@ -6292,8 +6447,8 @@ class MainActivity : AppCompatActivity() {
                             Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                         }
                     },
-                    Triple(KestrelIcons.Brand.PC_LAN, "PC / LAN Server Hub") {
-                        switchTab(Tab.REMOTE)
+                    Triple(KestrelIcons.Brand.DOWNLOAD_IMPORT, "Check APK Update") {
+                        handleCheckForKestrelUpdate()
                     },
                     Triple(KestrelIcons.Brand.SETTINGS, "All App Settings") {
                         showRichSettingsSheet()
@@ -6336,10 +6491,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         card.addView(TextView(this).apply {
-            text = "💻 Kestrel PC / LAN Remote Server"
+            text = "Kestrel PC / LAN Remote Server"
             textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = KestrelIcons.editorialSerifBold
             setTextColor(Color.parseColor("#F4F7FF"))
+            setLeadingIcon(this, KestrelIcons.Brand.PC_LAN, KestrelIcons.GOLD_BRIGHT, 18, 7)
         })
         card.addView(TextView(this).apply {
             text = "Control Kestrel running on your Windows / macOS / Linux PC over Wi-Fi LAN, or run locally via Termux."
@@ -6364,11 +6520,11 @@ class MainActivity : AppCompatActivity() {
         }
         val presetsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(
-            "🏠 Local (127.0.0.1:8777)" to "http://127.0.0.1:8777",
-            "📶 192.168.1.x:8777" to "http://192.168.1.100:8777",
-            "📶 192.168.0.x:8777" to "http://192.168.0.100:8777",
-            "📱 Hotspot (192.168.43.x)" to "http://192.168.43.1:8777"
-        ).forEach { (lbl, presetUrl) ->
+            Triple(KestrelIcons.Brand.HOME, "Local (127.0.0.1:8777)", "http://127.0.0.1:8777"),
+            Triple(KestrelIcons.Brand.WIFI_SIGNAL, "192.168.1.x:8777", "http://192.168.1.100:8777"),
+            Triple(KestrelIcons.Brand.WIFI_SIGNAL, "192.168.0.x:8777", "http://192.168.0.100:8777"),
+            Triple(KestrelIcons.Brand.WIFI_SIGNAL, "Hotspot (192.168.43.x)", "http://192.168.43.1:8777")
+        ).forEach { (presetBrand, lbl, presetUrl) ->
             presetsRow.addView(
                 TextView(this).apply {
                     text = lbl
@@ -6377,6 +6533,7 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(Color.parseColor("#84E6D0"))
                     background = roundedRect("#12222B", dp(999), "#3384E6D0")
                     setPadding(dp(11), dp(6), dp(11), dp(6))
+                    setLeadingIcon(this, presetBrand, "#84E6D0", 12, 5)
                     layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
                     setOnClickListener {
                         pcServerInput.setText(presetUrl)
@@ -6400,18 +6557,20 @@ class MainActivity : AppCompatActivity() {
 
         val actRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val testBtn = Button(this).apply {
-            text = "🔍 Test Ping"
+            text = "Test Ping"
             isAllCaps = false
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#7CC4F5"))
             background = roundedRect("#132036", dp(13), "#4D7CC4F5")
+            setLeadingIcon(this, KestrelIcons.Brand.SEARCH, "#7CC4F5", 14, 5)
             setOnClickListener {
                 val raw = normalizeServerUrl(pcServerInput.text.toString())
                 pcServerInput.setText(raw)
                 saveServerUrl(raw)
-                pcStatusTv.text = "⏳ Pinging $raw/api/health …"
+                pcStatusTv.text = "Pinging $raw/api/health …"
                 pcStatusTv.setTextColor(Color.parseColor("#FFD580"))
+                setLeadingIcon(pcStatusTv, KestrelIcons.Brand.CLOCK_WAIT, "#FFD580", 14, 6)
                 uiScope.launch {
                     val res = withContext(Dispatchers.IO) {
                         runCatching {
@@ -6431,22 +6590,25 @@ class MainActivity : AppCompatActivity() {
                         val o = runCatching { JSONObject(res.third) }.getOrNull()
                         val ver = o?.optString("yt_dlp", "").orEmpty()
                         val dir = o?.optString("download_dir", "").orEmpty()
-                        pcStatusTv.text = "🟢 Online (${res.second} ms) · yt-dlp $ver\n📁 PC Folder: $dir"
+                        pcStatusTv.text = "Online (${res.second} ms) · yt-dlp $ver\nPC Folder: $dir"
                         pcStatusTv.setTextColor(Color.parseColor("#9AF5E1"))
+                        setLeadingIcon(pcStatusTv, KestrelIcons.Brand.CHECK_VERIFIED, "#9AF5E1", 14, 6)
                     } else {
-                        pcStatusTv.text = "🔴 Could not reach $raw — verify Kestrel is running on PC with --remote"
+                        pcStatusTv.text = "Could not reach $raw — verify Kestrel is running on PC with --remote"
                         pcStatusTv.setTextColor(Color.parseColor("#F88BA0"))
+                        setLeadingIcon(pcStatusTv, KestrelIcons.Brand.CANCEL_STOP, "#F88BA0", 14, 6)
                     }
                 }
             }
         }
         val connectBtn = Button(this).apply {
-            text = "🚀 Connect & Open Full-Screen"
+            text = "Connect & Open Full-Screen"
             isAllCaps = false
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#061C18"))
             background = horizontalGradient("#9AF5E1", "#4DC7E8", dp(13))
+            setLeadingIcon(this, KestrelIcons.Brand.PLAY_RESUME, "#061C18", 14, 6)
             setOnClickListener {
                 val raw = normalizeServerUrl(pcServerInput.text.toString())
                 pcServerInput.setText(raw)
@@ -6468,10 +6630,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         guideCard.addView(TextView(this).apply {
-            text = "⚡ How to Start Kestrel LAN Server on Your PC"
+            text = "How to Start Kestrel LAN Server on Your PC"
             textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#EEF0F7"))
+            setLeadingIcon(this, KestrelIcons.Brand.BOLT_SPEED, KestrelIcons.GOLD_PRIMARY, 14, 6)
         })
         val cmdStr = "kestrel --host 0.0.0.0 --port 8777 --remote"
         guideCard.addView(TextView(this).apply {
@@ -6572,13 +6735,14 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(6).toFloat()
         }
         val backPill = Button(this).apply {
-            text = "← PC Settings"
+            text = "PC Settings"
             isAllCaps = false
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#EEF0F7"))
             background = roundedRect("#172034", dp(999), "#38FFFFFF")
             setPadding(dp(13), dp(6), dp(13), dp(6))
+            setLeadingIcon(this, KestrelIcons.Brand.ARROW_BACK, "#EEF0F7", 13, 5)
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(8) }
             setOnClickListener {
                 remoteContainer.visibility = View.GONE
@@ -6634,13 +6798,36 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun createChoiceChip(label: String, onClick: () -> Unit): TextView {
+    private fun setLeadingIcon(
+        tv: TextView,
+        brand: KestrelIcons.Brand?,
+        hexColor: String,
+        sizeDp: Int = 13,
+        padDp: Int = 5
+    ) {
+        if (brand == null) {
+            tv.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null)
+            return
+        }
+        val d = KestrelIcons.drawable(this, brand, sizeDp, hexColor)
+        tv.compoundDrawablePadding = dp(padDp)
+        tv.setCompoundDrawablesWithIntrinsicBounds(d, null, null, null)
+    }
+
+    private fun createChoiceChip(
+        label: String,
+        brand: KestrelIcons.Brand? = null,
+        onClick: () -> Unit
+    ): TextView {
         return TextView(this).apply {
             text = label
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(10), dp(10), dp(10))
+            if (brand != null) {
+                setLeadingIcon(this, brand, KestrelIcons.GOLD_BRIGHT, 14, 5)
+            }
             setOnClickListener { onClick() }
         }
     }
@@ -6655,7 +6842,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun smallActionBtn(label: String, hexColor: String, onClick: () -> Unit): TextView {
+    private fun smallActionBtn(
+        label: String,
+        hexColor: String,
+        brand: KestrelIcons.Brand? = null,
+        onClick: () -> Unit
+    ): TextView {
         return TextView(this).apply {
             text = label
             textSize = 11.5f
@@ -6663,7 +6855,18 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor(hexColor))
             background = roundedRect("#162036", dp(10), "#28E6C37A")
-            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setPadding(dp(11), dp(7), dp(11), dp(7))
+            if (brand != null) {
+                if (label.isEmpty()) {
+                    setCompoundDrawablesWithIntrinsicBounds(
+                        KestrelIcons.drawable(this@MainActivity, brand, 14, hexColor),
+                        null, null, null
+                    )
+                    compoundDrawablePadding = 0
+                } else {
+                    setLeadingIcon(this, brand, hexColor, 13, 5)
+                }
+            }
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply {
                 marginStart = dp(6)
             }
@@ -6729,12 +6932,15 @@ class MainActivity : AppCompatActivity() {
         }
         val pctPart = "${"%.1f".format(avgPct)}%"
 
-        liveMeterSpeedTv.text = if (sumSpeed > 0L) {
-            "⬇ ${StandaloneEngine.formatBytes(sumSpeed)}/s  ·  $pctPart"
+        if (sumSpeed > 0L) {
+            liveMeterSpeedTv.text = "${StandaloneEngine.formatBytes(sumSpeed)}/s  ·  $pctPart"
+            setLeadingIcon(liveMeterSpeedTv, KestrelIcons.Brand.DOWNLOAD, KestrelIcons.GOLD_BRIGHT, 14, 5)
         } else if (active.any { it.state == DownloadState.MERGING }) {
-            "⚡ Merging FFmpeg…  ·  99.5%"
+            liveMeterSpeedTv.text = "Merging FFmpeg…  ·  99.5%"
+            setLeadingIcon(liveMeterSpeedTv, KestrelIcons.Brand.BOLT_SPEED, KestrelIcons.GOLD_BRIGHT, 14, 5)
         } else {
-            "⬇ Connecting…  ·  $pctPart"
+            liveMeterSpeedTv.text = "Connecting…  ·  $pctPart"
+            setLeadingIcon(liveMeterSpeedTv, KestrelIcons.Brand.DOWNLOAD, KestrelIcons.GOLD_BRIGHT, 14, 5)
         }
 
         val sizePart = when {
@@ -6769,7 +6975,8 @@ class MainActivity : AppCompatActivity() {
 
         if (found == lastPromptedClipboardUrl || tasks.any { it.url == found }) return
         lastPromptedClipboardUrl = found
-        clipboardBannerUrlTv.text = "📋 Copied link: $found"
+        clipboardBannerUrlTv.text = "Copied link: $found"
+        setLeadingIcon(clipboardBannerUrlTv, KestrelIcons.Brand.LINK_CHAIN, "#FBE6B7", 14, 6)
         clipboardBanner.visibility = View.VISIBLE
     }
 

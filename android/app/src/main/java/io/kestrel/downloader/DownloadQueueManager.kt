@@ -155,7 +155,7 @@ object DownloadQueueManager {
                         progress = reconciledPct,
                         totalBytes = totBytes,
                         downloadedBytes = dlBytes,
-                        statusLine = if (savedState == DownloadState.PAUSED) "Paused · Tap ▶ Resume to continue" else "Saved",
+                        statusLine = if (savedState == DownloadState.PAUSED) "Paused - Tap Resume to continue" else "Saved",
                         outputPath = outPath,
                         errorMessage = o.optString("errorMessage").takeIf { it.isNotBlank() },
                         availability = runCatching { AvailabilityStatus.valueOf(o.optString("availability")) }
@@ -255,12 +255,14 @@ object DownloadQueueManager {
         task.speedBytesPerSec = 0L
         task.speedText = ""
         task.etaSeconds = -1L
-        task.statusLine = "Paused · Tap ▶ Resume to continue"
-        StandaloneEngine.pauseDownload(task.id)
-        persistTasks(appCtx)
+        task.statusLine = "Paused - Tap Resume to continue"
         notifyUi(force = true)
-        syncForegroundNotification(appCtx)
-        pumpQueue(appCtx)
+        bgScope.launch {
+            StandaloneEngine.pauseDownload(task.id)
+            persistTasks(appCtx)
+            syncForegroundNotification(appCtx)
+            pumpQueue(appCtx)
+        }
     }
 
     fun resumeTask(context: Context, task: DownloadTask) {
@@ -286,17 +288,22 @@ object DownloadQueueManager {
             task.speedText = ""
             task.etaSeconds = -1L
             task.statusLine = "Canceled"
-            StandaloneEngine.cancelDownload(task.id)
-            persistTasks(appCtx)
             notifyUi(force = true)
-            syncForegroundNotification(appCtx)
+            bgScope.launch {
+                StandaloneEngine.cancelDownload(task.id)
+                persistTasks(appCtx)
+                syncForegroundNotification(appCtx)
+            }
         } else {
-            StandaloneEngine.cancelDownload(task.id)
+            bgScope.launch {
+                StandaloneEngine.cancelDownload(task.id)
+            }
         }
     }
 
     fun pauseAll(context: Context) {
         val appCtx = context.applicationContext
+        val pausedIds = mutableListOf<String>()
         tasks.filter {
             it.state in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)
         }.forEach { t ->
@@ -304,13 +311,16 @@ object DownloadQueueManager {
             t.speedBytesPerSec = 0L
             t.speedText = ""
             t.etaSeconds = -1L
-            t.statusLine = "Paused · Tap ▶ Resume to continue"
-            StandaloneEngine.pauseDownload(t.id)
+            t.statusLine = "Paused - Tap Resume to continue"
+            pausedIds.add(t.id)
         }
-        StandaloneEngine.pauseAllActive()
-        persistTasks(appCtx)
         notifyUi(force = true)
-        syncForegroundNotification(appCtx)
+        bgScope.launch {
+            pausedIds.forEach { id -> StandaloneEngine.pauseDownload(id) }
+            StandaloneEngine.pauseAllActive()
+            persistTasks(appCtx)
+            syncForegroundNotification(appCtx)
+        }
     }
 
     fun resumeAll(context: Context) {
@@ -446,7 +456,7 @@ object DownloadQueueManager {
             active.any { it.state == DownloadState.MERGING } -> "Merging streams with FFmpeg…"
             else -> "Connecting to stream…"
         }
-        val spdText = if (sumSpeed > 0L) " · ⬇ ${StandaloneEngine.formatBytes(sumSpeed)}/s" else ""
+        val spdText = if (sumSpeed > 0L) " | ${StandaloneEngine.formatBytes(sumSpeed)}/s" else ""
         return Triple(title, "$sizeText$spdText", avgProgress)
     }
 

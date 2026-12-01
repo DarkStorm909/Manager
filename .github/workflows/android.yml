@@ -70,20 +70,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cat <<'EOF' > release_notes.md
-          Standalone All-in-One Android APK **v3.0 (Atelier Edition)** — **Luxury Royal Obsidian & Champagne Gold UI Redesign, Calligraphic Typography, Vector Brand & App Icons, Fixed Search-Engine Browser Scrolling + Pull-to-Refresh, Organized Command Studio, and Expanded Pro Download Options**:
-          - **NEW — Luxury Royal Obsidian & Champagne Gold UI + Calligraphic Typography:** Complete visual redesign with gold-rimmed obsidian glass cards, calligraphic serif headers & crests (`Kestrel · Atelier Edition`), and organized 5-dock navigation (`Queue | Browser | Files | Studio | PC/LAN`).
-          - **NEW — Real Vector App & Brand Icons (`KestrelIcons`):** Native vector & inline SVG brand icons for YouTube, GitHub, Google, Instagram, TikTok, X/Twitter, Facebook, Reddit, DuckDuckGo, Brave, Bing, Vimeo, SoundCloud, Archive.org, BitTorrent/Magnet, and UI controls replacing generic emojis.
-          - **NEW — Fixed Browser Up/Down Scrolling on Search Engines + Pull-to-Refresh:** Fixed touch interception and search-engine CSS scroll-locks (`Google`, `DuckDuckGo`, `Brave`, `Bing`, `YouTube`) so scrolling down and up is silky smooth, plus added native top-of-page **Pull-Down-to-Refresh** (`SwipeRefreshLayout`) and toolbar refresh button.
-          - **NEW — Command Studio Hub & Expanded Pro Download Options:** Dedicated **Studio** hub organizing BitTorrent/Magnet/DHT, 8K Media, Batch, Account Vault, Engine Maintenance, PC/LAN & About Us (`Muhammad Rehan` & `Muhammad Adnan` preserved intact), plus per-task Video Codec (`H.264 / HEVC / AV1`), `MP4 / MKV / MP3 / FLAC / WAV`, `Split Chapters`, `Save Cover JPG`, `Playlist Range`, `Live From Start`, `Custom HTTP Headers`, and `Speed Cap`.
+          Kestrel Release Version: 3.1.0 (versionCode 15)
+
+          Standalone All-in-One Android APK **v3.1.0 (Atelier Edition)** — **Crisp Vector UI Icons Everywhere (Zero Emojis), Browser Start Page SVG Icon Fix, Pause Download Stability Fix, and Version-Aware Update Checker**:
+          - **FIXED — Browser Start Page Missing / Solid-Square Icons:** Replaced colliding gradient IDs and WebView stroke-fill overrides with crisp standalone inline SVGs (`Instagram`, `Bookmarks`, `History`, `Accounts`, `FossHub`, `Google`, `YouTube`, `GitHub`, etc.).
+          - **FIXED — Pause Download Crash:** Offloaded native `yt-dlp` / `aria2c` process interruption off the UI thread and hardened Android 12–15 Foreground Service lifecycle transitions so pausing active or queued downloads never crashes or closes the app.
+          - **NEW — 100% Vector Icon System (Zero Emojis):** Replaced every remaining emoji across Queue cards (`Resume`, `Pause`, `Cancel`, `Retry`, `Share`, `Link`, `Open`), Status Badges, Settings, Files Explorer, Browser Hub, PC/LAN, and Floating WebView controls with crisp `KestrelIcons` vector icons.
+          - **FIXED — Smart Version-Aware APK Update Checker:** Compares the published GitHub Release version (`3.1.0`) against installed `BuildConfig.VERSION_NAME` so checking for updates when already up-to-date confirms you are on the latest version instead of re-downloading the same APK.
 
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF
           sed -i 's/^          //' release_notes.md
           if gh release view latest-android >/dev/null 2>&1; then
-            gh release edit latest-android --title "Kestrel for Android (Standalone APK)" --notes-file release_notes.md
+            gh release edit latest-android --title "Kestrel v3.1.0 for Android (Standalone APK)" --notes-file release_notes.md
             gh release upload latest-android dist-apk/*.apk --clobber
           else
             gh release create latest-android dist-apk/*.apk \
-              --title "Kestrel for Android (Standalone APK)" \
+              --title "Kestrel v3.1.0 for Android (Standalone APK)" \
               --notes-file release_notes.md
           fi
