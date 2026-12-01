@@ -14,17 +14,19 @@ import java.net.Socket
 import java.util.concurrent.Executors
 
 /**
- * Kestrel VPN & Proxy Shield Controller.
+ * Kestrel VPN & Proxy Shield Controller (v3.3 Smart Fail-Safe Edition).
  *
  * Provides:
- * 1. Real-time Android OS VPN detection (`NetworkCapabilities.TRANSPORT_VPN`) + interface inspection.
- * 2. Quick launch & status integration with installed Android VPN clients (WireGuard, ProtonVPN,
- *    Orbot/Tor, Cloudflare 1.1.1.1 WARP, Mullvad, OpenVPN, Windscribe, V2RayNG, SagerNet, etc.)
- *    plus Android System VPN Settings (`Settings.ACTION_VPN_SETTINGS`).
- * 3. Built-in Kestrel Browser & Download Engine Tunnel Router (`ProxyController` for live WebView
- *    tabs + automatic `proxy_url` sync for `yt-dlp` and `aria2c`), with presets for Orbot/Tor
- *    SOCKS5 (`127.0.0.1:9050`), V2Ray/Clash/SagerNet local SOCKS5 (`127.0.0.1:10808` / `7890`),
- *    and custom SOCKS5 / HTTP tunnels.
+ * 1. Real-time Android OS VPN detection (`NetworkCapabilities.TRANSPORT_VPN`) — works out-of-the-box
+ *    with ANY Android VPN app (Proton, WireGuard, 1.1.1.1 WARP, NordVPN, Surfshark, Orbot VPN mode)
+ *    with ZERO proxy override conflicts so searches & browsing NEVER break when turning on a VPN!
+ * 2. Smart Fail-Safe Proxy Verification: Before routing WebView or yt-dlp/aria2c through a local
+ *    SOCKS5/HTTP tunnel (`127.0.0.1:9050`, `10808`, `7890`, or custom host:port), Kestrel verifies
+ *    on a background socket that the proxy daemon is actually listening! If the local daemon is not
+ *    running (or if the user switched on an Android System VPN without that local port open), Kestrel
+ *    automatically clears stale `ProxyController` overrides so Browser searches NEVER fail with
+ *    `ERR_PROXY_CONNECTION_FAILED`.
+ * 3. Always bypasses internal `kestrel.local` start-page origin and local LAN addresses.
  * 4. Optional VPN Kill-Switch ("Require Active VPN / Tunnel before downloading").
  */
 object VpnProxyManager {
@@ -37,6 +39,12 @@ object VpnProxyManager {
     const val KEY_BYPASS_LAN = "vpn_bypass_lan"
 
     private val proxyExecutor = Executors.newSingleThreadExecutor()
+
+    @Volatile
+    private var lastVerifiedProxyAlive: Boolean = false
+
+    @Volatile
+    private var lastAutoBypassReason: String = ""
 
     data class VpnClientApp(
         val name: String,
@@ -54,10 +62,12 @@ object VpnProxyManager {
 
     data class VpnStatusSnapshot(
         val systemVpnActive: Boolean,
+        val tunnelProxyConfigured: Boolean,
         val tunnelProxyEnabled: Boolean,
         val activeProxyUrl: String,
         val requireVpnGuard: Boolean,
         val webViewProxySupported: Boolean,
+        val autoFailSafeTriggered: Boolean,
         val statusSummary: String,
         val badgeLabel: String
     )
@@ -65,27 +75,27 @@ object VpnProxyManager {
     val presets: List<TunnelPreset> = listOf(
         TunnelPreset(
             id = "system_vpn",
-            label = "System VPN Only (Direct Interface)",
+            label = "Android System VPN Mode (Recommended)",
             proxyUrl = "",
-            description = "Routes all Browser & Download traffic natively through Android's active VPN interface (WireGuard, ProtonVPN, WARP, etc.)."
+            description = "Works seamlessly with Proton VPN, 1.1.1.1 WARP, WireGuard, NordVPN, Surfshark & all Android VPN apps — zero proxy port setup needed."
         ),
         TunnelPreset(
             id = "orbot_tor",
-            label = "Tor / Orbot SOCKS5 (127.0.0.1:9050)",
+            label = "Tor / Orbot Local SOCKS5 (127.0.0.1:9050)",
             proxyUrl = "socks5://127.0.0.1:9050",
-            description = "Routes Kestrel Browser tabs and yt-dlp/aria2c downloads over local Orbot Tor SOCKS5 port 9050."
+            description = "Requires Orbot running in background on port 9050. Auto-falls back if Orbot is closed."
         ),
         TunnelPreset(
             id = "orbot_http",
             label = "Tor / Orbot HTTP Tunnel (127.0.0.1:8118)",
             proxyUrl = "http://127.0.0.1:8118",
-            description = "Routes Kestrel Browser & Download Engine through Orbot HTTP tunnel on port 8118."
+            description = "Requires Orbot HTTP tunnel active on port 8118."
         ),
         TunnelPreset(
             id = "v2ray_socks",
             label = "V2Ray / Xray Local SOCKS5 (127.0.0.1:10808)",
             proxyUrl = "socks5://127.0.0.1:10808",
-            description = "Connects to local V2RayNG / Xray core SOCKS5 inbound on 127.0.0.1:10808."
+            description = "Connects to local v2rayNG / Xray SOCKS5 inbound on 127.0.0.1:10808."
         ),
         TunnelPreset(
             id = "clash_mixed",
@@ -95,17 +105,17 @@ object VpnProxyManager {
         ),
         TunnelPreset(
             id = "custom",
-            label = "Custom SOCKS5 / HTTP Proxy Endpoint",
+            label = "Custom SOCKS5 / HTTP Proxy Server",
             proxyUrl = "",
-            description = "Use your own socks5://host:port or http://user:pass@host:port endpoint for Browser & Downloads."
+            description = "Route Browser & Downloads through your own socks5://host:port or http://host:port server."
         )
     )
 
     private val knownVpnApps = listOf(
         Triple("WireGuard", "com.wireguard.android", "Fast modern kernel/userspace VPN"),
         Triple("Proton VPN", "ch.protonvpn.android", "Swiss no-logs VPN tunnel"),
-        Triple("Orbot (Tor VPN)", "org.torproject.android", "Tor onion routing + SOCKS5 9050"),
         Triple("Cloudflare 1.1.1.1 WARP", "com.cloudflare.onedotonedotonedotone", "Encrypted WARP tunnel & DNS"),
+        Triple("Orbot (Tor VPN)", "org.torproject.android", "Tor onion routing + SOCKS5 9050"),
         Triple("Mullvad VPN", "net.mullvad.mullvadvpn", "Privacy-focused WireGuard VPN"),
         Triple("OpenVPN Connect", "net.openvpn.openvpn", "Official OpenVPN profile client"),
         Triple("OpenVPN for Android", "de.blinkt.openvpn", "Open-source OpenVPN client"),
@@ -162,111 +172,200 @@ object VpnProxyManager {
 
     fun getCustomProxyUrl(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val custom = prefs.getString(KEY_CUSTOM_PROXY_URL, "")?.trim().orEmpty()
-        if (custom.isNotEmpty()) return custom
-        return prefs.getString("proxy_url", "")?.trim().orEmpty()
+        return prefs.getString(KEY_CUSTOM_PROXY_URL, "")?.trim().orEmpty()
     }
 
-    fun resolveEffectiveProxyUrl(context: Context): String {
+    fun resolveConfiguredProxyUrl(context: Context): String {
         if (!isTunnelEnabled(context)) {
-            return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString("proxy_url", "")?.trim().orEmpty()
+            return ""
         }
-        val presetId = getSelectedPresetId(context)
-        return when (presetId) {
+        return when (val presetId = getSelectedPresetId(context)) {
             "system_vpn" -> ""
             "custom" -> getCustomProxyUrl(context)
             else -> presets.firstOrNull { it.id == presetId }?.proxyUrl.orEmpty()
         }
     }
 
+    /**
+     * Returns the active proxy URL ONLY when Kestrel Tunnel mode is enabled AND verified reachable.
+     * Prevents dead/unreachable proxy rules from breaking yt-dlp, aria2c, or Browser searches!
+     */
+    fun resolveEffectiveProxyUrl(context: Context): String {
+        val configured = resolveConfiguredProxyUrl(context)
+        if (configured.isNotBlank()) {
+            return if (lastVerifiedProxyAlive) configured else ""
+        }
+        // Only fall back to manual Settings proxy_url if user explicitly set one outside Tunnel presets
+        val manual = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("proxy_url", "")?.trim().orEmpty()
+        return if (manual.isNotBlank() && lastVerifiedProxyAlive) manual else ""
+    }
+
     fun isProtectedNow(context: Context): Boolean {
-        return isSystemVpnActive(context) || (isTunnelEnabled(context) && resolveEffectiveProxyUrl(context).isNotBlank())
+        return isSystemVpnActive(context) || (lastVerifiedProxyAlive && resolveConfiguredProxyUrl(context).isNotBlank())
     }
 
     fun snapshot(context: Context): VpnStatusSnapshot {
         val sysVpn = isSystemVpnActive(context)
-        val tunnelOn = isTunnelEnabled(context)
-        val proxyUrl = resolveEffectiveProxyUrl(context)
+        val configuredUrl = resolveConfiguredProxyUrl(context)
+        val tunnelLive = configuredUrl.isNotBlank() && lastVerifiedProxyAlive
+        val failSafe = configuredUrl.isNotBlank() && !lastVerifiedProxyAlive
         val guard = isRequireVpnEnabled(context)
         val wvSupported = isWebViewProxySupported()
 
         val badge = when {
-            sysVpn && proxyUrl.isNotBlank() -> "VPN+PRX"
+            sysVpn && tunnelLive -> "VPN+PRX"
             sysVpn -> "VPN ON"
-            tunnelOn && proxyUrl.isNotBlank() -> "TUNNEL"
+            tunnelLive -> "TUNNEL"
             guard -> "GUARD"
             else -> "VPN"
         }
 
         val summary = when {
-            sysVpn && proxyUrl.isNotBlank() ->
-                "Android System VPN Active + Kestrel Tunnel ($proxyUrl)"
+            sysVpn && tunnelLive ->
+                "Protected: Android System VPN + Live Proxy ($configuredUrl)"
+            sysVpn && failSafe ->
+                "Protected via Android System VPN (Bypassed offline proxy $configuredUrl so searches work smoothly)"
             sysVpn ->
-                "Protected: Android System VPN Tunnel Active (TRANSPORT_VPN)"
-            tunnelOn && proxyUrl.isNotBlank() ->
-                "Protected: Kestrel Browser & Engine Tunnel Active ($proxyUrl)"
+                "Protected: Android System VPN Tunnel Active — All Browser & Download traffic encrypted"
+            tunnelLive ->
+                "Protected: Kestrel Proxy Tunnel Active ($configuredUrl)"
+            failSafe ->
+                "Auto-Protected Search: Proxy $configuredUrl is offline (${lastAutoBypassReason.ifBlank { "not listening" }}) — using direct connection until daemon starts"
             guard ->
-                "VPN Guard Armed — Downloads blocked until VPN or Tunnel connects"
+                "VPN Guard Armed — Downloads paused until VPN connects"
             else ->
-                "Direct Connection (No active VPN or proxy tunnel)"
+                "Direct Connection (Turn on your Android VPN app anytime — Kestrel detects it automatically)"
         }
 
         return VpnStatusSnapshot(
             systemVpnActive = sysVpn,
-            tunnelProxyEnabled = tunnelOn && proxyUrl.isNotBlank(),
-            activeProxyUrl = proxyUrl,
+            tunnelProxyConfigured = configuredUrl.isNotBlank(),
+            tunnelProxyEnabled = tunnelLive,
+            activeProxyUrl = if (tunnelLive) configuredUrl else "",
             requireVpnGuard = guard,
             webViewProxySupported = wvSupported,
+            autoFailSafeTriggered = failSafe,
             statusSummary = summary,
             badgeLabel = badge
         )
     }
 
     /**
-     * Applies or clears the live `androidx.webkit.ProxyController` override for all WebViews in
-     * Kestrel and synchronizes `proxy_url` in SharedPreferences for `yt-dlp` and `aria2c`.
+     * Clears any WebView `ProxyController` override immediately and resets dead proxy flags.
+     * Useful for instant recovery if a proxy server drops mid-session!
+     */
+    fun disableCustomProxyAndUseSystemNetwork(context: Context, onDone: (() -> Unit)? = null) {
+        val appCtx = context.applicationContext
+        lastVerifiedProxyAlive = false
+        lastAutoBypassReason = ""
+        appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_TUNNEL_ENABLED, false)
+            .putString(KEY_TUNNEL_PRESET, "system_vpn")
+            .putString("proxy_url", "")
+            .apply()
+        if (isWebViewProxySupported()) {
+            runCatching {
+                ProxyController.getInstance().clearProxyOverride(proxyExecutor) {
+                    onDone?.invoke()
+                }
+            }.onFailure { onDone?.invoke() }
+        } else {
+            onDone?.invoke()
+        }
+    }
+
+    /**
+     * Verifies proxy reachability on a background thread BEFORE applying `ProxyController` to WebView.
+     * If the configured proxy (`127.0.0.1:9050`, etc.) is not running, Kestrel automatically clears
+     * `ProxyController` so WebView searches & websites work cleanly through Android's network / System VPN!
      */
     fun syncRuntimeProxy(context: Context, onComplete: ((Boolean, String) -> Unit)? = null) {
         val appCtx = context.applicationContext
-        val prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val tunnelOn = isTunnelEnabled(appCtx)
-        val effectiveProxy = resolveEffectiveProxyUrl(appCtx)
+        proxyExecutor.execute {
+            val prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val configuredProxy = resolveConfiguredProxyUrl(appCtx)
 
-        // Keep Download Engine `proxy_url` synced when Kestrel Tunnel mode manages it
-        if (tunnelOn) {
-            prefs.edit().putString("proxy_url", effectiveProxy).apply()
-        } else if (getSelectedPresetId(appCtx) != "custom") {
-            prefs.edit().putString("proxy_url", "").apply()
-        }
-
-        if (!isWebViewProxySupported()) {
-            onComplete?.invoke(false, "Engine proxy synced; WebView ProxyController unsupported on this OS WebView")
-            return
-        }
-
-        runCatching {
-            val controller = ProxyController.getInstance()
-            if (effectiveProxy.isBlank()) {
-                controller.clearProxyOverride(proxyExecutor) {
-                    onComplete?.invoke(true, "Direct connection restored")
+            if (configuredProxy.isBlank()) {
+                lastVerifiedProxyAlive = false
+                lastAutoBypassReason = ""
+                if (getSelectedPresetId(appCtx) != "custom") {
+                    prefs.edit().putString("proxy_url", "").apply()
                 }
-            } else {
-                val normalizedRule = normalizeForWebViewProxyRule(effectiveProxy)
-                val builder = ProxyConfig.Builder().addProxyRule(normalizedRule)
+                if (isWebViewProxySupported()) {
+                    runCatching {
+                        ProxyController.getInstance().clearProxyOverride(proxyExecutor) {
+                            val sysMsg = if (isSystemVpnActive(appCtx)) {
+                                "Android System VPN active — Browser & Downloads routed natively"
+                            } else {
+                                "Direct network active"
+                            }
+                            onComplete?.invoke(true, sysMsg)
+                        }
+                    }.onFailure {
+                        onComplete?.invoke(true, "Direct network active")
+                    }
+                } else {
+                    onComplete?.invoke(true, "Direct network active")
+                }
+                return@execute
+            }
+
+            // Probe TCP reachability of the proxy before locking WebView to it!
+            val (reachable, detail) = probeProxyEndpoint(configuredProxy, timeoutMs = 1400)
+            if (!reachable) {
+                lastVerifiedProxyAlive = false
+                lastAutoBypassReason = detail
+                prefs.edit().putString("proxy_url", "").apply()
+                if (isWebViewProxySupported()) {
+                    runCatching {
+                        ProxyController.getInstance().clearProxyOverride(proxyExecutor) {
+                            onComplete?.invoke(
+                                false,
+                                "Proxy $configuredProxy is not running — kept Browser on System VPN / Direct so searches don't fail"
+                            )
+                        }
+                    }.onFailure {
+                        onComplete?.invoke(false, "Proxy $configuredProxy offline — using System VPN / Direct")
+                    }
+                } else {
+                    onComplete?.invoke(false, "Proxy $configuredProxy offline — using System VPN / Direct")
+                }
+                return@execute
+            }
+
+            // Proxy is verified alive! Sync to engine and WebView ProxyController.
+            lastVerifiedProxyAlive = true
+            lastAutoBypassReason = ""
+            prefs.edit().putString("proxy_url", configuredProxy).apply()
+
+            if (!isWebViewProxySupported()) {
+                onComplete?.invoke(true, "Download Engine proxy active ($configuredProxy)")
+                return@execute
+            }
+
+            runCatching {
+                val normalizedRule = normalizeForWebViewProxyRule(configuredProxy)
+                val builder = ProxyConfig.Builder()
+                    .addProxyRule(normalizedRule)
+                    // Always bypass internal Kestrel Start Page & localhost so kestrel:// searches never error!
+                    .addBypassRule("kestrel.local")
+                    .addBypassRule("*.kestrel.local")
+                    .addBypassRule("<local>")
+                    .addBypassRule("localhost")
+                    .addBypassRule("127.0.0.1")
+                    .addBypassRule("[::1]")
                 if (isBypassLanEnabled(appCtx)) {
-                    builder.addBypassRule("<local>")
-                    builder.addBypassRule("127.0.0.1")
-                    builder.addBypassRule("localhost")
                     builder.addBypassRule("10.*")
                     builder.addBypassRule("192.168.*")
+                    builder.addBypassRule("172.16.*")
                 }
-                controller.setProxyOverride(builder.build(), proxyExecutor) {
-                    onComplete?.invoke(true, "Browser & Download tunnel active: $normalizedRule")
+                ProxyController.getInstance().setProxyOverride(builder.build(), proxyExecutor) {
+                    onComplete?.invoke(true, "Verified & connected tunnel: $normalizedRule")
                 }
+            }.onFailure { err ->
+                onComplete?.invoke(false, err.message ?: "Proxy override error")
             }
-        }.onFailure { err ->
-            onComplete?.invoke(false, err.message ?: "Proxy override error")
         }
     }
 
@@ -275,7 +374,7 @@ object VpnProxyManager {
         return when {
             trimmed.startsWith("socks5h://", ignoreCase = true) ->
                 "socks5://" + trimmed.substringAfter("://")
-            trimmed.startsWith("socks://", ignoreCase = true) ->
+            trimmed.startsWith("socks4://", ignoreCase = true) || trimmed.startsWith("socks://", ignoreCase = true) ->
                 "socks5://" + trimmed.substringAfter("://")
             trimmed.contains("://") -> trimmed
             else -> "http://$trimmed"
@@ -292,8 +391,9 @@ object VpnProxyManager {
         onApplied: ((Boolean, String) -> Unit)? = null
     ) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val effectiveEnabled = enabled && presetId != "system_vpn"
         prefs.edit()
-            .putBoolean(KEY_TUNNEL_ENABLED, enabled)
+            .putBoolean(KEY_TUNNEL_ENABLED, effectiveEnabled)
             .putString(KEY_TUNNEL_PRESET, presetId)
             .putString(KEY_CUSTOM_PROXY_URL, customProxyUrl.trim())
             .putBoolean(KEY_REQUIRE_VPN, requireVpnGuard)
@@ -341,7 +441,7 @@ object VpnProxyManager {
     /**
      * Quick TCP reachability probe for a configured local/remote proxy host:port.
      */
-    fun probeProxyEndpoint(proxyUrl: String, timeoutMs: Int = 1800): Pair<Boolean, String> {
+    fun probeProxyEndpoint(proxyUrl: String, timeoutMs: Int = 1500): Pair<Boolean, String> {
         val clean = proxyUrl.trim()
         if (clean.isBlank()) return false to "No proxy endpoint configured"
         return runCatching {
@@ -355,7 +455,7 @@ object VpnProxyManager {
             val rtt = (System.currentTimeMillis() - start).coerceAtLeast(1L)
             true to "Reachable ($host:$port responded in ${rtt} ms)"
         }.getOrElse { e ->
-            false to "Unreachable (${e.javaClass.simpleName}: ${e.message ?: "connection refused"})"
+            false to "Offline (${e.message ?: "connection refused"})"
         }
     }
 }

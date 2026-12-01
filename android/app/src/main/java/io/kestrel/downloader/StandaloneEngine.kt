@@ -126,6 +126,7 @@ data class DownloadTask(
 object StandaloneEngine {
 
     private val initDone = AtomicBoolean(false)
+    private val autoNightlyChecked = AtomicBoolean(false)
     @Volatile var initError: String? = null
         private set
 
@@ -172,13 +173,89 @@ object StandaloneEngine {
 
     suspend fun updateExtractor(context: Context, nightly: Boolean = true): String = withContext(Dispatchers.IO) {
         ensureInitialized(context)
+        val appCtx = context.applicationContext
         val channel = if (nightly) YoutubeDL.UpdateChannel.NIGHTLY else YoutubeDL.UpdateChannel.STABLE
-        val status = YoutubeDL.getInstance().updateYoutubeDL(context.applicationContext, channel)
+        val status = YoutubeDL.getInstance().updateYoutubeDL(appCtx, channel)
+        appCtx.getSharedPreferences("kestrel_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putLong("last_ytdlp_update_ms", System.currentTimeMillis())
+            .apply()
         when (status) {
             YoutubeDL.UpdateStatus.DONE -> "Updated yt-dlp (${if (nightly) "Nightly" else "Stable"}) to the newest release!"
             YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "yt-dlp is already on the newest version."
             else -> "Extractor update finished."
         }
+    }
+
+    /**
+     * Automatically keeps the embedded yt-dlp extractor fresh in the background (once every 18h)
+     * so YouTube / YouTube Shorts / Instagram Reels signature changes work out-of-the-box!
+     */
+    suspend fun autoUpdateExtractorIfStale(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (!autoNightlyChecked.compareAndSet(false, true)) return@withContext false
+        val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences("kestrel_prefs", Context.MODE_PRIVATE)
+        val lastMs = prefs.getLong("last_ytdlp_update_ms", 0L)
+        val now = System.currentTimeMillis()
+        if (now - lastMs < 18L * 3600L * 1000L) return@withContext false
+        runCatching {
+            ensureInitialized(appCtx)
+            val status = YoutubeDL.getInstance().updateYoutubeDL(appCtx, YoutubeDL.UpdateChannel.NIGHTLY)
+            prefs.edit().putLong("last_ytdlp_update_ms", now).apply()
+            status == YoutubeDL.UpdateStatus.DONE
+        }.getOrDefault(false)
+    }
+
+    fun isYouTubeUrl(url: String): Boolean {
+        val host = runCatching { Uri.parse(url).host?.lowercase().orEmpty() }.getOrDefault("")
+        return host == "youtube.com" ||
+            host.endsWith(".youtube.com") ||
+            host == "youtu.be" ||
+            host.endsWith(".youtu.be") ||
+            host == "youtube-nocookie.com" ||
+            host.endsWith(".youtube-nocookie.com")
+    }
+
+    /**
+     * Canonicalizes YouTube & YouTube Shorts URLs (`m.youtube.com/shorts/ID`, `youtube.com/shorts/ID?si=...`,
+     * `youtu.be/ID`, `youtube.com/live/ID`) and strips tracking parameters (`si=`, `feature=share`, `pp=`)
+     * so yt-dlp extracts every Short and video cleanly!
+     */
+    fun canonicalizeYouTubeUrl(rawUrl: String): String {
+        if (!isYouTubeUrl(rawUrl)) return rawUrl
+        return runCatching {
+            val uri = Uri.parse(rawUrl)
+            val host = uri.host?.lowercase().orEmpty()
+            val segs = uri.pathSegments.orEmpty()
+            var videoId: String? = null
+            when {
+                host == "youtu.be" || host.endsWith(".youtu.be") -> {
+                    videoId = segs.firstOrNull()?.takeIf { it.length >= 6 }
+                }
+                segs.size >= 2 && segs[0].equals("shorts", ignoreCase = true) -> {
+                    videoId = segs[1].takeIf { it.length >= 6 }
+                }
+                segs.size >= 2 && segs[0].equals("live", ignoreCase = true) -> {
+                    videoId = segs[1].takeIf { it.length >= 6 }
+                }
+                segs.size >= 2 && segs[0].equals("embed", ignoreCase = true) -> {
+                    videoId = segs[1].takeIf { it.length >= 6 }
+                }
+                else -> {
+                    videoId = uri.getQueryParameter("v")?.takeIf { it.length >= 6 }
+                }
+            }
+            val listId = uri.getQueryParameter("list")
+            if (!videoId.isNullOrBlank()) {
+                if (!listId.isNullOrBlank() && segs.firstOrNull()?.equals("shorts", true) != true) {
+                    "https://www.youtube.com/watch?v=$videoId&list=$listId"
+                } else {
+                    "https://www.youtube.com/watch?v=$videoId"
+                }
+            } else {
+                rawUrl
+            }
+        }.getOrDefault(rawUrl)
     }
 
     fun sanitizeFileName(raw: String, fallback: String = "Kestrel_Download"): String {
@@ -973,74 +1050,102 @@ object StandaloneEngine {
                 }
             }
 
-            // Media extraction via yt-dlp (with saved cookies if present) + anonymous Instagram fallback!
+            // Media extraction via yt-dlp (with YouTube / Shorts multi-client resilience + Instagram fallback)!
             ensureInitialized(context)
+            val probeUrl = if (isYouTubeUrl(url)) canonicalizeYouTubeUrl(url) else url
             var ytErrorMsg = ""
-            runCatching {
-                val req = YoutubeDLRequest(url).apply {
-                    addOption("--no-playlist")
-                    addOption("--socket-timeout", "10")
-                    applySavedCookiesIfAvailable(context, this)
-                }
-                val info = YoutubeDL.getInstance().getInfo(req)
-                val rawTitle = info.fulltitle?.takeIf { it.isNotBlank() }
-                    ?: info.title?.takeIf { it.isNotBlank() }
-                    ?: guessTitleFromUrl(url)
-                val fmts = info.formats.orEmpty()
-                val maxH = fmts.mapNotNull { it.height.takeIf { h -> h > 0 } }.maxOrNull() ?: info.height
+            val probeStrategies = if (isYouTubeUrl(probeUrl)) {
+                listOf("yt_tv_android", "yt_cookies_web", "yt_ios_mweb")
+            } else {
+                listOf("default")
+            }
+            for (strategy in probeStrategies) {
+                val probeOk = runCatching {
+                    val req = YoutubeDLRequest(probeUrl).apply {
+                        addOption("--no-playlist")
+                        addOption("--socket-timeout", "12")
+                        addOption("--no-check-certificates")
+                        when (strategy) {
+                            "yt_tv_android" -> {
+                                addOption("--extractor-args", "youtube:player_client=android_vr,tv,web")
+                            }
+                            "yt_cookies_web" -> {
+                                applySavedCookiesIfAvailable(context, this, targetUrl = probeUrl)
+                                addOption("--extractor-args", "youtube:player_client=web,mweb,tv")
+                            }
+                            "yt_ios_mweb" -> {
+                                addOption("--extractor-args", "youtube:player_client=ios,mweb,android")
+                            }
+                            else -> {
+                                applySavedCookiesIfAvailable(context, this, targetUrl = probeUrl)
+                            }
+                        }
+                        val activeProxy = VpnProxyManager.resolveEffectiveProxyUrl(context)
+                        if (activeProxy.isNotBlank()) {
+                            addOption("--proxy", activeProxy)
+                        }
+                    }
+                    val info = YoutubeDL.getInstance().getInfo(req)
+                    val rawTitle = info.fulltitle?.takeIf { it.isNotBlank() }
+                        ?: info.title?.takeIf { it.isNotBlank() }
+                        ?: guessTitleFromUrl(url)
+                    val fmts = info.formats.orEmpty()
+                    val maxH = fmts.mapNotNull { it.height.takeIf { h -> h > 0 } }.maxOrNull() ?: info.height
 
-                // Compute true combined Video + Audio stream sizes for each quality tier so multi-part
-                // DASH downloads immediately know the full combined total size before Part 1 even starts!
-                val bestAudioBytes = fmts
-                    .filter { (it.vcodec == null || it.vcodec == "none") && it.acodec != null && it.acodec != "none" }
-                    .maxOfOrNull { f -> if (f.fileSize > 0) f.fileSize else f.fileSizeApproximate }
-                    ?.coerceAtLeast(0L) ?: 0L
+                    // Compute true combined Video + Audio stream sizes for each quality tier so multi-part
+                    // DASH downloads immediately know the full combined total size before Part 1 even starts!
+                    val bestAudioBytes = fmts
+                        .filter { (it.vcodec == null || it.vcodec == "none") && it.acodec != null && it.acodec != "none" }
+                        .maxOfOrNull { f -> if (f.fileSize > 0) f.fileSize else f.fileSizeApproximate }
+                        ?.coerceAtLeast(0L) ?: 0L
 
-                fun combinedSizeForCap(capHeight: Int): Long {
-                    val vFormats = fmts.filter { it.vcodec != null && it.vcodec != "none" && it.height in 1..capHeight }
-                    val topH = vFormats.maxOfOrNull { it.height } ?: 0
-                    val candidates = if (topH > 0) vFormats.filter { it.height == topH } else vFormats
-                    val bestV = candidates.maxByOrNull { f -> if (f.fileSize > 0) f.fileSize else f.fileSizeApproximate }
-                        ?: return 0L
-                    val vSz = if (bestV.fileSize > 0) bestV.fileSize else bestV.fileSizeApproximate
-                    if (vSz <= 0L) return 0L
-                    val hasAudioIncluded = bestV.acodec != null && bestV.acodec != "none"
-                    return if (hasAudioIncluded) vSz else (vSz + bestAudioBytes)
-                }
+                    fun combinedSizeForCap(capHeight: Int): Long {
+                        val vFormats = fmts.filter { it.vcodec != null && it.vcodec != "none" && it.height in 1..capHeight }
+                        val topH = vFormats.maxOfOrNull { it.height } ?: 0
+                        val candidates = if (topH > 0) vFormats.filter { it.height == topH } else vFormats
+                        val bestV = candidates.maxByOrNull { f -> if (f.fileSize > 0) f.fileSize else f.fileSizeApproximate }
+                            ?: return 0L
+                        val vSz = if (bestV.fileSize > 0) bestV.fileSize else bestV.fileSizeApproximate
+                        if (vSz <= 0L) return 0L
+                        val hasAudioIncluded = bestV.acodec != null && bestV.acodec != "none"
+                        return if (hasAudioIncluded) vSz else (vSz + bestAudioBytes)
+                    }
 
-                val qMap = mutableMapOf<String, Long>()
-                val bestCombined = combinedSizeForCap(99999)
-                if (bestCombined > 0L) qMap["best"] = bestCombined
-                for (q in listOf(4320, 2160, 1440, 1080, 720, 480, 360)) {
-                    val cSz = combinedSizeForCap(q)
-                    if (cSz > 0L) qMap[q.toString()] = cSz
-                }
+                    val qMap = mutableMapOf<String, Long>()
+                    val bestCombined = combinedSizeForCap(99999)
+                    if (bestCombined > 0L) qMap["best"] = bestCombined
+                    for (q in listOf(4320, 2160, 1440, 1080, 720, 480, 360)) {
+                        val cSz = combinedSizeForCap(q)
+                        if (cSz > 0L) qMap[q.toString()] = cSz
+                    }
 
-                val bytes = when {
-                    bestCombined > 0L -> bestCombined
-                    info.fileSize > 0 -> info.fileSize
-                    info.fileSizeApproximate > 0 -> info.fileSizeApproximate
-                    else -> 0L
-                }
-                return@withContext ProbeResult(
-                    url = url,
-                    title = sanitizeFileName(rawTitle),
-                    uploader = info.uploader?.takeIf { it.isNotBlank() },
-                    durationSec = info.duration,
-                    maxHeight = maxH,
-                    approxBytes = bytes,
-                    kind = TaskKind.MEDIA,
-                    suggestedExt = info.ext,
-                    thumbnailUrl = info.thumbnail?.takeIf { it.startsWith("http") },
-                    qualityBytesMap = qMap,
-                    audioBytes = bestAudioBytes,
-                    availability = AvailabilityStatus.AVAILABLE,
-                    availabilityDetail = if (maxH > 0) "Available · Up to ${maxH}p Online" else "Available · Stream Ready",
-                    resumeCapability = ResumeCapability.SUPPORTED,
-                    resumeDetail = "Resume Supported (Chunk / Fragment Continue)"
-                )
-            }.onFailure { err ->
-                ytErrorMsg = err.message.orEmpty()
+                    val bytes = when {
+                        bestCombined > 0L -> bestCombined
+                        info.fileSize > 0 -> info.fileSize
+                        info.fileSizeApproximate > 0 -> info.fileSizeApproximate
+                        else -> 0L
+                    }
+                    return@withContext ProbeResult(
+                        url = probeUrl,
+                        title = sanitizeFileName(rawTitle),
+                        uploader = info.uploader?.takeIf { it.isNotBlank() },
+                        durationSec = info.duration,
+                        maxHeight = maxH,
+                        approxBytes = bytes,
+                        kind = TaskKind.MEDIA,
+                        suggestedExt = info.ext,
+                        thumbnailUrl = info.thumbnail?.takeIf { it.startsWith("http") },
+                        qualityBytesMap = qMap,
+                        audioBytes = bestAudioBytes,
+                        availability = AvailabilityStatus.AVAILABLE,
+                        availabilityDetail = if (maxH > 0) "Available · Up to ${maxH}p Online" else "Available · Stream Ready",
+                        resumeCapability = ResumeCapability.SUPPORTED,
+                        resumeDetail = "Resume Supported (Chunk / Fragment Continue)"
+                    )
+                }.onFailure { err ->
+                    ytErrorMsg = err.message.orEmpty()
+                }.isSuccess
+                if (probeOk) break
             }
 
             // If yt-dlp hit an Instagram rate-limit/login wall during probe, try our anonymous GraphQL resolver!
@@ -1169,9 +1274,52 @@ object StandaloneEngine {
                 }
             }
 
-            // 3. Media / Social Video Download via yt-dlp + FFmpeg
-            val ytSuccess = runYtDlpMediaDownload(context, task, targetDir, cancelFlag, pauseFlag, onUpdate)
+            // 3. Media / Social Video Download via yt-dlp + FFmpeg (with automatic YouTube / Shorts self-healing!)
+            var ytSuccess = runYtDlpMediaDownload(
+                context,
+                task,
+                targetDir,
+                cancelFlag,
+                pauseFlag,
+                onUpdate,
+                ytClientProfile = if (isYouTubeUrl(task.url)) "yt_primary" else "default"
+            )
             if (pauseFlag.get() || cancelFlag.get()) return@withContext
+
+            // Automatic YouTube & YouTube Shorts multi-client + Nightly self-heal fallback!
+            if (!ytSuccess && isYouTubeUrl(task.url)) {
+                task.errorMessage = null
+                task.statusLine = "Switching YouTube extractor profile (Shorts / Web+Cookies)…"
+                onUpdate(task)
+                ytSuccess = runYtDlpMediaDownload(
+                    context,
+                    task,
+                    targetDir,
+                    cancelFlag,
+                    pauseFlag,
+                    onUpdate,
+                    ytClientProfile = "yt_cookies_web"
+                )
+                if (pauseFlag.get() || cancelFlag.get()) return@withContext
+
+                if (!ytSuccess) {
+                    task.errorMessage = null
+                    task.statusLine = "Auto-updating yt-dlp Nightly extractor & retrying YouTube…"
+                    onUpdate(task)
+                    runCatching { updateExtractor(context, nightly = true) }
+                    if (pauseFlag.get() || cancelFlag.get()) return@withContext
+                    ytSuccess = runYtDlpMediaDownload(
+                        context,
+                        task,
+                        targetDir,
+                        cancelFlag,
+                        pauseFlag,
+                        onUpdate,
+                        ytClientProfile = "yt_ios_tv"
+                    )
+                }
+                if (pauseFlag.get() || cancelFlag.get()) return@withContext
+            }
 
             if (!ytSuccess && isInstagramUrl(task.url)) {
                 // Automatic Instagram Anonymous GraphQL / Embed fallback when yt-dlp hits login/rate-limit!
@@ -1335,9 +1483,15 @@ object StandaloneEngine {
         if (spd.isNotEmpty() && spd != "0") {
             cmd.add("--max-overall-download-limit=$spd")
         }
-        val prx = task.proxyUrl?.trim().orEmpty()
-        if (prx.isNotEmpty()) {
-            cmd.add("--all-proxy=$prx")
+        val taskPrx = task.proxyUrl?.trim().orEmpty()
+        val verifiedAriaPrx = if (taskPrx.isNotEmpty() && VpnProxyManager.probeProxyEndpoint(taskPrx, 900).first) {
+            taskPrx
+        } else {
+            VpnProxyManager.resolveEffectiveProxyUrl(context)
+        }
+        // aria2c --all-proxy supports http:// or https:// proxies (SOCKS5 is handled by system VPN or yt-dlp)
+        if (verifiedAriaPrx.startsWith("http://", true) || verifiedAriaPrx.startsWith("https://", true)) {
+            cmd.add("--all-proxy=$verifiedAriaPrx")
         }
         cmd.add("--disk-cache=32M")
         cmd.add("--max-tries=${task.retriesCount.coerceIn(1, 30)}")
@@ -1614,12 +1768,16 @@ object StandaloneEngine {
         targetDir: File,
         cancelFlag: AtomicBoolean,
         pauseFlag: AtomicBoolean,
-        onUpdate: (DownloadTask) -> Unit
+        onUpdate: (DownloadTask) -> Unit,
+        ytClientProfile: String = "default"
     ): Boolean {
         return try {
             task.state = DownloadState.DOWNLOADING
             task.statusLine = if (task.downloadedBytes > 0L) "Resuming media stream…" else "Preparing media streams…"
             onUpdate(task)
+
+            val isYt = isYouTubeUrl(task.url)
+            val effectiveTargetUrl = if (isYt) canonicalizeYouTubeUrl(task.url) else task.url
 
             val cleanCustom = sanitizeFileName(task.title, "")
             val generic = isGenericTitle(cleanCustom)
@@ -1630,13 +1788,14 @@ object StandaloneEngine {
                 else -> "${targetDir.absolutePath}/%(title).170B [%(id)s].%(ext)s"
             }
 
-            val req = YoutubeDLRequest(task.url).apply {
+            val req = YoutubeDLRequest(effectiveTargetUrl).apply {
                 addOption("--newline")
                 addOption("--progress")
                 addOption("--no-quiet")
                 addOption("--continue")
                 addOption("--part")
                 addOption("--no-mtime")
+                addOption("--no-check-certificates")
                 addOption("--windows-filenames")
                 addOption("--trim-filenames", "180")
                 addOption("--http-chunk-size", "10M")
@@ -1653,12 +1812,29 @@ object StandaloneEngine {
                     "download:__KPROG__|%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.fragment_index)s|%(progress.fragment_count)s"
                 )
 
-                applySavedCookiesIfAvailable(context, this)
-                if (!task.refererUrl.isNullOrBlank()) {
-                    addOption("--referer", task.refererUrl)
-                }
-                if (!task.customCookies.isNullOrBlank()) {
-                    addOption("--add-header", "Cookie:${task.customCookies}")
+                when {
+                    isYt && ytClientProfile == "yt_primary" -> {
+                        // Primary YouTube & Shorts profile: Android VR / TV / iOS clients avoid PO-token & web cookie mismatches!
+                        addOption("--extractor-args", "youtube:player_client=android_vr,tv,ios,web")
+                    }
+                    isYt && ytClientProfile == "yt_cookies_web" -> {
+                        // Secondary profile: Web + MWeb with saved Google/YouTube cookies (unlocks age-gated / members videos)
+                        applySavedCookiesIfAvailable(context, this, targetUrl = effectiveTargetUrl)
+                        addOption("--extractor-args", "youtube:player_client=web,mweb,tv")
+                    }
+                    isYt && ytClientProfile == "yt_ios_tv" -> {
+                        // Post-Nightly-update clean profile: iOS + TV + Android VR + MWeb
+                        addOption("--extractor-args", "youtube:player_client=ios,tv,android_vr,mweb")
+                    }
+                    else -> {
+                        applySavedCookiesIfAvailable(context, this, targetUrl = effectiveTargetUrl)
+                        if (!task.refererUrl.isNullOrBlank()) {
+                            addOption("--referer", task.refererUrl)
+                        }
+                        if (!task.customCookies.isNullOrBlank()) {
+                            addOption("--add-header", "Cookie:${task.customCookies}")
+                        }
+                    }
                 }
                 if (!task.customHeaders.isNullOrBlank()) {
                     task.customHeaders.lineSequence()
@@ -1667,8 +1843,13 @@ object StandaloneEngine {
                         .forEach { hdr -> addOption("--add-header", hdr) }
                 }
                 val taskProxy = task.proxyUrl?.trim().orEmpty()
-                if (taskProxy.isNotEmpty()) {
-                    addOption("--proxy", taskProxy)
+                val verifiedProxy = if (taskProxy.isNotEmpty() && VpnProxyManager.probeProxyEndpoint(taskProxy, 900).first) {
+                    taskProxy
+                } else {
+                    VpnProxyManager.resolveEffectiveProxyUrl(context)
+                }
+                if (verifiedProxy.isNotEmpty()) {
+                    addOption("--proxy", verifiedProxy)
                 }
 
                 val spd = task.speedLimit.trim()
@@ -2058,11 +2239,14 @@ object StandaloneEngine {
         }
     }
 
-    private fun applySavedCookiesIfAvailable(context: Context, req: YoutubeDLRequest) {
+    private fun applySavedCookiesIfAvailable(context: Context, req: YoutubeDLRequest, targetUrl: String = "") {
         val cf = cookiesFile(context)
         if (cf.exists() && cf.length() > 20L) {
             req.addOption("--cookies", cf.absolutePath)
-            req.addOption("--add-header", "User-Agent:$MOBILE_UA")
+            // Do NOT force User-Agent header on YouTube — yt-dlp selects the exact client UA per player_client!
+            if (!isYouTubeUrl(targetUrl)) {
+                req.addOption("--add-header", "User-Agent:$MOBILE_UA")
+            }
         }
     }
 

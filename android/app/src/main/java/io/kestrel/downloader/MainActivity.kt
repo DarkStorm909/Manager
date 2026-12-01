@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity() {
     private var currentTab: Tab = Tab.DOWNLOADS
     private var queueFilter: QueueFilter = QueueFilter.ALL
     private var filesCategory: String = "ALL"
+    private var filesSortOrder: String = "NEWEST"
     private var filesSearchQuery: String = ""
     private val queueUiListener: (Boolean) -> Unit = { force ->
         renderTasks(force = force)
@@ -346,10 +347,16 @@ class MainActivity : AppCompatActivity() {
         loadBrowserHistory()
         switchTab(Tab.DOWNLOADS)
 
-        // Pre-warm embedded yt-dlp + FFmpeg + Aria2c engine
+        // Pre-warm embedded yt-dlp + FFmpeg + Aria2c engine and auto-refresh Nightly extractor if stale
         uiScope.launch {
             val ok = StandaloneEngine.ensureInitialized(this@MainActivity)
             updateHeaderEngineBadge(ok)
+            if (ok) {
+                val updated = StandaloneEngine.autoUpdateExtractorIfStale(this@MainActivity)
+                if (updated) {
+                    updateHeaderEngineBadge(true)
+                }
+            }
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -385,9 +392,13 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         DownloadQueueManager.registerUiListener(queueUiListener)
-        refreshVpnUiIndicators()
-        if (VpnProxyManager.isProtectedNow(this)) {
-            DownloadQueueManager.pumpQueue(applicationContext)
+        VpnProxyManager.syncRuntimeProxy(this) { _, _ ->
+            runOnUiThread {
+                refreshVpnUiIndicators()
+                if (VpnProxyManager.isProtectedNow(this)) {
+                    DownloadQueueManager.pumpQueue(applicationContext)
+                }
+            }
         }
         renderTasks(force = true)
         if (currentTab == Tab.FILES) renderSavedFiles()
@@ -396,7 +407,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Save checkpoint & ensure ForegroundService stays active when swiping away / backgrounding
+        // Save open Browser tabs + checkpoint & ensure ForegroundService stays active when backgrounding
+        saveOpenBrowserTabs()
         DownloadQueueManager.persistTasks(applicationContext)
         DownloadQueueManager.syncForegroundNotification(applicationContext)
     }
@@ -3429,10 +3441,9 @@ class MainActivity : AppCompatActivity() {
         // Global Queue Control Bar (Pause All / Resume All / Retry Failed / Clear Done)
         if (activeTasks.isNotEmpty() || pausedTasks.isNotEmpty() || finishedTasks.isNotEmpty()) {
             val queueControlBar = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.VERTICAL
                 background = roundedRect("#0E1422", dp(13), "#1FFFFFFF")
-                setPadding(dp(12), dp(8), dp(10), dp(8))
+                setPadding(dp(12), dp(8), dp(12), dp(8))
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                     bottomMargin = dp(10)
                 }
@@ -3448,30 +3459,38 @@ class MainActivity : AppCompatActivity() {
                 textSize = 11.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#9AA5C4"))
-                layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }
             })
+            val qBtnScroll = android.widget.HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+            }
+            val qBtnRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
             if (activeTasks.isNotEmpty()) {
-                queueControlBar.addView(smallActionBtn("Pause All", "#FFD580", KestrelIcons.Brand.PAUSE) {
+                qBtnRow.addView(smallActionBtn("Pause All", "#FFD580", KestrelIcons.Brand.PAUSE) {
                     DownloadQueueManager.pauseAll(this)
                 })
             }
             if (pausedTasks.isNotEmpty()) {
-                queueControlBar.addView(smallActionBtn("Resume All", "#9AF5E1", KestrelIcons.Brand.PLAY_RESUME) {
+                qBtnRow.addView(smallActionBtn("Resume All", "#9AF5E1", KestrelIcons.Brand.PLAY_RESUME) {
                     DownloadQueueManager.resumeAll(this)
                 })
             }
-            if (failedTasks.isNotEmpty() && activeTasks.isEmpty()) {
-                queueControlBar.addView(smallActionBtn("Retry Failed", "#7CC4F5", KestrelIcons.Brand.RETRY_CW) {
+            if (failedTasks.isNotEmpty()) {
+                qBtnRow.addView(smallActionBtn("Retry Failed", "#7CC4F5", KestrelIcons.Brand.RETRY_CW) {
                     failedTasks.forEach { DownloadQueueManager.resumeTask(this, it) }
                 })
             }
-            if (finishedTasks.isNotEmpty() && activeTasks.isEmpty()) {
-                queueControlBar.addView(smallActionBtn("Clear Done", "#8A94B0", KestrelIcons.Brand.TRASH_DELETE) {
+            if (finishedTasks.isNotEmpty()) {
+                qBtnRow.addView(smallActionBtn("Clear Done", "#8A94B0", KestrelIcons.Brand.TRASH_DELETE) {
                     tasks.removeAll(finishedTasks.toSet())
                     persistTasks()
                     renderTasks(force = true)
                 })
             }
+            qBtnScroll.addView(qBtnRow)
+            queueControlBar.addView(qBtnScroll)
             tasksListLayout.addView(queueControlBar)
         }
 
@@ -3766,6 +3785,9 @@ class MainActivity : AppCompatActivity() {
             )
 
             // Action Buttons (Crisp Vector Icons: Pause, Resume, Cancel, Open, Share, Link, Retry, Remove)
+            val actScroll = android.widget.HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+            }
             val actRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
@@ -3847,7 +3869,8 @@ class MainActivity : AppCompatActivity() {
                     renderTasks(force = true)
                 })
             }
-            card.addView(actRow)
+            actScroll.addView(actRow)
+            card.addView(actScroll)
             tasksListLayout.addView(card, lp)
         }
     }
@@ -3979,11 +4002,51 @@ class MainActivity : AppCompatActivity() {
         catScroll.addView(catRow)
         filesListLayout.addView(catScroll)
 
-        val filtered = allFiles.filter { f ->
+        // Sort Order Selector Row (Newest | Largest | Name A-Z)
+        val sortRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        sortRow.addView(TextView(this).apply {
+            text = "Sort:"
+            textSize = 11.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#8E9AB8"))
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(8) }
+        })
+        listOf(
+            "NEWEST" to "Newest",
+            "LARGEST" to "Largest",
+            "NAME" to "Name A–Z"
+        ).forEach { (code, lbl) ->
+            val sel = filesSortOrder == code
+            sortRow.addView(TextView(this).apply {
+                text = lbl
+                textSize = 11f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor(if (sel) KestrelIcons.GOLD_BRIGHT else "#8E9AB8"))
+                background = roundedRect(if (sel) "#18243E" else "#0F1524", dp(8), if (sel) KestrelIcons.STROKE_GOLD else "#1FFFFFFF")
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    filesSortOrder = code
+                    renderSavedFiles()
+                }
+            })
+        }
+        filesListLayout.addView(sortRow)
+
+        val filteredUnsorted = allFiles.filter { f ->
             val (cat, _) = classifySavedFileCategory(f)
             val catOk = filesCategory == "ALL" || cat == filesCategory
             val qOk = filesSearchQuery.isBlank() || f.name.contains(filesSearchQuery, ignoreCase = true)
             catOk && qOk
+        }
+        val filtered = when (filesSortOrder) {
+            "LARGEST" -> filteredUnsorted.sortedByDescending { it.length() }
+            "NAME" -> filteredUnsorted.sortedBy { it.name.lowercase() }
+            else -> filteredUnsorted.sortedByDescending { it.lastModified() }
         }
 
         if (filtered.isEmpty()) {
@@ -4036,6 +4099,9 @@ class MainActivity : AppCompatActivity() {
             top.addView(infoCol)
             card.addView(top)
 
+            val actScroll = android.widget.HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+            }
             val actRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
@@ -4048,7 +4114,8 @@ class MainActivity : AppCompatActivity() {
                 file.delete()
                 renderSavedFiles()
             })
-            card.addView(actRow)
+            actScroll.addView(actRow)
+            card.addView(actScroll)
 
             filesListLayout.addView(
                 card,
@@ -4536,7 +4603,47 @@ class MainActivity : AppCompatActivity() {
         }
         toolbarInner.addView(fwdToolbarBtn)
 
-        // Toolbar Item 6: Fullscreen Immersive Mode (hides Top Bar + Toolbar + Nav Dock!)
+        // Toolbar Item 6: Distraction-Free Reader Mode + Video Speed + Save PDF
+        val readerToolbarBtn = KestrelIcons.createIconChip(
+            this,
+            KestrelIcons.Brand.READER_BOOK,
+            "Reader",
+            textHex = "#D6C6FF",
+            bgHex = "#16142A",
+            strokeHex = "#40B49AFF",
+            iconSizeDp = 13
+        ) { toggleBrowserReaderMode() }.apply {
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+        }
+        toolbarInner.addView(readerToolbarBtn)
+
+        val videoSpeedToolbarBtn = KestrelIcons.createIconChip(
+            this,
+            KestrelIcons.Brand.BOLT_SPEED,
+            "Speed",
+            textHex = "#9AF5E1",
+            bgHex = "#112224",
+            strokeHex = "#409AF5E1",
+            iconSizeDp = 13
+        ) { cycleWebpageVideoPlaybackSpeed() }.apply {
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+        }
+        toolbarInner.addView(videoSpeedToolbarBtn)
+
+        val savePdfToolbarBtn = KestrelIcons.createIconChip(
+            this,
+            KestrelIcons.Brand.DOC_FILE,
+            "Save PDF",
+            textHex = "#D6E2FF",
+            bgHex = "#131C30",
+            strokeHex = "#26FFFFFF",
+            iconSizeDp = 13
+        ) { exportCurrentWebpageAsPdf() }.apply {
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+        }
+        toolbarInner.addView(savePdfToolbarBtn)
+
+        // Toolbar Item 7: Fullscreen Immersive Mode (hides Top Bar + Toolbar + Nav Dock!)
         val fullScreenToolbarBtn = KestrelIcons.createIconChip(
             this,
             KestrelIcons.Brand.FULLSCREEN,
@@ -4628,10 +4735,18 @@ class MainActivity : AppCompatActivity() {
                 Color.parseColor(KestrelIcons.CYAN_ACCENT)
             )
             setProgressBackgroundColorSchemeColor(Color.parseColor("#131C30"))
-            setDistanceToTriggerSync(dp(82))
+            setDistanceToTriggerSync(dp(116))
             setOnChildScrollUpCallback { _, _ ->
-                if (!::browserWebView.isInitialized) false
-                else browserWebView.scrollY > 0 || webPageJsScrollY > 2 || browserWebView.canScrollVertically(-1)
+                if (!::browserWebView.isInitialized) {
+                    false
+                } else {
+                    val curUrl = browserWebView.url.orEmpty().ifBlank { currentBrowserPageUrl }
+                    // NEVER allow Pull-to-Refresh to hijack swipe-down on Reels / Shorts / TikTok!
+                    isSwipeFeedVideoPage(curUrl) ||
+                        browserWebView.scrollY > 0 ||
+                        webPageJsScrollY > 2 ||
+                        browserWebView.canScrollVertically(-1)
+                }
             }
             setOnRefreshListener {
                 val cur = currentBrowserPageUrl
@@ -4647,8 +4762,10 @@ class MainActivity : AppCompatActivity() {
             addView(browserWebViewHost, ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
 
-        // Create initial primary Browser Tab session
-        createNewBrowserTab(initialUrl = null, incognito = false, switchToIt = true, loadHomeImmediately = false)
+        // Restore saved Browser tabs from previous session or create initial primary Start Page tab
+        if (!restoreOpenBrowserTabs()) {
+            createNewBrowserTab(initialUrl = null, incognito = false, switchToIt = true, loadHomeImmediately = false)
+        }
         syncBrowserToolbarStates()
 
         // Floating Exit-Immersive Pill (only visible when True Full-Screen Browser Mode is active)
@@ -4708,6 +4825,23 @@ class MainActivity : AppCompatActivity() {
     // =========================================================================
     // Multi-Tab Browser Engine + Dedicated Toolbar Sync + Sidebar + VPN Hub
     // =========================================================================
+
+    /**
+     * Detects vertical-swipe short-video feeds (Instagram Reels/Stories, YouTube Shorts, TikTok,
+     * Facebook Reels, X Media) where pulling Finger-Down (`dy > 0`) MUST navigate back to the
+     * previous Reel/Short instead of triggering Android's `SwipeRefreshLayout` page reload!
+     */
+    private fun isSwipeFeedVideoPage(rawUrl: String): Boolean {
+        val u = rawUrl.lowercase()
+        if (u.isBlank()) return false
+        return u.contains("/reels") ||
+            u.contains("/reel/") ||
+            u.contains("/shorts") ||
+            u.contains("/stories/") ||
+            u.contains("tiktok.com") ||
+            u.contains("douyin.com") ||
+            u.contains("kwai.com")
+    }
 
     private fun openToolsSidebar() {
         if (::mainDrawerLayout.isInitialized) {
@@ -4850,18 +4984,25 @@ class MainActivity : AppCompatActivity() {
             }
 
             var touchStartY = 0f
+            var touchStartX = 0f
             setOnTouchListener { v, ev ->
-                val sessScroll = browserTabs.firstOrNull { it.id == tabId }?.jsScrollY ?: webPageJsScrollY
+                val sess = browserTabs.firstOrNull { it.id == tabId }
+                val sessScroll = sess?.jsScrollY ?: webPageJsScrollY
+                val pageUrl = sess?.pageUrl.orEmpty().ifBlank { (v as? WebView)?.url.orEmpty() }
+                val onSwipeVideoFeed = isSwipeFeedVideoPage(pageUrl)
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         touchStartY = ev.y
-                        val atTop = v.scrollY <= 0 && sessScroll <= 2 && !v.canScrollVertically(-1)
+                        touchStartX = ev.x
+                        // On Reels / Shorts / TikTok or when scrolled down, lock touch directly into WebView!
+                        val atTop = !onSwipeVideoFeed && v.scrollY <= 0 && sessScroll <= 2 && !v.canScrollVertically(-1)
                         v.parent?.requestDisallowInterceptTouchEvent(!atTop)
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val dy = ev.y - touchStartY
-                        val atTop = v.scrollY <= 0 && sessScroll <= 2 && !v.canScrollVertically(-1)
-                        val allowPullRefresh = atTop && dy > dp(6)
+                        val dx = kotlin.math.abs(ev.x - touchStartX)
+                        val atTop = !onSwipeVideoFeed && v.scrollY <= 0 && sessScroll <= 2 && !v.canScrollVertically(-1)
+                        val allowPullRefresh = atTop && dy > dp(14) && dy > dx * 1.4f
                         v.parent?.requestDisallowInterceptTouchEvent(!allowPullRefresh)
                     }
                 }
@@ -4903,6 +5044,15 @@ class MainActivity : AppCompatActivity() {
                                     val eng = Uri.parse(target).getQueryParameter("e") ?: getSavedSearchEngine()
                                     saveSearchEngine(eng)
                                     navigateBrowserTo(q)
+                                }
+                                target.startsWith("kestrel://retry?", true) -> {
+                                    val u = Uri.parse(target).getQueryParameter("u").orEmpty()
+                                    VpnProxyManager.disableCustomProxyAndUseSystemNetwork(this@MainActivity) {
+                                        runOnUiThread {
+                                            refreshVpnUiIndicators()
+                                            if (u.isNotBlank()) view?.loadUrl(u) else loadBrowserHomeStartPage()
+                                        }
+                                    }
                                 }
                                 else -> loadBrowserHomeStartPage()
                             }
@@ -4989,6 +5139,40 @@ class MainActivity : AppCompatActivity() {
                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                     super.doUpdateVisitedHistory(view, url, isReload)
                     handleTabVisitedHistoryUpdate(view, url)
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (request?.isForMainFrame != true) return
+                    val failedUrl = request.url?.toString().orEmpty()
+                    if (failedUrl.isBlank() || failedUrl.startsWith("https://kestrel.local")) return
+                    val desc = error?.description?.toString().orEmpty()
+                    // Automatic VPN / Proxy self-healing: if a custom proxy died mid-session, clear it & retry once!
+                    if (desc.contains("PROXY", ignoreCase = true) ||
+                        desc.contains("TUNNEL", ignoreCase = true) ||
+                        VpnProxyManager.snapshot(this@MainActivity).tunnelProxyConfigured
+                    ) {
+                        VpnProxyManager.disableCustomProxyAndUseSystemNetwork(this@MainActivity) {
+                            runOnUiThread {
+                                refreshVpnUiIndicators()
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Switched Browser to System VPN / Direct connection & retrying…",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                view?.loadUrl(failedUrl)
+                            }
+                        }
+                        return
+                    }
+                    runOnUiThread {
+                        if (::browserSwipeRefresh.isInitialized) browserSwipeRefresh.isRefreshing = false
+                        loadSmartBrowserErrorRecoveryPage(view, failedUrl, desc)
+                    }
                 }
 
                 override fun shouldInterceptRequest(
@@ -5205,10 +5389,73 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val recentlyClosedTabUrls = ArrayDeque<Pair<String, String>>()
+
+    private fun saveOpenBrowserTabs() {
+        runCatching {
+            val arr = org.json.JSONArray()
+            var activeUrl = ""
+            browserTabs.filter { !it.isIncognito }.take(12).forEach { tab ->
+                val u = tab.pageUrl.trim()
+                if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
+                    if (!u.startsWith("https://kestrel.local")) {
+                        arr.put(org.json.JSONObject().apply {
+                            put("url", u)
+                            put("title", tab.pageTitle.take(90))
+                        })
+                        if (tab.id == activeBrowserTabId) activeUrl = u
+                    }
+                }
+            }
+            prefs.edit()
+                .putString("saved_open_tabs_v33", arr.toString())
+                .putString("saved_active_tab_url_v33", activeUrl)
+                .apply()
+        }
+    }
+
+    private fun restoreOpenBrowserTabs(): Boolean {
+        return runCatching {
+            val raw = prefs.getString("saved_open_tabs_v33", null) ?: return false
+            val arr = org.json.JSONArray(raw)
+            if (arr.length() == 0) return false
+            val targetActiveUrl = prefs.getString("saved_active_tab_url_v33", "").orEmpty()
+            var activeTabIdToSelect: String? = null
+            for (i in 0 until arr.length().coerceAtMost(10)) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val u = obj.optString("url").trim()
+                if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) continue
+                val sess = createNewBrowserTab(
+                    initialUrl = u,
+                    incognito = false,
+                    switchToIt = (i == 0),
+                    loadHomeImmediately = false
+                )
+                sess.pageTitle = obj.optString("title").ifBlank { StandaloneEngine.guessTitleFromUrl(u) }
+                if (u == targetActiveUrl) activeTabIdToSelect = sess.id
+            }
+            if (!activeTabIdToSelect.isNullOrBlank()) {
+                switchToBrowserTab(activeTabIdToSelect)
+            }
+            browserTabs.isNotEmpty()
+        }.getOrDefault(false)
+    }
+
+    private fun closeOtherBrowserTabs(keepTabId: String) {
+        val toClose = browserTabs.filter { it.id != keepTabId }.map { it.id }
+        toClose.forEach { closeBrowserTab(it) }
+    }
+
     private fun closeBrowserTab(tabId: String) {
         val idx = browserTabs.indexOfFirst { it.id == tabId }
         if (idx < 0) return
         val removed = browserTabs.removeAt(idx)
+        if (!removed.isIncognito && removed.pageUrl.startsWith("http", true) &&
+            !removed.pageUrl.startsWith("https://kestrel.local")
+        ) {
+            recentlyClosedTabUrls.addFirst(removed.pageTitle to removed.pageUrl)
+            while (recentlyClosedTabUrls.size > 10) recentlyClosedTabUrls.removeLast()
+        }
         runCatching {
             if (::browserWebViewHost.isInitialized) {
                 browserWebViewHost.removeView(removed.webView)
@@ -5225,6 +5472,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             syncBrowserToolbarStates()
         }
+        saveOpenBrowserTabs()
     }
 
     private fun closeAllBrowserTabs(openPrivateAfter: Boolean = false) {
@@ -5314,6 +5562,29 @@ class MainActivity : AppCompatActivity() {
         actionBar.addView(addNormalBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         actionBar.addView(addIncognitoBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         stickyHeader.addView(actionBar)
+
+        if (recentlyClosedTabUrls.isNotEmpty() || browserTabs.size > 1) {
+            val extraRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
+            }
+            if (recentlyClosedTabUrls.isNotEmpty()) {
+                extraRow.addView(smallActionBtn("Reopen Closed Tab", "#9AF5E1", KestrelIcons.Brand.HISTORY) {
+                    val (_, lastUrl) = recentlyClosedTabUrls.removeFirst()
+                    sheet.dismiss()
+                    if (currentTab != Tab.BROWSER) switchTab(Tab.BROWSER)
+                    createNewBrowserTab(initialUrl = lastUrl, incognito = false, switchToIt = true)
+                })
+            }
+            if (browserTabs.size > 1) {
+                extraRow.addView(smallActionBtn("Close Other Tabs", "#FFD580", KestrelIcons.Brand.CANCEL_STOP) {
+                    closeOtherBrowserTabs(activeBrowserTabId)
+                    sheet.dismiss()
+                    Toast.makeText(this, "Kept active tab & closed others", Toast.LENGTH_SHORT).show()
+                })
+            }
+            stickyHeader.addView(extraRow)
+        }
 
         val listCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -5590,6 +5861,42 @@ class MainActivity : AppCompatActivity() {
             tintHex = "#84E6D0"
         ) { showBrowserHubSheet(initialTab = 1) }
         addDrawerItem(
+            KestrelIcons.Brand.READER_BOOK,
+            "Distraction-Free Reader Mode",
+            "Clean editorial article view with dark typography",
+            tintHex = "#D6C6FF"
+        ) {
+            switchTab(Tab.BROWSER)
+            toggleBrowserReaderMode()
+        }
+        addDrawerItem(
+            KestrelIcons.Brand.SEARCH,
+            "Find Text in Current Webpage",
+            "Highlight & jump through matching words",
+            tintHex = "#9AF5E1"
+        ) {
+            switchTab(Tab.BROWSER)
+            showFindInPageDialog()
+        }
+        addDrawerItem(
+            KestrelIcons.Brand.BOLT_SPEED,
+            "Cycle Video Playback Speed",
+            "Boost HTML5 video to 1.25x, 1.5x, 2x or 1x",
+            tintHex = "#84E6D0"
+        ) {
+            switchTab(Tab.BROWSER)
+            cycleWebpageVideoPlaybackSpeed()
+        }
+        addDrawerItem(
+            KestrelIcons.Brand.DOC_FILE,
+            "Save Webpage as Offline PDF",
+            "Export current article or receipt via Android Print",
+            tintHex = "#D6E2FF"
+        ) {
+            switchTab(Tab.BROWSER)
+            exportCurrentWebpageAsPdf()
+        }
+        addDrawerItem(
             KestrelIcons.Brand.FULLSCREEN,
             "Fullscreen Immersive Browser",
             "Hide top bars & navigation dock",
@@ -5779,6 +6086,36 @@ class MainActivity : AppCompatActivity() {
         sysBtnsRow.addView(checkIpBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         statusCard.addView(liveBadgeTv)
         statusCard.addView(liveDetailTv)
+        if (snap.autoFailSafeTriggered || snap.tunnelProxyConfigured) {
+            val resetProxyBtn = Button(this).apply {
+                text = if (snap.autoFailSafeTriggered) {
+                    "Clear Offline Proxy & Use System VPN / Direct"
+                } else {
+                    "Switch Back to System VPN / Direct Mode"
+                }
+                isAllCaps = false
+                textSize = 11.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#FFE4EC"))
+                background = roundedRect("#2A1522", dp(10), "#55F88BA0")
+                setLeadingIcon(this, KestrelIcons.Brand.REFRESH, "#F88BA0", 13, 5)
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                setOnClickListener {
+                    VpnProxyManager.disableCustomProxyAndUseSystemNetwork(this@MainActivity) {
+                        runOnUiThread {
+                            refreshVpnUiIndicators()
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Custom proxy cleared · Using System VPN / Direct connection!",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            sheet.dismiss()
+                        }
+                    }
+                }
+            }
+            statusCard.addView(resetProxyBtn)
+        }
         statusCard.addView(sysBtnsRow)
         root.addView(statusCard)
 
@@ -5837,11 +6174,8 @@ class MainActivity : AppCompatActivity() {
         var chosenBypassLan = VpnProxyManager.isBypassLanEnabled(this)
 
         root.addView(buildSettingsToggleRow(
-            "Enable Kestrel App-Level Proxy / Tor Tunnel",
-            if (snap.webViewProxySupported)
-                "Routes ALL Kestrel Browser tabs (WebView ProxyController) + yt-dlp & aria2c downloads through the selected tunnel"
-            else
-                "Routes yt-dlp & aria2c downloads through the selected tunnel",
+            "Enable Custom Proxy / Tor Port Router (Advanced)",
+            "Leave OFF when using Proton VPN, 1.1.1.1 WARP, WireGuard, or NordVPN — Android VPNs already protect Kestrel automatically! Enable ONLY for local Orbot (9050), v2rayNG (10808), Clash (7890), or custom SOCKS5/HTTP.",
             chosenTunnelEnabled,
             KestrelIcons.Brand.VPN_SHIELD
         ) { chosenTunnelEnabled = it })
@@ -6020,6 +6354,283 @@ class MainActivity : AppCompatActivity() {
         "reddit" -> KestrelIcons.Brand.REDDIT
         "github" -> KestrelIcons.Brand.GITHUB
         else -> KestrelIcons.Brand.ACCOUNT_SHIELD
+    }
+
+    /**
+     * Renders a helpful recovery page inside Kestrel Browser when a search engine or website fails
+     * to load (e.g. VPN exit-node blocked by Google/Captcha, DNS issue, or offline network), with
+     * 1-tap switching to DuckDuckGo, Brave, Bing, VPN Shield Hub, or Direct Retry!
+     */
+    private fun loadSmartBrowserErrorRecoveryPage(view: WebView?, failedUrl: String, errorDesc: String) {
+        val targetView = view ?: (if (::browserWebView.isInitialized) browserWebView else null) ?: return
+        val parsed = runCatching { Uri.parse(failedUrl) }.getOrNull()
+        val extractedQuery = parsed?.getQueryParameter("q")
+            ?: parsed?.getQueryParameter("search_query")
+            ?: ""
+        val safeFailed = failedUrl.replace("\"", "&quot;").replace("<", "&lt;")
+        val safeErr = errorDesc.ifBlank { "Network or VPN endpoint unreachable" }
+            .replace("<", "&lt;").replace(">", "&gt;")
+        val retryHref = "kestrel://retry?u=${Uri.encode(failedUrl)}"
+        val altSearchHtml = if (extractedQuery.isNotBlank()) {
+            val encQ = Uri.encode(extractedQuery)
+            """
+              <div class="sec">VPN-Friendly Instant Search Alternatives</div>
+              <div class="alts">
+                <a class="abtn" href="kestrel://search?e=duckduckgo&q=$encQ">Search on DuckDuckGo</a>
+                <a class="abtn" href="kestrel://search?e=brave&q=$encQ">Search on Brave</a>
+                <a class="abtn" href="kestrel://search?e=bing&q=$encQ">Search on Bing</a>
+              </div>
+            """.trimIndent()
+        } else {
+            ""
+        }
+        val html = """
+            <!DOCTYPE html>
+            <html>
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width,initial-scale=1">
+              <title>Connection Notice</title>
+              <style>
+                *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}
+                body{background:radial-gradient(circle at 50% 0%,#1A233C 0%,#060911 72%);color:#F4F7FF;min-height:100vh;padding:28px 18px;display:flex;align-items:center;justify-content:center}
+                .card{max-width:440px;width:100%;background:#11182A;border:1px solid rgba(230,195,122,.36);border-radius:20px;padding:22px 18px;text-align:center}
+                .h{font-family:Georgia,serif;font-size:20px;font-weight:700;color:#FBE6B7;margin-bottom:8px}
+                .p{font-size:12.5px;color:#A7B3D0;line-height:1.5;margin-bottom:10px}
+                .code{font-family:monospace;font-size:11px;color:#F88BA0;background:#080C16;padding:8px 10px;border-radius:10px;word-break:break-all;margin-bottom:16px}
+                .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+                .btn{display:inline-block;padding:10px 15px;border-radius:12px;text-decoration:none;font-size:12.5px;font-weight:700}
+                .pri{background:linear-gradient(90deg,#F8DFAA,#D5A853);color:#161004}
+                .secb{background:#18233A;color:#E6ECFA;border:1px solid rgba(230,195,122,.3)}
+                .sec{font-size:11.5px;font-weight:700;color:#84E6D0;margin:16px 0 8px}
+                .alts{display:flex;flex-direction:column;gap:7px}
+                .abtn{display:block;padding:10px;background:#152036;border:1px solid rgba(124,196,245,.32);border-radius:11px;color:#9AF5E1;text-decoration:none;font-size:12.5px;font-weight:700}
+              </style>
+            </head>
+            <body>
+              <div class="card">
+                <div class="h">Couldn't Reach This Page</div>
+                <div class="p">Your VPN exit server, DNS resolver, or local proxy may be blocking or throttling this host.</div>
+                <div class="code">$safeErr<br>$safeFailed</div>
+                <div class="row">
+                  <a class="btn pri" href="$retryHref">Reset Proxy &amp; Retry</a>
+                  <a class="btn secb" href="kestrel://vpn">VPN Shield</a>
+                  <a class="btn secb" href="kestrel://home">Start Page</a>
+                </div>
+                $altSearchHtml
+              </div>
+            </body>
+            </html>
+        """.trimIndent()
+        targetView.loadDataWithBaseURL("https://kestrel.local/", html, "text/html", "UTF-8", null)
+    }
+
+    /**
+     * Toggles Distraction-Free Editorial Reader Mode on the active webpage, stripping banners,
+     * sticky sidebars, and popups into a comfortable serif dark-reading view (tap again to restore).
+     */
+    private fun toggleBrowserReaderMode() {
+        if (!::browserWebView.isInitialized || currentBrowserPageUrl.isBlank() ||
+            currentBrowserPageUrl.startsWith("https://kestrel.local")
+        ) {
+            Toast.makeText(this, "Open an article or webpage first to use Reader Mode", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val js = """
+            (function() {
+              var existing = document.getElementById('__kestrel_reader_overlay');
+              if (existing) {
+                existing.remove();
+                document.documentElement.style.overflow = '';
+                return 'OFF';
+              }
+              var root = document.querySelector('article, [role="main"], main, .post-content, .article-body, .entry-content') || document.body;
+              var clone = root.cloneNode(true);
+              var junk = clone.querySelectorAll('script, style, nav, header, footer, aside, iframe, form, button, svg, [aria-hidden="true"], .ad, .ads, .promo, .sidebar, .comments');
+              for (var i = 0; i < junk.length; i++) junk[i].remove();
+              var paragraphs = clone.querySelectorAll('h1, h2, h3, p, li, blockquote, pre');
+              var htmlParts = [];
+              var titleTxt = (document.querySelector('h1') ? document.querySelector('h1').innerText : document.title) || document.title;
+              htmlParts.push('<h1 style="font-family:Georgia,serif;font-size:24px;line-height:1.3;color:#FBE6B7;margin-bottom:16px">' +
+                titleTxt.replace(/</g,'&lt;') + '</h1>');
+              for (var j = 0; j < paragraphs.length; j++) {
+                var t = (paragraphs[j].innerText || '').trim();
+                if (t.length < 18 && paragraphs[j].tagName === 'P') continue;
+                var tag = paragraphs[j].tagName.toLowerCase();
+                var safe = t.replace(/</g,'&lt;').replace(/>/g,'&gt;');
+                if (tag === 'h2' || tag === 'h3') {
+                  htmlParts.push('<h2 style="font-family:Georgia,serif;font-size:19px;color:#E6C37A;margin:22px 0 10px">' + safe + '</h2>');
+                } else if (tag === 'blockquote') {
+                  htmlParts.push('<blockquote style="border-left:3px solid #E6C37A;padding-left:12px;color:#BFD0F5;margin:14px 0;font-style:italic">' + safe + '</blockquote>');
+                } else {
+                  htmlParts.push('<p style="margin:0 0 15px;font-size:17px;line-height:1.72;color:#E8EEFC">' + safe + '</p>');
+                }
+              }
+              if (htmlParts.length <= 1) {
+                var fallbackText = (root.innerText || '').trim().replace(/</g,'&lt;').replace(/\n{2,}/g, '</p><p style="margin:0 0 15px;font-size:17px;line-height:1.72;color:#E8EEFC">');
+                htmlParts.push('<p style="margin:0 0 15px;font-size:17px;line-height:1.72;color:#E8EEFC">' + fallbackText + '</p>');
+              }
+              var ov = document.createElement('div');
+              ov.id = '__kestrel_reader_overlay';
+              ov.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#0A0E19;color:#E8EEFC;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:22px 18px 80px;font-family:Georgia,serif';
+              ov.innerHTML = '<div style="max-width:680px;margin:0 auto">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;padding-bottom:10px;border-bottom:1px solid rgba(230,195,122,0.28)">' +
+                '<span style="font-family:sans-serif;font-size:11.5px;font-weight:700;letter-spacing:0.8px;color:#9AF5E1">KESTREL READER VIEW</span>' +
+                '<button id="__kestrel_reader_close" style="background:#1A243B;color:#FBE6B7;border:1px solid rgba(230,195,122,0.4);padding:6px 13px;border-radius:999px;font-family:sans-serif;font-size:12px;font-weight:700">Exit Reader</button>' +
+                '</div>' + htmlParts.join('') + '</div>';
+              document.body.appendChild(ov);
+              document.getElementById('__kestrel_reader_close').onclick = function() {
+                ov.remove();
+                document.documentElement.style.overflow = '';
+              };
+              return 'ON';
+            })();
+        """.trimIndent()
+        browserWebView.evaluateJavascript(js) { res ->
+            val turnedOn = res?.contains("ON") == true
+            Toast.makeText(
+                this,
+                if (turnedOn) "Reader Mode ON · Tap Reader again or Exit Reader to restore" else "Reader Mode OFF",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    /**
+     * Cycles HTML5 <video> / <audio> playback speed across 1.0x -> 1.25x -> 1.5x -> 1.75x -> 2.0x -> 1.0x
+     * on any webpage (YouTube, lectures, courses, streams).
+     */
+    private var currentBrowserPlaybackSpeed = 1.0f
+    private fun cycleWebpageVideoPlaybackSpeed() {
+        if (!::browserWebView.isInitialized) return
+        val speeds = listOf(1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+        val idx = speeds.indexOfFirst { kotlin.math.abs(it - currentBrowserPlaybackSpeed) < 0.05f }
+        currentBrowserPlaybackSpeed = speeds[(idx + 1) % speeds.size]
+        val rate = currentBrowserPlaybackSpeed
+        val js = """
+            (function() {
+              var vids = document.querySelectorAll('video, audio');
+              for (var i = 0; i < vids.length; i++) { vids[i].playbackRate = $rate; }
+              return vids.length;
+            })();
+        """.trimIndent()
+        browserWebView.evaluateJavascript(js) { countRaw ->
+            val count = countRaw?.trim()?.toIntOrNull() ?: 0
+            val msg = if (count > 0) {
+                "Playback speed set to ${rate}x ($count active player${if (count == 1) "" else "s"})"
+            } else {
+                "Default video speed set to ${rate}x (start a video first to apply)"
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * Exports the currently loaded webpage to an offline PDF document via Android's PrintManager!
+     */
+    private fun exportCurrentWebpageAsPdf() {
+        if (!::browserWebView.isInitialized || currentBrowserPageUrl.isBlank() ||
+            currentBrowserPageUrl.startsWith("https://kestrel.local")
+        ) {
+            Toast.makeText(this, "Open a webpage first before saving as PDF", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching {
+            val pm = getSystemService(Context.PRINT_SERVICE) as android.print.PrintManager
+            val cleanTitle = browserWebView.title.orEmpty()
+                .replace(Regex("""[^\w\s.-]"""), "")
+                .trim()
+                .take(48)
+                .ifBlank { "Kestrel_Webpage" }
+            val adapter = browserWebView.createPrintDocumentAdapter(cleanTitle)
+            pm.print(cleanTitle, adapter, android.print.PrintAttributes.Builder().build())
+        }.onFailure {
+            Toast.makeText(this, "PDF Print Service unavailable: ${it.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /**
+     * Opens an interactive Find-in-Page bar dialog with Previous / Next / Clear match navigation!
+     */
+    private fun showFindInPageDialog() {
+        if (!::browserWebView.isInitialized) return
+        val sheet = BottomSheetDialog(this)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedRect("#101626", dp(20), KestrelIcons.STROKE_GOLD)
+            setPadding(dp(18), dp(16), dp(18), dp(22))
+        }
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        }
+        val matchCounterTv = TextView(this).apply {
+            text = "Type to highlight matches"
+            textSize = 12f
+            setTextColor(Color.parseColor("#84E6D0"))
+        }
+        hdr.addView(TextView(this).apply {
+            text = "Find in Webpage"
+            textSize = 16.5f
+            typeface = KestrelIcons.editorialSerifBold
+            setTextColor(Color.parseColor("#F4F7FF"))
+            setLeadingIcon(this, KestrelIcons.Brand.SEARCH, KestrelIcons.GOLD_BRIGHT, 16, 7)
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
+        })
+        hdr.addView(matchCounterTv)
+        col.addView(hdr)
+
+        browserWebView.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+            runOnUiThread {
+                matchCounterTv.text = if (numberOfMatches > 0) {
+                    "${activeMatchOrdinal + 1} / $numberOfMatches matches"
+                } else {
+                    "0 matches"
+                }
+            }
+        }
+
+        val input = styledInput("", "Search word or phrase on this page…").apply {
+            setSingleLine(true)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    val q = s?.toString()?.trim().orEmpty()
+                    if (q.isEmpty()) {
+                        browserWebView.clearMatches()
+                        matchCounterTv.text = "Type to highlight matches"
+                    } else {
+                        browserWebView.findAllAsync(q)
+                    }
+                }
+            })
+        }
+        col.addView(input, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
+
+        val navRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        navRow.addView(smallActionBtn("Previous", KestrelIcons.GOLD_BRIGHT, KestrelIcons.Brand.ARROW_UP) {
+            browserWebView.findNext(false)
+        })
+        navRow.addView(smallActionBtn("Next Match", "#9AF5E1", KestrelIcons.Brand.ARROW_DOWN) {
+            browserWebView.findNext(true)
+        })
+        navRow.addView(smallActionBtn("Clear", "#F88BA0", KestrelIcons.Brand.CANCEL_STOP) {
+            browserWebView.clearMatches()
+            sheet.dismiss()
+        })
+        navRow.addView(smallActionBtn("Keep & Close", "#D6E2FF", KestrelIcons.Brand.CHECK_VERIFIED) {
+            sheet.dismiss()
+        })
+        col.addView(navRow)
+
+        sheet.setContentView(col)
+        styleBottomSheetWindow(sheet)
+        sheet.show()
     }
 
     /**
@@ -6966,20 +7577,46 @@ class MainActivity : AppCompatActivity() {
                   }, 700);
                 }
                 function reportScroll(ev) {
+                  var p = (location.pathname || '').toLowerCase();
+                  var h = (location.hostname || '').toLowerCase();
+                  if (p.indexOf('/reels') !== -1 || p.indexOf('/reel/') !== -1 ||
+                      p.indexOf('/shorts') !== -1 || p.indexOf('/stories/') !== -1 ||
+                      h.indexOf('tiktok.') !== -1) {
+                    if (window.KestrelIDM && window.KestrelIDM.onPageScrollY) {
+                      window.KestrelIDM.onPageScrollY(9999);
+                    }
+                    return;
+                  }
                   var sy = window.pageYOffset || window.scrollY ||
                            (document.scrollingElement ? document.scrollingElement.scrollTop : 0) ||
                            (document.documentElement ? document.documentElement.scrollTop : 0) ||
                            (document.body ? document.body.scrollTop : 0) || 0;
-                  if (ev && ev.target && ev.target.scrollTop && ev.target.scrollTop > sy) {
-                    sy = ev.target.scrollTop;
+                  if (ev && ev.target && ev.target.nodeType === 1) {
+                    var el = ev.target;
+                    while (el && el !== document.body && el !== document.documentElement) {
+                      if (el.scrollTop && el.scrollTop > sy) sy = el.scrollTop;
+                      el = el.parentElement;
+                    }
                   }
                   if (window.KestrelIDM && window.KestrelIDM.onPageScrollY) {
                     window.KestrelIDM.onPageScrollY(Math.round(sy));
                   }
                 }
                 window.addEventListener('scroll', reportScroll, { passive: true, capture: true });
+                window.addEventListener('touchstart', reportScroll, { passive: true });
                 window.addEventListener('touchmove', reportScroll, { passive: true });
                 reportScroll(null);
+
+                var lastHref = location.href;
+                setInterval(function() {
+                  if (location.href !== lastHref) {
+                    lastHref = location.href;
+                    if (window.KestrelIDM && window.KestrelIDM.onSpaUrlChanged) {
+                      window.KestrelIDM.onSpaUrlChanged(location.href, document.title || '');
+                    }
+                    reportScroll(null);
+                  }
+                }, 450);
               } catch (_) {}
             })();
         """.trimIndent()
@@ -6997,14 +7634,33 @@ class MainActivity : AppCompatActivity() {
               if (window.__kestrelIdmActive) return;
               window.__kestrelIdmActive = true;
 
+              function findCardPermalink(v) {
+                var el = v;
+                for (var d = 0; d < 12 && el && el !== document.body; d++) {
+                  var links = el.querySelectorAll ? el.querySelectorAll('a[href]') : [];
+                  for (var k = 0; k < links.length; k++) {
+                    var href = links[k].href || '';
+                    if (/\/(reel|reels|p|tv|shorts)\/[A-Za-z0-9_-]{5,}/.test(href) ||
+                        /youtube\.com\/watch\?v=[A-Za-z0-9_-]{6,}/.test(href) ||
+                        /tiktok\.com\/@[^/]+\/video\/\d+/.test(href) ||
+                        /(x|twitter)\.com\/[^/]+\/status\/\d+/.test(href)) {
+                      return href;
+                    }
+                  }
+                  el = el.parentElement;
+                }
+                return '';
+              }
+
               function bestVideoUrl(v) {
                 var s = v.currentSrc || v.src || '';
                 if (!s) {
                   var srcEl = v.querySelector('source');
                   if (srcEl && srcEl.src) s = srcEl.src;
                 }
+                var cardLink = findCardPermalink(v);
                 if (!s || s.indexOf('blob:') === 0) {
-                  return location.href;
+                  return cardLink || location.href;
                 }
                 return s;
               }
@@ -7042,8 +7698,9 @@ class MainActivity : AppCompatActivity() {
                   e.preventDefault();
                   e.stopPropagation();
                   var targetUrl = bestVideoUrl(v);
+                  var specificPage = findCardPermalink(v) || location.href;
                   if (window.KestrelIDM && window.KestrelIDM.onIdmPopupClicked) {
-                    window.KestrelIDM.onIdmPopupClicked(targetUrl, location.href, document.title || '');
+                    window.KestrelIDM.onIdmPopupClicked(targetUrl, specificPage, document.title || '');
                   }
                 }, true);
 
@@ -7092,7 +7749,26 @@ class MainActivity : AppCompatActivity() {
     inner class KestrelIdmBridge {
         @JavascriptInterface
         fun onPageScrollY(scrollY: Int) {
-            webPageJsScrollY = scrollY.coerceAtLeast(0)
+            val clean = scrollY.coerceAtLeast(0)
+            webPageJsScrollY = clean
+            activeBrowserSession()?.jsScrollY = clean
+        }
+
+        @JavascriptInterface
+        fun onSpaUrlChanged(newUrl: String, pageTitle: String) {
+            if (!newUrl.startsWith("http", ignoreCase = true) || newUrl.startsWith("https://kestrel.local")) return
+            runOnUiThread {
+                val sess = activeBrowserSession()
+                if (sess != null && sess.pageUrl != newUrl) {
+                    sess.pageUrl = newUrl
+                    if (pageTitle.isNotBlank()) sess.pageTitle = pageTitle
+                    if (::browserUrlBar.isInitialized && !browserUrlBar.hasFocus()) {
+                        browserUrlBar.setText(newUrl)
+                    }
+                    syncBookmarkStarIcon()
+                    updateFloatingGrabberBadge()
+                }
+            }
         }
 
         @JavascriptInterface
@@ -7134,7 +7810,18 @@ class MainActivity : AppCompatActivity() {
         ).any { pLower.contains(it) }
 
         if (majorExtractorSite && pageUrl.startsWith("http")) {
-            return pageUrl
+            val isGenericFeedRoot = pLower.endsWith("instagram.com/") ||
+                pLower.endsWith("instagram.com/reels/") ||
+                pLower.endsWith("instagram.com/reels") ||
+                pLower.endsWith("youtube.com/") ||
+                pLower.endsWith("youtube.com/shorts") ||
+                pLower.endsWith("youtube.com/shorts/") ||
+                pLower.endsWith("tiktok.com/") ||
+                pLower.endsWith("x.com/home")
+            if (isGenericFeedRoot && videoOrPageUrl.startsWith("http") && videoOrPageUrl != pageUrl) {
+                return videoOrPageUrl
+            }
+            return if (StandaloneEngine.isYouTubeUrl(pageUrl)) StandaloneEngine.canonicalizeYouTubeUrl(pageUrl) else pageUrl
         }
         if (videoOrPageUrl.startsWith("http") && videoOrPageUrl != pageUrl) {
             return videoOrPageUrl
@@ -7150,10 +7837,15 @@ class MainActivity : AppCompatActivity() {
      * 2. Every live HLS (.m3u8), DASH (.mpd), MP4, WebM, and Audio stream sniffed from the webpage!
      */
     private fun showGrabbedStreamsSheet() {
-        val pageUrl = browserWebView.url ?: currentBrowserPageUrl
-        if (pageUrl.isBlank()) {
+        val rawPageUrl = browserWebView.url ?: currentBrowserPageUrl
+        if (rawPageUrl.isBlank() || rawPageUrl.startsWith("https://kestrel.local")) {
             Toast.makeText(this, "Open any website or video first", Toast.LENGTH_SHORT).show()
             return
+        }
+        val pageUrl = if (StandaloneEngine.isYouTubeUrl(rawPageUrl)) {
+            StandaloneEngine.canonicalizeYouTubeUrl(rawPageUrl)
+        } else {
+            rawPageUrl
         }
 
         // Sync WebView session cookies in background so authenticated streams work seamlessly
