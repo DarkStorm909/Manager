@@ -17,8 +17,8 @@ android {
         applicationId = "io.kestrel.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 17
-        versionName = "3.3.0"
+        versionCode = 18
+        versionName = "3.3.1"
 
         ndk {
             abiFilters.add("arm64-v8a")
@@ -27,10 +27,27 @@ android {
         }
     }
 
+    // Persistent signing certificate so every future Kestrel APK updates cleanly in-place
+    // WITHOUT ever needing to uninstall the previous version!
+    signingConfigs {
+        create("kestrelRelease") {
+            storeFile = file("kestrel-release-key.p12")
+            storePassword = System.getenv("KESTREL_KEYSTORE_PASSWORD") ?: "kestrel_sovereign_key_2026"
+            keyAlias = System.getenv("KESTREL_KEY_ALIAS") ?: "kestrel"
+            keyPassword = System.getenv("KESTREL_KEY_PASSWORD") ?: "kestrel_sovereign_key_2026"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("kestrelRelease")
+        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("kestrelRelease")
         }
     }
 

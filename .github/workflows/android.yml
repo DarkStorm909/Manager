@@ -69,24 +69,26 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cat <<'EOF' > release_notes.md
-          Kestrel Release Version: 3.2.0 (versionCode 16)
+          VER_NAME=$(grep -oE 'versionName = "[^"]+"' android/app/build.gradle.kts | cut -d'"' -f2)
+          VER_CODE=$(grep -oE 'versionCode = [0-9]+' android/app/build.gradle.kts | awk '{print $3}')
+          cat <<EOF > release_notes.md
+          Kestrel Release Version: ${VER_NAME} (versionCode ${VER_CODE})
 
-          Standalone All-in-One Android APK **v3.2.0 (Atelier Edition)** — **Multi-Tab Browser, Slide-Out Tools Sidebar, Organized Browser Toolbar (Bookmarks, AdBlock, Desktop Mode, VPN), Fullscreen Top-Bar Auto-Hide, and Built-In VPN & Proxy Tunnel Support**:
-          - **NEW — Multi-Tab Browser & Full Tab Manager:** Open unlimited normal or Private/Incognito tabs via the `+` button or `Tabs` counter badge, switch seamlessly without losing scroll/playback state, duplicate tabs, handle `target="_blank"` popups in new tabs, or close one/all tabs.
-          - **NEW — Slide-Out Tools & Command Sidebar:** Swipe from the left edge or tap the Sidebar button in the header/browser bar to access VPN Shield, Tab Manager, Bookmarks, History, IDM Stream Grabber, Webpage Link Scanner, Batch Downloader, `.Torrent` opener, Connected Accounts, Settings, Update Checker, and Developer Contact in an organized drawer.
-          - **NEW — Spacious Address Bar & Dedicated Browser Toolbar:** Uncrowded the top URL bar and organized **Bookmarks**, **AdBlock (`AdShield+`)**, **Desktop Mode**, **VPN Shield**, Start/Reload/Forward, and **Fullscreen** into a clean dedicated toolbar.
-          - **IMPROVED — True Fullscreen Browser Mode:** Entering Fullscreen cleanly hides the top navigation dock, URL bar, dedicated Browser Toolbar, quick strip, and Android system bars for edge-to-edge browsing.
-          - **NEW — VPN & Proxy Tunnel Shield:** Live Android `TRANSPORT_VPN` status detection, one-tap launch for installed VPN clients (WireGuard, Proton VPN, Orbot, Cloudflare 1.1.1.1 WARP, Mullvad, OpenVPN, v2rayNG) + Android VPN Settings, **and** built-in app-level `ProxyController` + `yt-dlp`/`aria2c` SOCKS5/HTTP/Tor tunnel routing with endpoint latency testing and an optional **VPN Kill-Switch Guard** for downloads.
+          Standalone All-in-One Android APK **v${VER_NAME}** — **Persistent In-Place APK Signing Key, Bulletproof YouTube & Shorts Downloader, Fail-Safe VPN Shield, Reels/Shorts Scroll Fix, and Editorial Reader / PDF / Persistent Tabs**:
+          - **FIXED — Persistent Signing Certificate (In-Place Updates):** Signed with a dedicated persistent PKCS12 release certificate so all future Kestrel updates install directly on top of your existing app without uninstalling *(one final reinstall is required only when migrating from older ephemeral CI debug-key builds <= v3.3.0)*.
+          - **FIXED — Bulletproof YouTube & YouTube Shorts Engine:** Canonical Shorts/Live/Embed URL normalization, 3-stage multi-client extraction (`android_vr,tv,ios,web` -> `web,mweb,tv` with cookies -> automatic Nightly `yt-dlp` self-heal), 18h background Nightly updater, and live SPA URL tracking while swiping Shorts & Reels.
+          - **FIXED — Smart Fail-Safe VPN & Tunnel Shield:** Defaults to `system_vpn` (compatible out-of-the-box with Proton VPN, 1.1.1.1 WARP, WireGuard, NordVPN, etc.) and probes custom proxy ports before locking `WebView.ProxyController` so offline local proxies never break Browser searches.
+          - **FIXED — Instagram Reels & YouTube Shorts Scroll-Up Bug:** Prevents Android `SwipeRefreshLayout` from reloading the page when swiping down to the previous Reel or Short.
+          - **NEW — Browser & Management Upgrades:** Distraction-Free Reader Mode, Interactive Find-in-Page with match counter, HTML5 Video Playback Speed Booster (1x–2x), Save Webpage as Offline PDF, Persistent Browser Tabs across restarts + Reopen Closed Tab, and Saved Files Sort (`Newest`, `Largest`, `Name A–Z`).
 
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF
           sed -i 's/^          //' release_notes.md
           if gh release view latest-android >/dev/null 2>&1; then
-            gh release edit latest-android --title "Kestrel v3.2.0 for Android (Standalone APK)" --notes-file release_notes.md
+            gh release edit latest-android --title "Kestrel v${VER_NAME} for Android (Standalone APK)" --notes-file release_notes.md
             gh release upload latest-android dist-apk/*.apk --clobber
           else
             gh release create latest-android dist-apk/*.apk \
-              --title "Kestrel v3.2.0 for Android (Standalone APK)" \
+              --title "Kestrel v${VER_NAME} for Android (Standalone APK)" \
               --notes-file release_notes.md
           fi
