@@ -109,7 +109,9 @@ object KestrelIcons {
         TRASH_DELETE, EDIT_RENAME, UPLOAD_EXPORT, DOWNLOAD_IMPORT, INCOGNITO_MASK,
         BOLT_SPEED, CLOCK_WAIT, WIFI_SIGNAL, DOC_FILE, ARCHIVE_BOX, APK_PACKAGE, IMAGE_PIC,
         SIDEBAR_MENU, PLUS_NEW, TABS_STACK, VPN_SHIELD, MOBILE_PHONE,
-        READER_BOOK, QR_SCAN, SPLIT_VIEW, ARROW_UP, ARROW_DOWN
+        READER_BOOK, QR_SCAN, SPLIT_VIEW, ARROW_UP, ARROW_DOWN,
+        SCISSORS_TRIM, COMPRESS_SHRINK, PIP_WINDOW, HEADPHONES_BG, PIN_TACK,
+        CODE_SCRIPT, FLAME_BURN, FINGERPRINT_VAULT, DNS_CLOUD, BACKUP_VAULT, RSS_WATCHLIST
     }
 
     private fun dpPx(context: Context, dp: Float): Int =
@@ -426,6 +428,17 @@ object KestrelIcons {
             Brand.SPLIT_VIEW -> drawStrokePath(c, "M4,5a1.5,1.5,0,0,1,1.5-1.5h13A1.5,1.5,0,0,1,20,5v14a1.5,1.5,0,0,1-1.5,1.5h-13A1.5,1.5,0,0,1,4,19V5zM12,3.5v17", fg, 1.95f)
             Brand.ARROW_UP -> drawStrokePath(c, "M12,19V5M6,11l6-6l6,6", fg, 2.2f)
             Brand.ARROW_DOWN -> drawStrokePath(c, "M12,5v14M6,13l6,6l6-6", fg, 2.2f)
+            Brand.SCISSORS_TRIM -> drawStrokePath(c, "M6,9a3,3,0,1,0,0-6a3,3,0,1,0,0,6zM6,21a3,3,0,1,0,0-6a3,3,0,1,0,0,6zM20,4L8.1,15.9M14.5,14.5L20,20M8.1,8.1L12,12", fg, 1.95f)
+            Brand.COMPRESS_SHRINK -> drawStrokePath(c, "M4,14h6v6M20,10h-6V4M14,10l7-7M3,21l7-7", fg, 2.1f)
+            Brand.PIP_WINDOW -> drawStrokePath(c, "M3,5.5A1.5,1.5,0,0,1,4.5,4h15A1.5,1.5,0,0,1,21,5.5v13a1.5,1.5,0,0,1-1.5,1.5h-15A1.5,1.5,0,0,1,3,18.5v-13zM12,12h7v5.5h-7V12z", fg, 1.95f)
+            Brand.HEADPHONES_BG -> drawStrokePath(c, "M4,14v-2a8,8,0,0,1,16,0v2M4,14a2,2,0,0,0,2,2h1.5v-4.5H6A2,2,0,0,0,4,13.5V14zM20,14a2,2,0,0,1-2,2h-1.5v-4.5H18a2,2,0,0,1,2,2V14z", fg, 1.95f)
+            Brand.PIN_TACK -> drawStrokePath(c, "M9,4h6l-1,6l3,3v2H7v-2l3-3L9,4zM12,15v6", fg, 1.95f)
+            Brand.CODE_SCRIPT -> drawStrokePath(c, "M8,8L3.5,12L8,16M16,8l4.5,4L16,16M13.5,5l-3,14", fg, 2.05f)
+            Brand.FLAME_BURN -> drawStrokePath(c, "M12,3c2.5,3,5.5,5.6,5.5,9.8A5.5,5.5,0,0,1,6.5,12.8c0-2.3,1.2-4.3,2.7-5.8c0.2,1.6,1.1,2.5,2.1,2.7C11,7.3,11.3,5,12,3z", fg, 1.95f)
+            Brand.FINGERPRINT_VAULT -> drawStrokePath(c, "M7.5,8.5a5,5,0,0,1,9,0M5.5,12a6.5,6.5,0,0,1,13,0v2.5M9,12.5a3,3,0,0,1,6,0v4.5M12,12.5v7.5M6.5,16.5v2.5", fg, 1.95f)
+            Brand.DNS_CLOUD -> drawStrokePath(c, "M6.5,18.5h11a4,4,0,0,0,0.6-7.95A5.5,5.5,0,0,0,7.2,9.2A3.8,3.8,0,0,0,6.5,18.5zM9.5,14h5", fg, 1.95f)
+            Brand.BACKUP_VAULT -> drawStrokePath(c, "M5,4h11l3,3v12a1,1,0,0,1-1,1H5a1,1,0,0,1-1-1V5a1,1,0,0,1,1-1zM8,4v5h7V4M8,19v-6h8v6", fg, 1.9f)
+            Brand.RSS_WATCHLIST -> drawStrokePath(c, "M5,11a8,8,0,0,1,8,8M5,5a14,14,0,0,1,14,14M6,18.5a1,1,0,1,0,0-2a1,1,0,1,0,0,2z", fg, 2.15f)
         }
     }
 

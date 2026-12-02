@@ -149,9 +149,16 @@ object DownloadQueueManager {
                         liveFromStart = o.optBoolean("liveFromStart", false),
                         playlist = o.optBoolean("playlist", false),
                         playlistItemsSpec = o.optString("playlistItemsSpec").takeIf { it.isNotBlank() },
+                        selectTorrentFileIndices = o.optString("selectTorrentFileIndices").takeIf { it.isNotBlank() },
                         customHeaders = o.optString("customHeaders").takeIf { it.isNotBlank() },
                         thumbnailUrl = o.optString("thumbnailUrl").takeIf { it.isNotBlank() },
-                        state = savedState,
+                        priority = o.optInt("priority", 0),
+                        scheduledAfterMs = o.optLong("scheduledAfterMs", 0L),
+                        state = if (o.optLong("scheduledAfterMs", 0L) > System.currentTimeMillis() && savedState == DownloadState.PAUSED) {
+                            DownloadState.QUEUED
+                        } else {
+                            savedState
+                        },
                         progress = reconciledPct,
                         totalBytes = totBytes,
                         downloadedBytes = dlBytes,
@@ -210,7 +217,10 @@ object DownloadQueueManager {
                     put("liveFromStart", t.liveFromStart)
                     put("playlist", t.playlist)
                     put("playlistItemsSpec", t.playlistItemsSpec ?: "")
+                    put("selectTorrentFileIndices", t.selectTorrentFileIndices ?: "")
                     put("customHeaders", t.customHeaders ?: "")
+                    put("priority", t.priority)
+                    put("scheduledAfterMs", t.scheduledAfterMs)
                     put("mirrorUrls", JSONArray(t.mirrorUrls))
                     put("extraTrackers", JSONArray(t.extraTrackers))
                     put("state", persistedState)
@@ -357,21 +367,52 @@ object DownloadQueueManager {
         syncForegroundNotification(appCtx)
     }
 
+    fun moveTaskToTopPriority(context: Context, task: DownloadTask) {
+        val appCtx = context.applicationContext
+        task.priority = 1
+        task.scheduledAfterMs = 0L // Start right away if it was scheduled
+        val idx = tasks.indexOf(task)
+        if (idx > 0) {
+            tasks.remove(task)
+            tasks.add(0, task)
+        }
+        persistTasks(appCtx)
+        notifyUi(force = true)
+        pumpQueue(appCtx)
+    }
+
     fun pumpQueue(context: Context) {
         val appCtx = context.applicationContext
         ensureLoaded(appCtx)
         val maxConc = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getInt(KEY_MAX_CONCURRENT, 3)
             .coerceIn(1, 6)
+        val now = System.currentTimeMillis()
+        var earliestWakeDelayMs = Long.MAX_VALUE
 
         synchronized(runningWorkerIds) {
+            tasks.filter { it.state == DownloadState.QUEUED && it.scheduledAfterMs > now }.forEach { sched ->
+                val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(sched.scheduledAfterMs))
+                sched.statusLine = "Scheduled for $fmt (Off-Peak Queue)"
+                val rem = sched.scheduledAfterMs - now
+                if (rem < earliestWakeDelayMs) earliestWakeDelayMs = rem
+            }
             while (runningWorkerIds.size < maxConc) {
-                val next = tasks.firstOrNull {
-                    it.state == DownloadState.QUEUED && !runningWorkerIds.contains(it.id)
-                } ?: break
+                val next = tasks
+                    .filter {
+                        it.state == DownloadState.QUEUED &&
+                            !runningWorkerIds.contains(it.id) &&
+                            it.scheduledAfterMs <= now
+                    }
+                    .maxByOrNull { it.priority }
+                    ?: break
                 runningWorkerIds.add(next.id)
                 launchWorker(appCtx, next)
             }
+        }
+        if (earliestWakeDelayMs < Long.MAX_VALUE) {
+            val delay = earliestWakeDelayMs.coerceIn(5_000L, 60_000L)
+            mainHandler.postDelayed({ pumpQueue(appCtx) }, delay)
         }
         syncForegroundNotification(appCtx)
     }

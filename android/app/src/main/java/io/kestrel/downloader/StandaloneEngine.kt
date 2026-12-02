@@ -102,8 +102,11 @@ data class DownloadTask(
     val preferCodec: String = "auto",   // "auto", "h264", "hevc", "av1"
     val liveFromStart: Boolean = false,
     val playlistItemsSpec: String? = null, // e.g. "1-10" or "1,3,5"
+    val selectTorrentFileIndices: String? = null, // e.g. "1,3,5-8" for aria2c --select-file
     val customHeaders: String? = null,  // e.g. "Authorization: Bearer ..."
     val thumbnailUrl: String? = null,
+    @Volatile var priority: Int = 0,    // 1 = High Priority (front of queue), 0 = Normal, -1 = Low/Night
+    @Volatile var scheduledAfterMs: Long = 0L, // >0 = Scheduled / Night Queue start epoch ms
     @Volatile var availability: AvailabilityStatus = AvailabilityStatus.CHECKING,
     @Volatile var availabilityDetail: String = "Checking availability…",
     @Volatile var resumeCapability: ResumeCapability = ResumeCapability.CHECKING,
@@ -275,6 +278,21 @@ object StandaloneEngine {
         }
         if (Regex("""^[A-Z2-7]{32}$""", RegexOption.IGNORE_CASE).matches(trimmed) && !trimmed.contains('.')) {
             return "magnet:?xt=urn:btih:${trimmed.uppercase()}"
+        }
+        // Automatically unwrap common HTML viewer URLs into true raw binary/photo URLs!
+        // 1. GitHub blob viewer -> raw.githubusercontent.com
+        val ghBlob = Regex("""^https?://github\.com/([^/]+)/([^/]+)/blob/(.+)$""", RegexOption.IGNORE_CASE).find(trimmed)
+        if (ghBlob != null) {
+            return "https://raw.githubusercontent.com/${ghBlob.groupValues[1]}/${ghBlob.groupValues[2]}/${ghBlob.groupValues[3]}"
+        }
+        // 2. Dropbox dl=0 viewer -> dl=1 direct file stream
+        if (trimmed.contains("dropbox.com/", ignoreCase = true) && trimmed.contains("dl=0")) {
+            return trimmed.replace("dl=0", "dl=1")
+        }
+        // 3. Google Drive /file/d/<ID>/view -> direct download URL
+        val gDrive = Regex("""^https?://drive\.google\.com/file/d/([A-Za-z0-9_-]+)/view.*$""", RegexOption.IGNORE_CASE).find(trimmed)
+        if (gDrive != null) {
+            return "https://drive.google.com/uc?export=download&id=${gDrive.groupValues[1]}"
         }
         return trimmed
     }
@@ -1213,6 +1231,28 @@ object StandaloneEngine {
     // Unified Download Runner (Media 8K/4K + Direct Multi-Conn + BitTorrent!)
     // =========================================================================
 
+    private fun resolveCategorySubfolder(context: Context, baseDir: File, task: DownloadTask): File {
+        val prefs = context.applicationContext.getSharedPreferences("kestrel_android", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("smart_subfolders_enabled", false)) return baseDir
+        // Avoid double-nesting if task.downloadDir already points inside one of our subfolders
+        val leaf = baseDir.name.lowercase()
+        if (leaf in setOf("videos", "music", "torrents", "apks", "archives", "images", "documents")) {
+            return baseDir
+        }
+        val ext = Uri.parse(task.url).lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        val sub = when {
+            task.kind == TaskKind.TORRENT -> "Torrents"
+            task.audioOnly || ext in setOf("mp3", "m4a", "flac", "wav", "ogg", "opus", "aac") -> "Music"
+            ext in setOf("apk", "xapk", "apks") -> "APKs"
+            ext in setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "img") -> "Archives"
+            ext in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "avif", "svg") -> "Images"
+            ext in setOf("pdf", "epub", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv") -> "Documents"
+            task.kind == TaskKind.MEDIA || ext in setOf("mp4", "mkv", "webm", "mov", "avi") -> "Videos"
+            else -> ""
+        }
+        return if (sub.isNotEmpty()) File(baseDir, sub) else baseDir
+    }
+
     suspend fun runDownload(
         context: Context,
         task: DownloadTask,
@@ -1224,7 +1264,8 @@ object StandaloneEngine {
         activePauseFlags[task.id] = pauseFlag
 
         try {
-            val targetDir = File(task.downloadDir.ifBlank { defaultDownloadDir })
+            val rawBaseDir = File(task.downloadDir.ifBlank { defaultDownloadDir })
+            val targetDir = resolveCategorySubfolder(context, rawBaseDir, task)
             if (!targetDir.exists()) targetDir.mkdirs()
 
             if (!ensureInitialized(context)) {
@@ -1256,21 +1297,96 @@ object StandaloneEngine {
 
             // 2. Direct Multi-Connection File Download via Aria2c (with HTML guard so webpages go to yt-dlp!)
             if (task.kind == TaskKind.DIRECT && !task.audioOnly && !task.playlist) {
-                val isHtmlPage = checkIfUrlReturnsHtml(task.url)
-                if (!isHtmlPage) {
-                    val ok = runAria2NativeDownload(
-                        context,
-                        task,
-                        targetDir,
-                        isTorrent = false,
-                        cancelFlag = cancelFlag,
-                        pauseFlag = pauseFlag,
-                        onUpdate = onUpdate
+                val effectiveCookies = task.customCookies ?: runCatching {
+                    CookieManager.getInstance().getCookie(task.url)
+                }.getOrNull()
+                if (effectiveCookies != null && task.customCookies.isNullOrBlank()) {
+                    // Propagate live WebView cookies so CDN/photo/archive links don't return an HTML login page!
+                    val enriched = task.copy(customCookies = effectiveCookies)
+                    val isHtmlPage = checkIfUrlReturnsHtml(enriched.url, enriched.refererUrl, effectiveCookies)
+                    if (!isHtmlPage) {
+                        val ok = runAria2NativeDownload(
+                            context,
+                            enriched,
+                            targetDir,
+                            isTorrent = false,
+                            cancelFlag = cancelFlag,
+                            pauseFlag = pauseFlag,
+                            onUpdate = { sub ->
+                                task.progress = sub.progress
+                                task.downloadedBytes = sub.downloadedBytes
+                                task.totalBytes = sub.totalBytes
+                                task.speedBytesPerSec = sub.speedBytesPerSec
+                                task.speedText = sub.speedText
+                                task.etaSeconds = sub.etaSeconds
+                                task.peersText = sub.peersText
+                                task.state = sub.state
+                                task.statusLine = sub.statusLine
+                                task.outputPath = sub.outputPath
+                                task.title = sub.title
+                                task.errorMessage = sub.errorMessage
+                                onUpdate(task)
+                            }
+                        )
+                        if (ok || pauseFlag.get() || cancelFlag.get()) return@withContext
+                        val directOk = tryDirectHttpDownload(context, enriched, targetDir, cancelFlag, pauseFlag) { sub ->
+                            task.progress = sub.progress
+                            task.downloadedBytes = sub.downloadedBytes
+                            task.totalBytes = sub.totalBytes
+                            task.speedBytesPerSec = sub.speedBytesPerSec
+                            task.speedText = sub.speedText
+                            task.etaSeconds = sub.etaSeconds
+                            task.state = sub.state
+                            task.statusLine = sub.statusLine
+                            task.outputPath = sub.outputPath
+                            task.title = sub.title
+                            onUpdate(task)
+                        }
+                        if (directOk || pauseFlag.get() || cancelFlag.get()) return@withContext
+                    }
+                } else {
+                    val isHtmlPage = checkIfUrlReturnsHtml(task.url, task.refererUrl, task.customCookies)
+                    if (!isHtmlPage) {
+                        val ok = runAria2NativeDownload(
+                            context,
+                            task,
+                            targetDir,
+                            isTorrent = false,
+                            cancelFlag = cancelFlag,
+                            pauseFlag = pauseFlag,
+                            onUpdate = onUpdate
+                        )
+                        if (ok || pauseFlag.get() || cancelFlag.get()) return@withContext
+                        // Fallback to direct HTTP stream if aria2c binary declined
+                        val directOk = tryDirectHttpDownload(context, task, targetDir, cancelFlag, pauseFlag, onUpdate)
+                        if (directOk || pauseFlag.get() || cancelFlag.get()) return@withContext
+                    }
+                }
+                // If direct URL returned an HTML wrapper page (e.g. photo viewer / file-sharing landing page),
+                // try extracting the actual embedded media/image/file URL from the HTML before yt-dlp!
+                val embeddedMediaUrl = resolveEmbeddedDirectMediaFromHtml(task.url, task.refererUrl, effectiveCookies)
+                if (!embeddedMediaUrl.isNullOrBlank() && embeddedMediaUrl != task.url) {
+                    val mediaSubTask = task.copy(
+                        url = embeddedMediaUrl,
+                        refererUrl = task.refererUrl ?: task.url,
+                        customCookies = effectiveCookies
                     )
-                    if (ok || pauseFlag.get() || cancelFlag.get()) return@withContext
-                    // Fallback to direct HTTP stream if aria2c binary declined
-                    val directOk = tryDirectHttpDownload(context, task, targetDir, cancelFlag, pauseFlag, onUpdate)
-                    if (directOk || pauseFlag.get() || cancelFlag.get()) return@withContext
+                    if (tryDirectHttpDownload(context, mediaSubTask, targetDir, cancelFlag, pauseFlag) { sub ->
+                            task.progress = sub.progress
+                            task.downloadedBytes = sub.downloadedBytes
+                            task.totalBytes = sub.totalBytes
+                            task.speedBytesPerSec = sub.speedBytesPerSec
+                            task.speedText = sub.speedText
+                            task.etaSeconds = sub.etaSeconds
+                            task.state = sub.state
+                            task.statusLine = sub.statusLine
+                            task.outputPath = sub.outputPath
+                            task.title = sub.title
+                            onUpdate(task)
+                        }
+                    ) {
+                        return@withContext
+                    }
                 }
             }
 
@@ -1520,6 +1636,10 @@ object StandaloneEngine {
                     "--bt-tracker=$combinedTrackers"
                 )
             )
+            val selFiles = task.selectTorrentFileIndices?.trim().orEmpty()
+            if (selFiles.isNotEmpty()) {
+                cmd.add("--select-file=$selFiles")
+            }
             // Combine Magnet WebSeeds (ws=/as=) + any user-supplied HTTP/FTP Mirror URLs so Aria2c
             // pulls from HTTP mirrors AND BitTorrent peers simultaneously!
             val webSeeds = buildList {
@@ -1731,9 +1851,14 @@ object StandaloneEngine {
         if (exitCode == 0) {
             val resolved = resolveFinishedFile(targetDir, task.outputPath, task.createdAt)
             if (resolved != null) {
-                // Guard: if a direct link secretly saved HTML, delete it and let yt-dlp handle it!
+                // Guard: if a direct link secretly saved HTML (and user didn't request an .html file),
+                // delete both the fake file + any .aria2 control file and fall through to HTML-unwrapper / yt-dlp!
                 if (!isTorrent && looksLikeHtmlFile(resolved)) {
+                    File("${resolved.absolutePath}.aria2").delete()
                     resolved.delete()
+                    task.outputPath = null
+                    task.downloadedBytes = 0L
+                    task.progress = 0f
                     return false
                 }
                 task.outputPath = resolved.absolutePath
@@ -2313,29 +2438,100 @@ object StandaloneEngine {
         activeCancelFlags.keys.toList().forEach { cancelDownload(it) }
     }
 
-    private fun checkIfUrlReturnsHtml(url: String): Boolean {
+    private fun checkIfUrlReturnsHtml(
+        url: String,
+        refererUrl: String? = null,
+        customCookies: String? = null
+    ): Boolean {
+        if (url.endsWith(".html", ignoreCase = true) || url.endsWith(".htm", ignoreCase = true)) {
+            return false // User explicitly asked for an .html document
+        }
         return runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            val headConn = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "HEAD"
                 instanceFollowRedirects = true
                 connectTimeout = 4000
                 readTimeout = 4000
                 setRequestProperty("User-Agent", MOBILE_UA)
+                if (!refererUrl.isNullOrBlank()) setRequestProperty("Referer", refererUrl)
+                if (!customCookies.isNullOrBlank()) setRequestProperty("Cookie", customCookies)
             }
-            val ctype = conn.contentType?.lowercase().orEmpty()
-            conn.disconnect()
-            ctype.contains("text/html") || ctype.contains("application/xhtml")
+            val code = headConn.responseCode
+            val ctype = headConn.contentType?.lowercase().orEmpty()
+            headConn.disconnect()
+            if (ctype.contains("text/html") || ctype.contains("application/xhtml")) {
+                return@runCatching true
+            }
+            // If server rejected HEAD (403/405) or omitted Content-Type, inspect first 256 bytes via Range GET!
+            if (code == 405 || code == 403 || ctype.isBlank()) {
+                val getConn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = true
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    setRequestProperty("User-Agent", MOBILE_UA)
+                    setRequestProperty("Range", "bytes=0-255")
+                    if (!refererUrl.isNullOrBlank()) setRequestProperty("Referer", refererUrl)
+                    if (!customCookies.isNullOrBlank()) setRequestProperty("Cookie", customCookies)
+                }
+                val gType = getConn.contentType?.lowercase().orEmpty()
+                if (gType.contains("text/html") || gType.contains("application/xhtml")) {
+                    getConn.disconnect()
+                    return@runCatching true
+                }
+                val sample = ByteArray(256)
+                val n = runCatching { getConn.inputStream.use { it.read(sample) } }.getOrDefault(0)
+                getConn.disconnect()
+                if (n > 0) {
+                    val head = String(sample, 0, n, Charsets.UTF_8).trimStart().lowercase()
+                    if (head.startsWith("<!doctype html") || head.startsWith("<html") || head.startsWith("<!--") || head.contains("<head>")) {
+                        return@runCatching true
+                    }
+                }
+            }
+            false
         }.getOrDefault(false)
     }
 
     private fun looksLikeHtmlFile(file: File): Boolean {
         if (!file.exists() || !file.isFile) return false
+        val ext = file.name.removeSuffix(".part").substringAfterLast('.', "").lowercase()
+        if (ext == "html" || ext == "htm") return false // Legitimate HTML file
         return runCatching {
-            val buf = ByteArray(512)
+            val buf = ByteArray(1024)
             val n = file.inputStream().use { it.read(buf) }
             if (n <= 0) return@runCatching false
-            val s = String(buf, 0, n, Charsets.UTF_8).trimStart().lowercase()
-            s.startsWith("<!doctype html") || s.startsWith("<html")
+            // Drop any UTF-8 BOM and leading whitespace
+            val s = String(buf, 0, n, Charsets.UTF_8)
+                .removePrefix("\uFEFF")
+                .trimStart()
+                .lowercase()
+            val htmlText = s.startsWith("<!doctype html") ||
+                s.startsWith("<html") ||
+                (s.startsWith("<!--") && s.contains("<html")) ||
+                (file.length() < 512_000L && (s.contains("<head>") && s.contains("<body") || s.contains("just a moment...") && s.contains("cloudflare")))
+            if (htmlText) return@runCatching true
+
+            // Binary magic-byte guard for photos & archives: reject plain-text/JSON error payloads disguised as .jpg/.png/.gif/.webp/.pdf/.zip!
+            if (ext in setOf("jpg", "jpeg", "png", "gif", "webp", "pdf", "zip", "apk")) {
+                val b0 = buf[0].toInt() and 0xFF
+                val b1 = if (n > 1) buf[1].toInt() and 0xFF else 0
+                val b2 = if (n > 2) buf[2].toInt() and 0xFF else 0
+                val b3 = if (n > 3) buf[3].toInt() and 0xFF else 0
+                val validMagic = when (ext) {
+                    "jpg", "jpeg" -> b0 == 0xFF && b1 == 0xD8
+                    "png" -> b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47
+                    "gif" -> b0 == 0x47 && b1 == 0x49 && b2 == 0x46
+                    "webp" -> b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46
+                    "pdf" -> b0 == 0x25 && b1 == 0x50 && b2 == 0x44 && b3 == 0x46
+                    "zip", "apk" -> b0 == 0x50 && b1 == 0x4B
+                    else -> true
+                }
+                if (!validMagic && (s.startsWith("{") || s.startsWith("<") || s.contains("access denied") || s.contains("forbidden"))) {
+                    return@runCatching true
+                }
+            }
+            false
         }.getOrDefault(false)
     }
 
@@ -2421,6 +2617,10 @@ object StandaloneEngine {
 
             // Handle 416 Range Not Satisfiable (already fully downloaded in .part)
             if (code == 416 && existingPart != null && existingPart.exists() && existingPart.length() > 0L) {
+                if (looksLikeHtmlFile(existingPart)) {
+                    existingPart.delete()
+                    return false
+                }
                 if (finalFile.exists()) finalFile.delete()
                 existingPart.renameTo(finalFile)
                 task.outputPath = finalFile.absolutePath
@@ -2506,6 +2706,10 @@ object StandaloneEngine {
                 }
             }
 
+            if (looksLikeHtmlFile(partFile)) {
+                partFile.delete()
+                return false
+            }
             if (finalFile.exists()) finalFile.delete()
             val finalTarget = if (partFile.renameTo(finalFile)) finalFile else partFile
             task.outputPath = finalTarget.absolutePath
@@ -2718,6 +2922,322 @@ object StandaloneEngine {
                 notes = notes
             )
         }.getOrNull()
+    }
+
+    /**
+     * Unwraps HTML wrapper / photo-viewer / file-host landing pages so Kestrel downloads the real
+     * photo, video, or archive instead of accidentally saving an HTML webpage!
+     */
+    fun resolveEmbeddedDirectMediaFromHtml(
+        pageUrl: String,
+        refererUrl: String? = null,
+        customCookies: String? = null
+    ): String? {
+        return runCatching {
+            val conn = (URL(pageUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 5000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", MOBILE_UA)
+                if (!refererUrl.isNullOrBlank()) setRequestProperty("Referer", refererUrl)
+                if (!customCookies.isNullOrBlank()) setRequestProperty("Cookie", customCookies)
+            }
+            val ctype = conn.contentType?.lowercase().orEmpty()
+            if (!ctype.contains("text/html") && !ctype.contains("application/xhtml")) {
+                conn.disconnect()
+                return@runCatching null
+            }
+            val html = conn.inputStream.bufferedReader().use { it.readText().take(220_000) }
+            conn.disconnect()
+
+            fun resolveRel(raw: String): String {
+                val clean = raw.replace("&amp;", "&").replace("\\/", "/").trim()
+                return when {
+                    clean.startsWith("http://", true) || clean.startsWith("https://", true) -> clean
+                    clean.startsWith("//") -> "https:$clean"
+                    else -> URL(URL(pageUrl), clean).toString()
+                }
+            }
+
+            // 1. Check OpenGraph video / image / direct download meta tags
+            val ogPatterns = listOf(
+                Regex("""<meta[^>]+property=["']og:video(?::secure_url|:url)?["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+                Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:video(?::secure_url|:url)?["']""", RegexOption.IGNORE_CASE),
+                Regex("""<a[^>]+id=["']downloadButton["'][^>]+href=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+                Regex("""href=["'](https?://[^"']+\.(?:zip|rar|7z|apk|iso|pdf|mp4|mkv|mp3|flac|png|jpe?g|webp)(?:\?[^"']*)?)["']""", RegexOption.IGNORE_CASE),
+                Regex("""<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+                Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']""", RegexOption.IGNORE_CASE)
+            )
+            for (re in ogPatterns) {
+                val m = re.find(html)?.groupValues?.getOrNull(1)
+                if (!m.isNullOrBlank()) {
+                    val candidate = resolveRel(m)
+                    if (!checkIfUrlReturnsHtml(candidate, pageUrl, customCookies)) {
+                        return@runCatching candidate
+                    }
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
+    data class TorrentEntryItem(
+        val index: Int,
+        val path: String,
+        val sizeText: String
+    )
+
+    /**
+     * Lists every file & index inside a local `.torrent` file (or remote `.torrent` URL) using
+     * bundled native `libaria2c.so --show-files=true` so the user can cherry-pick exact files!
+     */
+    suspend fun listTorrentFiles(
+        context: Context,
+        localTorrentPath: String?,
+        remoteTorrentUrl: String? = null
+    ): List<TorrentEntryItem> = withContext(Dispatchers.IO) {
+        ensureInitialized(context)
+        val appCtx = context.applicationContext
+        val binDir = File(appCtx.applicationInfo.nativeLibraryDir)
+        val ariaBin = File(binDir, "libaria2c.so")
+        if (!ariaBin.exists()) return@withContext emptyList()
+
+        var tempDownloaded: File? = null
+        val targetPath = when {
+            !localTorrentPath.isNullOrBlank() && File(localTorrentPath).exists() -> localTorrentPath
+            !remoteTorrentUrl.isNullOrBlank() && remoteTorrentUrl.startsWith("http", true) -> {
+                runCatching {
+                    val tmp = File(appCtx.cacheDir, "inspect_${System.currentTimeMillis()}.torrent")
+                    (URL(remoteTorrentUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 6000
+                        readTimeout = 6000
+                        setRequestProperty("User-Agent", MOBILE_UA)
+                    }.inputStream.use { inp -> tmp.outputStream().use { out -> inp.copyTo(out) } }
+                    if (tmp.exists() && tmp.length() > 32L) {
+                        tempDownloaded = tmp
+                        tmp.absolutePath
+                    } else null
+                }.getOrNull()
+            }
+            else -> null
+        } ?: return@withContext emptyList()
+
+        val baseDir = File(appCtx.noBackupFilesDir, YoutubeDL.baseName)
+        val ariaLib = File(baseDir, "packages/aria2c/usr/lib").absolutePath
+        val outItems = mutableListOf<TorrentEntryItem>()
+        try {
+            val pb = ProcessBuilder(ariaBin.absolutePath, "--show-files=true", targetPath)
+                .redirectErrorStream(true)
+            pb.environment()["LD_LIBRARY_PATH"] = "$ariaLib:${binDir.absolutePath}"
+            val p = pb.start()
+            val output = p.inputStream.bufferedReader().use { it.readText() }
+            p.waitFor()
+            // aria2c --show-files format:
+            //   idx|path/length
+            //   ===+===========================================================================
+            //     1|./Folder/Episode01.mkv
+            //      | 412MiB (432,013,312)
+            val idxLineRe = Regex("""^\s*(\d+)\|(.+)$""")
+            val sizeLineRe = Regex("""^\s*\|\s*([^\r\n(]+)""")
+            var pendingIdx = -1
+            var pendingPath = ""
+            for (line in output.lineSequence()) {
+                val mIdx = idxLineRe.find(line)
+                if (mIdx != null) {
+                    if (pendingIdx > 0 && pendingPath.isNotBlank()) {
+                        outItems.add(TorrentEntryItem(pendingIdx, pendingPath, ""))
+                    }
+                    pendingIdx = mIdx.groupValues[1].toIntOrNull() ?: -1
+                    pendingPath = mIdx.groupValues[2].trim().removePrefix("./")
+                    continue
+                }
+                if (pendingIdx > 0) {
+                    val mSz = sizeLineRe.find(line)
+                    if (mSz != null && !line.contains("---+---") && !line.contains("===+===")) {
+                        val sz = mSz.groupValues[1].trim()
+                        outItems.add(TorrentEntryItem(pendingIdx, pendingPath, sz))
+                        pendingIdx = -1
+                        pendingPath = ""
+                    }
+                }
+            }
+            if (pendingIdx > 0 && pendingPath.isNotBlank()) {
+                outItems.add(TorrentEntryItem(pendingIdx, pendingPath, ""))
+            }
+        } catch (_: Throwable) {
+        } finally {
+            tempDownloaded?.delete()
+        }
+        outItems
+    }
+
+    /**
+     * Built-in Offline FFmpeg Media Studio for Saved Files:
+     *  - Convert any local Video/Audio to MP3, M4A, FLAC, or WAV
+     *  - Compress Video for WhatsApp / Discord / Fast Share (720p CRF 28 H.264)
+     *  - Trim local Video/Audio by start & end timestamp, or export an Animated GIF highlight!
+     */
+    suspend fun runLocalFfmpegTransform(
+        context: Context,
+        sourceFile: File,
+        mode: String, // "mp3", "m4a", "flac", "wav", "compress_720p", "compress_480p", "trim_clip", "gif_clip"
+        startSecText: String = "",
+        endSecText: String = "",
+        onStatus: (String) -> Unit
+    ): Pair<Boolean, File?> = withContext(Dispatchers.IO) {
+        if (!sourceFile.exists()) return@withContext false to null
+        ensureInitialized(context)
+        val appCtx = context.applicationContext
+        val binDir = File(appCtx.applicationInfo.nativeLibraryDir)
+        val ffmpegBin = File(binDir, "libffmpeg.so")
+        if (!ffmpegBin.exists()) return@withContext false to null
+
+        val parentDir = sourceFile.parentFile ?: File(defaultDownloadDir)
+        val stem = sourceFile.nameWithoutExtension
+        val outFile: File
+        val args = mutableListOf(ffmpegBin.absolutePath, "-y")
+
+        if (startSecText.isNotBlank()) {
+            args.addAll(listOf("-ss", startSecText.trim()))
+        }
+        if (endSecText.isNotBlank()) {
+            args.addAll(listOf("-to", endSecText.trim()))
+        }
+        args.addAll(listOf("-i", sourceFile.absolutePath))
+
+        when (mode) {
+            "mp3" -> {
+                outFile = uniqueFile(parentDir, "${stem}_audio.mp3")
+                onStatus("Converting to 320kbps MP3…")
+                args.addAll(listOf("-vn", "-acodec", "libmp3lame", "-q:a", "0", outFile.absolutePath))
+            }
+            "m4a" -> {
+                outFile = uniqueFile(parentDir, "${stem}_audio.m4a")
+                onStatus("Extracting AAC M4A audio…")
+                args.addAll(listOf("-vn", "-c:a", "aac", "-b:a", "192k", outFile.absolutePath))
+            }
+            "flac" -> {
+                outFile = uniqueFile(parentDir, "${stem}_lossless.flac")
+                onStatus("Converting to Lossless FLAC…")
+                args.addAll(listOf("-vn", "-c:a", "flac", outFile.absolutePath))
+            }
+            "wav" -> {
+                outFile = uniqueFile(parentDir, "${stem}_pcm.wav")
+                onStatus("Converting to Uncompressed WAV…")
+                args.addAll(listOf("-vn", "-c:a", "pcm_s16le", outFile.absolutePath))
+            }
+            "compress_720p" -> {
+                outFile = uniqueFile(parentDir, "${stem}_720p_compact.mp4")
+                onStatus("Compressing video to 720p compact MP4…")
+                args.addAll(
+                    listOf(
+                        "-vf", "scale='min(1280,iw)':-2",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
+                        "-c:a", "aac", "-b:a", "128k",
+                        "-movflags", "+faststart",
+                        outFile.absolutePath
+                    )
+                )
+            }
+            "compress_480p" -> {
+                outFile = uniqueFile(parentDir, "${stem}_whatsapp_small.mp4")
+                onStatus("Shrinking video for WhatsApp / Chat sharing…")
+                args.addAll(
+                    listOf(
+                        "-vf", "scale='min(854,iw)':-2",
+                        "-c:v", "libx264", "-preset", "veryfast", "-crf", "30",
+                        "-c:a", "aac", "-b:a", "96k",
+                        "-movflags", "+faststart",
+                        outFile.absolutePath
+                    )
+                )
+            }
+            "gif_clip" -> {
+                outFile = uniqueFile(parentDir, "${stem}_clip.gif")
+                onStatus("Rendering smooth Animated GIF…")
+                args.addAll(
+                    listOf(
+                        "-vf", "fps=12,scale='min(480,iw)':-1:flags=lanczos",
+                        "-loop", "0",
+                        outFile.absolutePath
+                    )
+                )
+            }
+            else -> { // "trim_clip"
+                val ext = sourceFile.extension.ifBlank { "mp4" }
+                outFile = uniqueFile(parentDir, "${stem}_trimmed.$ext")
+                onStatus("Trimming clip segment…")
+                args.addAll(listOf("-c", "copy", outFile.absolutePath))
+            }
+        }
+
+        val baseDir = File(appCtx.noBackupFilesDir, YoutubeDL.baseName)
+        val ffmpegLib = File(baseDir, "packages/ffmpeg/usr/lib").absolutePath
+        return@withContext runCatching {
+            val pb = ProcessBuilder(args).redirectErrorStream(true)
+            pb.environment()["LD_LIBRARY_PATH"] = "$ffmpegLib:${binDir.absolutePath}"
+            val proc = pb.start()
+            proc.inputStream.bufferedReader().use { it.readText() }
+            val code = proc.waitFor()
+            if (code == 0 && outFile.exists() && outFile.length() > 0L) {
+                scanFileForGallery(context, outFile)
+                true to outFile
+            } else {
+                outFile.delete()
+                false to null
+            }
+        }.getOrElse {
+            false to null
+        }
+    }
+
+    data class WatchlistFeedItem(
+        val title: String,
+        val videoUrl: String,
+        val uploader: String
+    )
+
+    /**
+     * Fetches the latest uploads from a YouTube Channel, Playlist, or RSS/Media feed URL using
+     * `yt-dlp --flat-playlist --dump-json --playlist-end 12` for Kestrel's Watchlist Sync!
+     */
+    suspend fun fetchWatchlistLatestItems(
+        context: Context,
+        channelOrPlaylistUrl: String,
+        limit: Int = 10
+    ): List<WatchlistFeedItem> = withContext(Dispatchers.IO) {
+        ensureInitialized(context)
+        val out = mutableListOf<WatchlistFeedItem>()
+        runCatching {
+            val req = YoutubeDLRequest(channelOrPlaylistUrl.trim()).apply {
+                addOption("--flat-playlist")
+                addOption("--dump-json")
+                addOption("--playlist-end", limit.coerceIn(1, 25).toString())
+                addOption("--socket-timeout", "12")
+                addOption("--no-check-certificates")
+                val activeProxy = VpnProxyManager.resolveEffectiveProxyUrl(context)
+                if (activeProxy.isNotBlank()) addOption("--proxy", activeProxy)
+            }
+            val resp = YoutubeDL.getInstance().execute(req)
+            resp.out.lineSequence().forEach { line ->
+                val trimmed = line.trim()
+                if (!trimmed.startsWith("{")) return@forEach
+                val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return@forEach
+                val rawUrl = obj.optString("url").ifBlank { obj.optString("webpage_url") }
+                val id = obj.optString("id")
+                val fullUrl = when {
+                    rawUrl.startsWith("http", true) -> rawUrl
+                    id.isNotBlank() && channelOrPlaylistUrl.contains("youtube", true) -> "https://www.youtube.com/watch?v=$id"
+                    else -> ""
+                }
+                if (fullUrl.isNotBlank()) {
+                    val title = obj.optString("title").ifBlank { guessTitleFromUrl(fullUrl) }
+                    val up = obj.optString("uploader").ifBlank { obj.optString("channel") }
+                    out.add(WatchlistFeedItem(title = title, videoUrl = fullUrl, uploader = up))
+                }
+            }
+        }
+        out
     }
 
     fun formatBytes(bytes: Long): String {

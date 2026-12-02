@@ -17,8 +17,8 @@ android {
         applicationId = "io.kestrel.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 18
-        versionName = "3.3.1"
+        versionCode = 19
+        versionName = "4.0.0"
 
         ndk {
             abiFilters.add("arm64-v8a")
