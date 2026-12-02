@@ -6655,7 +6655,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
         }
         val dohStatusTv = TextView(this).apply {
-            text = "Bypass ISP DNS blocks & protect lookups over HTTPS (Cloudflare 1.1.1.1 / AdGuard / Quad9 / Mullvad)."
+            text = "Test a DNS-over-HTTPS provider. This setting does not change DNS for browser or downloads."
             textSize = 11.5f
             setTextColor(Color.parseColor("#8E9AB8"))
             setPadding(dp(2), dp(2), dp(2), dp(8))
@@ -9634,11 +9634,11 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#161004"))
             background = horizontalGradient("#F8DFAA", "#D5A853", dp(14))
             setOnClickListener {
-                if (selectedSet.isEmpty() || selectedSet.size == entries.size) {
-                    onChosen(null)
-                } else {
-                    onChosen(selectedSet.sorted().joinToString(","))
+                if (selectedSet.isEmpty()) {
+                    Toast.makeText(this@MainActivity, "Select at least one file", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
                 }
+                onChosen(if (selectedSet.size == entries.size) null else selectedSet.sorted().joinToString(","))
                 sheet.dismiss()
             }
         })
@@ -10141,7 +10141,7 @@ class MainActivity : AppCompatActivity() {
             browserWebView.clearCache(true)
             browserWebView.reload()
         }
-        Toast.makeText(this, "Burned cookies, storage & cache for $burnedHost!", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Attempted to clear cookies and storage for $burnedHost; some site data may remain.", Toast.LENGTH_SHORT).show()
     }
 
     /**
@@ -10190,7 +10190,7 @@ class MainActivity : AppCompatActivity() {
         fun refreshDropUi() {
             val running = KestrelSuiteModules.isWifiDropRunning()
             val url = KestrelSuiteModules.getWifiDropUrl()
-            badgeImg.setImageBitmap(KestrelSuiteModules.renderWifiConnectionBadgeBitmap(url, dp(170)))
+            badgeImg.visibility = View.GONE // The decorative badge is not a scannable QR code.
             urlBoxTv.text = if (running) "LIVE ON WI-FI:\n$url" else "Server Offline · Tap Start Below\n($url)"
             toggleBtn.text = if (running) "Stop Wi-Fi File Drop Server" else "Start Wi-Fi File Drop Server"
             toggleBtn.setTextColor(Color.parseColor(if (running) "#FFE4EC" else "#161004"))
@@ -10238,7 +10238,7 @@ class MainActivity : AppCompatActivity() {
                 setLeadingIcon(this, KestrelIcons.Brand.FINGERPRINT_VAULT, "#D6C6FF", 18, 7)
             })
             col.addView(TextView(this).apply {
-                text = "Files moved to Kestrel Private Vault are hidden from Android Gallery and locked behind your 4–8 digit PIN."
+                text = "Files are hidden from Gallery but are not encrypted; other apps with file access may read them. Do not use for sensitive files."
                 textSize = 12f
                 setTextColor(Color.parseColor("#9AA6C4"))
                 setPadding(0, dp(6), 0, dp(12))
@@ -10516,7 +10516,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
         })
         root.addView(TextView(this).apply {
-            text = "Export or restore all Bookmarks, Pinned Sites, Watchlists, App & VPN Settings, Queue History, Browser Tabs, and your Social Cookie Vault in a single portable file."
+            text = "Backup is unencrypted and may contain login cookies. Store and share it carefully. Some data may not be included."
             textSize = 12f
             setTextColor(Color.parseColor("#9AA6C4"))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(16) }

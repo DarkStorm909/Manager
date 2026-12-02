@@ -138,7 +138,9 @@ object KestrelSuiteModules {
                         !it.absolutePath.contains(".KestrelVault") &&
                         !it.name.endsWith(".part") &&
                         !it.name.endsWith(".ytdl") &&
-                        !it.name.endsWith(".aria2")
+                        !it.name.endsWith(".aria2") &&
+                        !it.name.endsWith(".kestrel.json", ignoreCase = true) &&
+                        !it.name.endsWith(".kestrel-backup", ignoreCase = true)
                 }
                 .sortedByDescending { it.lastModified() }
                 .toList()
@@ -339,8 +341,9 @@ object KestrelSuiteModules {
         if (!file.exists()) return null
         val destDir = vaultDirectory(baseDownloadDir)
         val dest = File(destDir, file.name)
+        if (dest.exists()) return null
         return if (file.renameTo(dest)) dest else runCatching {
-            file.copyTo(dest, overwrite = true)
+            file.copyTo(dest, overwrite = false)
             file.delete()
             dest
         }.getOrNull()
@@ -350,8 +353,9 @@ object KestrelSuiteModules {
         if (!vaultFile.exists()) return null
         val destDir = File(baseDownloadDir).apply { mkdirs() }
         val dest = File(destDir, vaultFile.name)
+        if (dest.exists()) return null
         return if (vaultFile.renameTo(dest)) dest else runCatching {
-            vaultFile.copyTo(dest, overwrite = true)
+            vaultFile.copyTo(dest, overwrite = false)
             vaultFile.delete()
             dest
         }.getOrNull()
