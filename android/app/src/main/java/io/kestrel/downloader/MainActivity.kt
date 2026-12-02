@@ -4277,6 +4277,28 @@ class MainActivity : AppCompatActivity() {
         try {
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
             val ext = file.extension.lowercase()
+            if (ext == "apk") {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                    Toast.makeText(
+                        this,
+                        "Allow 'Install unknown apps' for Kestrel, then tap Open again to install update!",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                    return
+                }
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(installIntent)
+                return
+            }
             val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
             val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
