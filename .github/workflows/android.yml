@@ -74,12 +74,15 @@ jobs:
           cat <<EOF > release_notes.md
           Kestrel Release Version: ${VER_NAME} (versionCode ${VER_CODE})
 
-          Standalone All-in-One Android APK **v${VER_NAME}** — **Persistent In-Place APK Signing Key, Bulletproof YouTube & Shorts Downloader, Fail-Safe VPN Shield, Reels/Shorts Scroll Fix, and Editorial Reader / PDF / Persistent Tabs**:
-          - **FIXED — Persistent Signing Certificate (In-Place Updates):** Signed with a dedicated persistent PKCS12 release certificate so all future Kestrel updates install directly on top of your existing app without uninstalling *(one final reinstall is required only when migrating from older ephemeral CI debug-key builds <= v3.3.0)*.
-          - **FIXED — Bulletproof YouTube & YouTube Shorts Engine:** Canonical Shorts/Live/Embed URL normalization, 3-stage multi-client extraction (`android_vr,tv,ios,web` -> `web,mweb,tv` with cookies -> automatic Nightly `yt-dlp` self-heal), 18h background Nightly updater, and live SPA URL tracking while swiping Shorts & Reels.
-          - **FIXED — Smart Fail-Safe VPN & Tunnel Shield:** Defaults to `system_vpn` (compatible out-of-the-box with Proton VPN, 1.1.1.1 WARP, WireGuard, NordVPN, etc.) and probes custom proxy ports before locking `WebView.ProxyController` so offline local proxies never break Browser searches.
-          - **FIXED — Instagram Reels & YouTube Shorts Scroll-Up Bug:** Prevents Android `SwipeRefreshLayout` from reloading the page when swiping down to the previous Reel or Short.
-          - **NEW — Browser & Management Upgrades:** Distraction-Free Reader Mode, Interactive Find-in-Page with match counter, HTML5 Video Playback Speed Booster (1x–2x), Save Webpage as Offline PDF, Persistent Browser Tabs across restarts + Reopen Closed Tab, and Saved Files Sort (`Newest`, `Largest`, `Name A–Z`).
+          Standalone Android APK **v${VER_NAME}** includes media tools, download queue improvements, browser tools, Wi-Fi file sharing, backup and restore, and DNS lookup testing.
+
+          **Important limitations**
+          - The Private Vault hides files from the gallery but does not encrypt them. Do not use it for sensitive files; other apps with file access may be able to read them.
+          - The DNS-over-HTTPS selector tests lookups only. It does not configure DNS for the browser or downloads.
+          - Backups are unencrypted and may contain login cookies. Keep them private.
+          - Wi-Fi sharing uses an access link over unencrypted HTTP; anyone with the link on the network can access the shared files.
+          - 8K and torrent downloads, Android scrolling, playback and PiP have not been validated on a device for this release.
+          - Watchlist checks are manual, and scheduled queue operation depends on the app process being available. Some v4 features remain incomplete.
 
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF
