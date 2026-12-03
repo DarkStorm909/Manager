@@ -29,6 +29,7 @@ object DownloadQueueManager {
 
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var scheduledWake: Runnable? = null
     private val loadedOnce = AtomicBoolean(false)
 
     val tasks = CopyOnWriteArrayList<DownloadTask>()
@@ -87,7 +88,7 @@ object DownloadQueueManager {
                 val o = arr.optJSONObject(i) ?: continue
                 var savedState = runCatching { DownloadState.valueOf(o.optString("state")) }
                     .getOrDefault(DownloadState.COMPLETE)
-                if (savedState in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)) {
+                if (savedState in setOf(DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)) {
                     // If the OS killed the process earlier mid-flight, mark as PAUSED with exact resume bytes preserved
                     savedState = DownloadState.PAUSED
                 }
@@ -149,8 +150,11 @@ object DownloadQueueManager {
                         liveFromStart = o.optBoolean("liveFromStart", false),
                         playlist = o.optBoolean("playlist", false),
                         playlistItemsSpec = o.optString("playlistItemsSpec").takeIf { it.isNotBlank() },
+                        selectTorrentFileIndices = o.optString("selectTorrentFileIndices").takeIf { it.isNotBlank() },
                         customHeaders = o.optString("customHeaders").takeIf { it.isNotBlank() },
                         thumbnailUrl = o.optString("thumbnailUrl").takeIf { it.isNotBlank() },
+                        priority = o.optInt("priority", 0),
+                        scheduledAfterMs = o.optLong("scheduledAfterMs", 0L),
                         state = savedState,
                         progress = reconciledPct,
                         totalBytes = totBytes,
@@ -176,7 +180,7 @@ object DownloadQueueManager {
             val arr = JSONArray()
             tasks.take(80).forEach { t ->
                 val persistedState = when (t.state) {
-                    DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED, DownloadState.PAUSED -> t.state.name
+                    DownloadState.QUEUED, DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED, DownloadState.PAUSED -> t.state.name
                     else -> DownloadState.PAUSED.name // Interrupted active downloads safely recover as PAUSED!
                 }
                 val obj = JSONObject().apply {
@@ -210,7 +214,10 @@ object DownloadQueueManager {
                     put("liveFromStart", t.liveFromStart)
                     put("playlist", t.playlist)
                     put("playlistItemsSpec", t.playlistItemsSpec ?: "")
+                    put("selectTorrentFileIndices", t.selectTorrentFileIndices ?: "")
                     put("customHeaders", t.customHeaders ?: "")
+                    put("priority", t.priority)
+                    put("scheduledAfterMs", t.scheduledAfterMs)
                     put("mirrorUrls", JSONArray(t.mirrorUrls))
                     put("extraTrackers", JSONArray(t.extraTrackers))
                     put("state", persistedState)
@@ -357,20 +364,56 @@ object DownloadQueueManager {
         syncForegroundNotification(appCtx)
     }
 
+    fun moveTaskToTopPriority(context: Context, task: DownloadTask) {
+        val appCtx = context.applicationContext
+        task.priority = 1
+        task.scheduledAfterMs = 0L // Start right away if it was scheduled
+        val idx = tasks.indexOf(task)
+        if (idx > 0) {
+            tasks.remove(task)
+            tasks.add(0, task)
+        }
+        persistTasks(appCtx)
+        notifyUi(force = true)
+        pumpQueue(appCtx)
+    }
+
     fun pumpQueue(context: Context) {
         val appCtx = context.applicationContext
         ensureLoaded(appCtx)
         val maxConc = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getInt(KEY_MAX_CONCURRENT, 3)
             .coerceIn(1, 6)
+        val now = System.currentTimeMillis()
+        var earliestWakeDelayMs = Long.MAX_VALUE
 
         synchronized(runningWorkerIds) {
+            tasks.filter { it.state == DownloadState.QUEUED && it.scheduledAfterMs > now }.forEach { sched ->
+                val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(sched.scheduledAfterMs))
+                sched.statusLine = "Scheduled for $fmt (Off-Peak Queue)"
+                val rem = sched.scheduledAfterMs - now
+                if (rem < earliestWakeDelayMs) earliestWakeDelayMs = rem
+            }
             while (runningWorkerIds.size < maxConc) {
-                val next = tasks.firstOrNull {
-                    it.state == DownloadState.QUEUED && !runningWorkerIds.contains(it.id)
-                } ?: break
+                val next = tasks
+                    .filter {
+                        it.state == DownloadState.QUEUED &&
+                            !runningWorkerIds.contains(it.id) &&
+                            it.scheduledAfterMs <= now
+                    }
+                    .maxByOrNull { it.priority }
+                    ?: break
                 runningWorkerIds.add(next.id)
                 launchWorker(appCtx, next)
+            }
+        }
+        synchronized(mainHandler) {
+            scheduledWake?.let { mainHandler.removeCallbacks(it) }
+            scheduledWake = null
+            if (earliestWakeDelayMs < Long.MAX_VALUE) {
+                val wake = Runnable { pumpQueue(appCtx) }
+                scheduledWake = wake
+                mainHandler.postDelayed(wake, earliestWakeDelayMs.coerceIn(1_000L, 60_000L))
             }
         }
         syncForegroundNotification(appCtx)
