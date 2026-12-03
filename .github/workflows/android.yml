@@ -33,7 +33,7 @@ jobs:
       - name: Build Release APK
         working-directory: android
         run: |
-          if ! gradle assembleRelease --no-daemon > build_log.txt 2>&1; then
+          if ! gradle testDebugUnitTest assembleRelease --no-daemon > build_log.txt 2>&1; then
             ERR=$(grep -E "e: |FAILURE|What went wrong|Exception" -A 4 build_log.txt | head -n 25 | tr '\n' ' ')
             echo "::error title=Gradle Build Error::$ERR"
             cat build_log.txt

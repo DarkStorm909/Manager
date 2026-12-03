@@ -29,6 +29,7 @@ object DownloadQueueManager {
 
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var scheduledWake: Runnable? = null
     private val loadedOnce = AtomicBoolean(false)
 
     val tasks = CopyOnWriteArrayList<DownloadTask>()
@@ -87,7 +88,7 @@ object DownloadQueueManager {
                 val o = arr.optJSONObject(i) ?: continue
                 var savedState = runCatching { DownloadState.valueOf(o.optString("state")) }
                     .getOrDefault(DownloadState.COMPLETE)
-                if (savedState in setOf(DownloadState.QUEUED, DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)) {
+                if (savedState in setOf(DownloadState.FETCHING, DownloadState.DOWNLOADING, DownloadState.MERGING)) {
                     // If the OS killed the process earlier mid-flight, mark as PAUSED with exact resume bytes preserved
                     savedState = DownloadState.PAUSED
                 }
@@ -154,11 +155,7 @@ object DownloadQueueManager {
                         thumbnailUrl = o.optString("thumbnailUrl").takeIf { it.isNotBlank() },
                         priority = o.optInt("priority", 0),
                         scheduledAfterMs = o.optLong("scheduledAfterMs", 0L),
-                        state = if (o.optLong("scheduledAfterMs", 0L) > System.currentTimeMillis() && savedState == DownloadState.PAUSED) {
-                            DownloadState.QUEUED
-                        } else {
-                            savedState
-                        },
+                        state = savedState,
                         progress = reconciledPct,
                         totalBytes = totBytes,
                         downloadedBytes = dlBytes,
@@ -183,7 +180,7 @@ object DownloadQueueManager {
             val arr = JSONArray()
             tasks.take(80).forEach { t ->
                 val persistedState = when (t.state) {
-                    DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED, DownloadState.PAUSED -> t.state.name
+                    DownloadState.QUEUED, DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED, DownloadState.PAUSED -> t.state.name
                     else -> DownloadState.PAUSED.name // Interrupted active downloads safely recover as PAUSED!
                 }
                 val obj = JSONObject().apply {
@@ -410,9 +407,14 @@ object DownloadQueueManager {
                 launchWorker(appCtx, next)
             }
         }
-        if (earliestWakeDelayMs < Long.MAX_VALUE) {
-            val delay = earliestWakeDelayMs.coerceIn(5_000L, 60_000L)
-            mainHandler.postDelayed({ pumpQueue(appCtx) }, delay)
+        synchronized(mainHandler) {
+            scheduledWake?.let { mainHandler.removeCallbacks(it) }
+            scheduledWake = null
+            if (earliestWakeDelayMs < Long.MAX_VALUE) {
+                val wake = Runnable { pumpQueue(appCtx) }
+                scheduledWake = wake
+                mainHandler.postDelayed(wake, earliestWakeDelayMs.coerceIn(1_000L, 60_000L))
+            }
         }
         syncForegroundNotification(appCtx)
     }

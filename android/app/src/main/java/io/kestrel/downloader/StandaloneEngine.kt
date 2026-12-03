@@ -1369,7 +1369,11 @@ object StandaloneEngine {
                     val mediaSubTask = task.copy(
                         url = embeddedMediaUrl,
                         refererUrl = task.refererUrl ?: task.url,
-                        customCookies = effectiveCookies
+                        customCookies = if (runCatching { URL(embeddedMediaUrl).host.equals(URL(task.url).host, ignoreCase = true) }.getOrDefault(false)) {
+                            effectiveCookies
+                        } else {
+                            runCatching { CookieManager.getInstance().getCookie(embeddedMediaUrl) }.getOrNull()
+                        }
                     )
                     if (tryDirectHttpDownload(context, mediaSubTask, targetDir, cancelFlag, pauseFlag) { sub ->
                             task.progress = sub.progress
@@ -2493,47 +2497,7 @@ object StandaloneEngine {
         }.getOrDefault(false)
     }
 
-    private fun looksLikeHtmlFile(file: File): Boolean {
-        if (!file.exists() || !file.isFile) return false
-        val ext = file.name.removeSuffix(".part").substringAfterLast('.', "").lowercase()
-        if (ext == "html" || ext == "htm") return false // Legitimate HTML file
-        return runCatching {
-            val buf = ByteArray(1024)
-            val n = file.inputStream().use { it.read(buf) }
-            if (n <= 0) return@runCatching false
-            // Drop any UTF-8 BOM and leading whitespace
-            val s = String(buf, 0, n, Charsets.UTF_8)
-                .removePrefix("\uFEFF")
-                .trimStart()
-                .lowercase()
-            val htmlText = s.startsWith("<!doctype html") ||
-                s.startsWith("<html") ||
-                (s.startsWith("<!--") && s.contains("<html")) ||
-                (file.length() < 512_000L && (s.contains("<head>") && s.contains("<body") || s.contains("just a moment...") && s.contains("cloudflare")))
-            if (htmlText) return@runCatching true
-
-            // Binary magic-byte guard for photos & archives: reject plain-text/JSON error payloads disguised as .jpg/.png/.gif/.webp/.pdf/.zip!
-            if (ext in setOf("jpg", "jpeg", "png", "gif", "webp", "pdf", "zip", "apk")) {
-                val b0 = buf[0].toInt() and 0xFF
-                val b1 = if (n > 1) buf[1].toInt() and 0xFF else 0
-                val b2 = if (n > 2) buf[2].toInt() and 0xFF else 0
-                val b3 = if (n > 3) buf[3].toInt() and 0xFF else 0
-                val validMagic = when (ext) {
-                    "jpg", "jpeg" -> b0 == 0xFF && b1 == 0xD8
-                    "png" -> b0 == 0x89 && b1 == 0x50 && b2 == 0x4E && b3 == 0x47
-                    "gif" -> b0 == 0x47 && b1 == 0x49 && b2 == 0x46
-                    "webp" -> b0 == 0x52 && b1 == 0x49 && b2 == 0x46 && b3 == 0x46
-                    "pdf" -> b0 == 0x25 && b1 == 0x50 && b2 == 0x44 && b3 == 0x46
-                    "zip", "apk" -> b0 == 0x50 && b1 == 0x4B
-                    else -> true
-                }
-                if (!validMagic && (s.startsWith("{") || s.startsWith("<") || s.contains("access denied") || s.contains("forbidden"))) {
-                    return@runCatching true
-                }
-            }
-            false
-        }.getOrDefault(false)
-    }
+    private fun looksLikeHtmlFile(file: File): Boolean = DownloadPayloadValidator.isInvalid(file)
 
     private fun tryDirectHttpDownload(
         context: Context,
@@ -2617,12 +2581,15 @@ object StandaloneEngine {
 
             // Handle 416 Range Not Satisfiable (already fully downloaded in .part)
             if (code == 416 && existingPart != null && existingPart.exists() && existingPart.length() > 0L) {
-                if (looksLikeHtmlFile(existingPart)) {
-                    existingPart.delete()
+                // A 416 alone does not prove the partial file is complete. The server must
+                // report the exact representation length and it must match our local bytes.
+                val remoteSize = Regex("""bytes\s+\*/(\d+)""", RegexOption.IGNORE_CASE)
+                    .matchEntire(conn.getHeaderField("Content-Range")?.trim().orEmpty())
+                    ?.groupValues?.get(1)?.toLongOrNull()
+                if (remoteSize == null || remoteSize != existingPart.length() || looksLikeHtmlFile(existingPart)) {
                     return false
                 }
-                if (finalFile.exists()) finalFile.delete()
-                existingPart.renameTo(finalFile)
+                if (finalFile.exists() || !existingPart.renameTo(finalFile)) return false
                 task.outputPath = finalFile.absolutePath
                 task.title = finalFile.name
                 task.totalBytes = finalFile.length()
@@ -2947,7 +2914,16 @@ object StandaloneEngine {
                 conn.disconnect()
                 return@runCatching null
             }
-            val html = conn.inputStream.bufferedReader().use { it.readText().take(220_000) }
+            val html = conn.inputStream.bufferedReader().use { reader ->
+                val chars = CharArray(220_000)
+                var count = 0
+                while (count < chars.size) {
+                    val n = reader.read(chars, count, chars.size - count)
+                    if (n <= 0) break
+                    count += n
+                }
+                String(chars, 0, count)
+            }
             conn.disconnect()
 
             fun resolveRel(raw: String): String {
@@ -2972,7 +2948,10 @@ object StandaloneEngine {
                 val m = re.find(html)?.groupValues?.getOrNull(1)
                 if (!m.isNullOrBlank()) {
                     val candidate = resolveRel(m)
-                    if (!checkIfUrlReturnsHtml(candidate, pageUrl, customCookies)) {
+                    val parsed = runCatching { URL(candidate) }.getOrNull() ?: continue
+                    if (parsed.protocol !in listOf("http", "https")) continue
+                    val candidateCookies = if (parsed.host.equals(URL(pageUrl).host, ignoreCase = true)) customCookies else null
+                    if (!checkIfUrlReturnsHtml(candidate, pageUrl, candidateCookies)) {
                         return@runCatching candidate
                     }
                 }

@@ -10022,7 +10022,6 @@ class MainActivity : AppCompatActivity() {
                         return@setOnClickListener
                     }
                     val pageRef = currentBrowserPageUrl
-                    val cookies = CookieManager.getInstance().getCookie(pageRef)
                     val dir = getSavedDownloadDir()
                     selectedUrls.forEachIndexed { i, u ->
                         enqueueStandaloneDownload(
@@ -10033,7 +10032,7 @@ class MainActivity : AppCompatActivity() {
                             audioOnly = false,
                             downloadDir = dir,
                             refererUrl = pageRef,
-                            customCookies = cookies
+                            customCookies = CookieManager.getInstance().getCookie(u)
                         )
                     }
                     sheet.dismiss()

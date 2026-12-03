@@ -43,6 +43,7 @@ object KestrelSuiteModules {
     private val serverRunning = AtomicBoolean(false)
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var activePort: Int = 8888
+    @Volatile private var accessToken: String = ""
     @Volatile private var servedRootDir: File? = null
     private val serverPool = Executors.newCachedThreadPool()
 
@@ -77,7 +78,7 @@ object KestrelSuiteModules {
         }.getOrDefault("127.0.0.1")
     }
 
-    fun getWifiDropUrl(): String = "http://${getLocalWifiIpAddress()}:$activePort"
+    fun getWifiDropUrl(): String = "http://${getLocalWifiIpAddress()}:$activePort/$accessToken/"
 
     fun startWifiDropServer(rootDir: File, preferredPort: Int = 8888): Pair<Boolean, String> {
         if (serverRunning.get()) {
@@ -90,6 +91,8 @@ object KestrelSuiteModules {
             val sock = runCatching { ServerSocket(preferredPort) }
                 .getOrElse { ServerSocket(0) }
             activePort = sock.localPort
+            val tokenBytes = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) }
+            accessToken = tokenBytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
             serverSocket = sock
             serverRunning.set(true)
 
@@ -119,7 +122,14 @@ object KestrelSuiteModules {
             val reqLine = reader.readLine() ?: return
             val parts = reqLine.split(" ")
             if (parts.size < 2) return
-            val rawPath = parts[1]
+            val requestPath = parts[1].substringBefore('?')
+            val prefix = "/$accessToken/"
+            if (accessToken.isEmpty() || !requestPath.startsWith(prefix) || parts[0] != "GET") {
+                val response = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                sock.getOutputStream().write(response.toByteArray(Charsets.US_ASCII))
+                return
+            }
+            val rawPath = "/" + requestPath.removePrefix(prefix)
             var rangeHeader = ""
             while (true) {
                 val hdr = reader.readLine() ?: break
@@ -159,15 +169,36 @@ object KestrelSuiteModules {
                 val totalLen = target.length()
                 val mime = guessMime(target.extension)
                 var startByte = 0L
-                if (rangeHeader.startsWith("bytes=")) {
-                    startByte = rangeHeader.removePrefix("bytes=").substringBefore("-").toLongOrNull()?.coerceIn(0L, (totalLen - 1).coerceAtLeast(0L)) ?: 0L
+                var endByte = totalLen - 1
+                val hasRange = rangeHeader.isNotBlank()
+                if (hasRange) {
+                    val match = Regex("bytes=(\\d*)-(\\d*)", RegexOption.IGNORE_CASE).matchEntire(rangeHeader)
+                    val first = match?.groupValues?.get(1).orEmpty()
+                    val last = match?.groupValues?.get(2).orEmpty()
+                    if (match == null || (first.isEmpty() && last.isEmpty()) || totalLen == 0L) {
+                        out.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$totalLen\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                        out.flush()
+                        return
+                    }
+                    if (first.isEmpty()) {
+                        val suffix = last.toLongOrNull() ?: 0L
+                        startByte = (totalLen - suffix).coerceAtLeast(0L)
+                    } else {
+                        startByte = first.toLongOrNull() ?: totalLen
+                        if (last.isNotEmpty()) endByte = (last.toLongOrNull() ?: -1L).coerceAtMost(totalLen - 1)
+                    }
+                    if (startByte >= totalLen || startByte > endByte) {
+                        out.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$totalLen\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                        out.flush()
+                        return
+                    }
                 }
-                val sendLen = (totalLen - startByte).coerceAtLeast(0L)
+                val sendLen = (endByte - startByte + 1).coerceAtLeast(0L)
                 val safeDisp = target.name.replace("\"", "_")
                 val headers = buildString {
-                    if (startByte > 0L) {
+                    if (hasRange) {
                         append("HTTP/1.1 206 Partial Content\r\n")
-                        append("Content-Range: bytes $startByte-${totalLen - 1}/$totalLen\r\n")
+                        append("Content-Range: bytes $startByte-$endByte/$totalLen\r\n")
                     } else {
                         append("HTTP/1.1 200 OK\r\n")
                     }
@@ -179,12 +210,14 @@ object KestrelSuiteModules {
                 }
                 out.write(headers.toByteArray())
                 target.inputStream().use { fis ->
-                    if (startByte > 0L) fis.skip(startByte)
+                    fis.channel.position(startByte)
                     val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = fis.read(buf)
+                    var remaining = sendLen
+                    while (remaining > 0) {
+                        val n = fis.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
                         if (n <= 0) break
                         out.write(buf, 0, n)
+                        remaining -= n
                     }
                 }
                 out.flush()
@@ -201,7 +234,7 @@ object KestrelSuiteModules {
                     """
                     <div class="item">
                       <div class="meta"><b>$safeName</b><span>$sz · ${f.extension.uppercase()}</span></div>
-                      <a class="dl" href="/dl/$i" download>Download / Stream</a>
+                      <a class="dl" href="dl/$i" download>Download / Stream</a>
                     </div>
                     """.trimIndent()
                 }.joinToString("\n")
