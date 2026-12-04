@@ -1,11 +1,15 @@
 <resources>
+    <!-- Kestrel 2.0 "Crimson Atelier" — obsidian ground, scarlet accent,
+         champagne gold for hairlines and emphasis. Matches app.css. -->
     <style name="Theme.Kestrel" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="colorPrimary">#84E6D0</item>
-        <item name="colorPrimaryVariant">#3F8F80</item>
-        <item name="colorOnPrimary">#08201C</item>
-        <item name="colorSecondary">#7CC4F5</item>
-        <item name="android:statusBarColor">#0A0B11</item>
-        <item name="android:navigationBarColor">#0E1017</item>
-        <item name="android:windowBackground">#0A0B11</item>
+        <item name="colorPrimary">#FF2E4C</item>
+        <item name="colorPrimaryVariant">#C1122F</item>
+        <item name="colorOnPrimary">#FFF4F2</item>
+        <item name="colorSecondary">#E9C46A</item>
+        <item name="android:statusBarColor">#070506</item>
+        <item name="android:navigationBarColor">#070506</item>
+        <item name="android:windowBackground">#070506</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>

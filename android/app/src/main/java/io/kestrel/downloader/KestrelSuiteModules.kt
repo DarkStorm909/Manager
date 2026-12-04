@@ -226,7 +226,7 @@ object KestrelSuiteModules {
 
             // Serve luxury dark Kestrel Wi-Fi Drop Web Portal
             val rowsHtml = if (allFiles.isEmpty()) {
-                "<div style='padding:28px;color:#8E9AB8;text-align:center'>No finished files in Kestrel Saved Files yet.</div>"
+                "<div style='padding:28px;color:#BFAE87;text-align:center'>No finished files in Kestrel Saved Files yet.</div>"
             } else {
                 allFiles.mapIndexed { i, f ->
                     val safeName = f.name.replace("<", "&lt;").replace(">", "&gt;")
@@ -245,14 +245,14 @@ object KestrelSuiteModules {
                 <title>Kestrel Wi-Fi File Drop</title>
                 <style>
                   *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif}
-                  body{margin:0;background:#070B14;color:#F4F7FF;padding:24px 16px}
+                  body{margin:0;background:#100B09;color:#F6E9CA;padding:24px 16px}
                   .wrap{max-width:760px;margin:0 auto}
                   h1{font-family:Georgia,serif;color:#FBE6B7;margin:0 0 6px;font-size:24px}
-                  p{color:#9AA6C4;font-size:13px;margin:0 0 18px}
-                  .item{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#121A2D;border:1px solid rgba(230,195,122,.28);border-radius:14px;padding:13px 15px;margin-bottom:9px}
+                  p{color:#C7B997;font-size:13px;margin:0 0 18px}
+                  .item{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#251A16;border:1px solid rgba(230,195,122,.28);border-radius:14px;padding:13px 15px;margin-bottom:9px}
                   .meta{display:flex;flex-direction:column;gap:4px;overflow:hidden}
                   .meta b{font-size:14px;word-break:break-word}
-                  .meta span{font-size:11.5px;color:#84E6D0}
+                  .meta span{font-size:11.5px;color:#BE273D}
                   .dl{background:linear-gradient(90deg,#F8DFAA,#D5A853);color:#161004;text-decoration:none;font-weight:700;font-size:12.5px;padding:9px 15px;border-radius:10px;white-space:nowrap}
                 </style></head>
                 <body><div class="wrap">
@@ -293,7 +293,7 @@ object KestrelSuiteModules {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = Color.parseColor("#0D1322")
+        p.color = Color.parseColor("#1C1310")
         c.drawRoundRect(RectF(0f, 0f, sizePx.toFloat(), sizePx.toFloat()), 36f, 36f, p)
 
         val cells = 21
@@ -309,7 +309,7 @@ object KestrelSuiteModules {
             val span = 6 * cellSz
             c.drawRoundRect(RectF(left, top, left + span, top + span), cellSz, cellSz, p)
             p.style = Paint.Style.FILL
-            p.color = Color.parseColor("#7BE5D2")
+            p.color = Color.parseColor("#BB253B")
             c.drawRoundRect(
                 RectF(left + cellSz * 1.6f, top + cellSz * 1.6f, left + cellSz * 4.4f, top + cellSz * 4.4f),
                 cellSz * 0.5f, cellSz * 0.5f, p
@@ -327,7 +327,7 @@ object KestrelSuiteModules {
                 if (inFinder) continue
                 val h = (hashBytes[(r * cells + col) % hashBytes.size].toInt() xor (r * 31 + col * 17)) and 0xFF
                 if (h % 2 == 0) {
-                    p.color = if ((r + col) % 3 == 0) Color.parseColor("#7BE5D2") else Color.parseColor("#F3D393")
+                    p.color = if ((r + col) % 3 == 0) Color.parseColor("#BB253B") else Color.parseColor("#F3D393")
                     val x = pad + col * cellSz + cellSz * 0.14f
                     val y = pad + r * cellSz + cellSz * 0.14f
                     c.drawRoundRect(RectF(x, y, x + cellSz * 0.72f, y + cellSz * 0.72f), 4f, 4f, p)
@@ -495,7 +495,7 @@ object KestrelSuiteModules {
                   if (bg === 'rgb(255, 255, 255)' || bg === 'rgba(0, 0, 0, 0)') {
                     var dk = document.createElement('style');
                     dk.id = '__kestrel_amoled_css';
-                    dk.textContent = 'html, body { background:#0D121F !important; color:#E5ECFC !important; } a { color:#8ED0FF !important; }';
+                    dk.textContent = 'html, body { background:#1A120F !important; color:#F6E9CA !important; } a { color:#EFD79E !important; }';
                     (document.head || document.documentElement).appendChild(dk);
                   }
                 }

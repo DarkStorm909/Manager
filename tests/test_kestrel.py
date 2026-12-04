@@ -1120,3 +1120,49 @@ def test_service_worker_cache_is_versioned(client):
     """A stale cache would keep serving the old icon after a rebuild."""
     sw = client.get("/sw.js").text
     assert "kestrel-shell-v2" in sw
+
+
+# --- Android app palette contract -------------------------------------------
+# The web UI and the native app are separate codebases. The web rewrite did not
+# touch android/, which is how "Kestrel 2.0" once shipped as the old teal app
+# with only a new icon. These tests make that failure mode impossible to repeat.
+
+ANDROID_SRC = Path(__file__).resolve().parents[1] / "android/app/src/main"
+
+
+def test_android_app_uses_the_crimson_atelier_palette():
+    """The native app must carry the same brand colours as the web UI."""
+    icons = (ANDROID_SRC / "java/io/kestrel/downloader/KestrelIcons.kt").read_text()
+    assert '"#FF2E4C"' in icons, "crimson accent missing from the Android palette"
+    assert '"#E9C46A"' in icons, "champagne gold missing from the Android palette"
+    assert '"#070506"' in icons, "obsidian ground missing from the Android palette"
+
+
+def test_android_theme_xml_is_branded():
+    themes = (ANDROID_SRC / "res/values/themes.xml").read_text()
+    assert "#FF2E4C" in themes, "colorPrimary is not the crimson accent"
+    assert "#070506" in themes, "status/navigation bar is not obsidian"
+    # The old teal must not linger in the theme.
+    assert "#84E6D0" not in themes.upper()
+
+
+def test_android_has_no_legacy_teal_or_navy_surviving():
+    """A single stale teal surface reads as a half-finished reskin."""
+    legacy = {"84E6D0", "9AF5E1", "7BE5D2", "05070D", "0C111E", "131B2E", "182238"}
+    offenders = []
+    for kt in (ANDROID_SRC / "java/io/kestrel/downloader").glob("*.kt"):
+        text = kt.read_text()
+        for dead in legacy:
+            if f"#{dead}" in text.upper():
+                offenders.append(f"{kt.name}: #{dead}")
+    assert not offenders, "legacy teal/navy colours remain: " + ", ".join(offenders)
+
+
+def test_android_brand_icons_keep_their_official_hues():
+    """Tinting YouTube or Instagram to scarlet reads as a broken asset."""
+    icons = (ANDROID_SRC / "java/io/kestrel/downloader/KestrelIcons.kt").read_text()
+    # Anchor on the definition: the doc comment above it also mentions the name.
+    block = icons.split("private fun brandBgColors")[1].split("else ->")[0]
+    # Google blue and Facebook blue must survive untouched by the reskin.
+    assert "#4285F4" in block, "Google mark recoloured away from brand blue"
+    assert "#1877F2" in block, "Facebook mark recoloured away from brand blue"
