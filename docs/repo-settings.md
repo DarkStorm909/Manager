@@ -42,7 +42,7 @@ discovery. A repo with zero topics is nearly invisible to search.
 Same panel → **Website**:
 
 ```
-https://github.com/DarkStorm909/Kestrel-2.0/releases/latest
+https://github.com/DarkStorm909/Kestrel-Releases/releases/latest
 ```
 
 ## 4. Social preview
@@ -78,7 +78,7 @@ After applying, check while **logged out / in a private window**:
 
 1. `https://github.com/DarkStorm909/Kestrel-2.0` — description, topics and hero
    image visible, README renders.
-2. `https://github.com/DarkStorm909/Kestrel-2.0/releases/latest` — the APK
+2. `https://github.com/DarkStorm909/Kestrel-Releases/releases/latest` — the APK
    download button is reachable without signing in.
 3. Paste the repo URL into a chat app — the social card should appear.
 

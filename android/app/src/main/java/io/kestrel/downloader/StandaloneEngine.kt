@@ -2845,12 +2845,15 @@ object StandaloneEngine {
     }
 
     /**
-     * Checks GitHub Releases for a newer Kestrel Android APK, parses the published release version
-     * from release title/notes, and compares it against the installed `installedVersion`!
+     * Checks the public Kestrel-Releases repo for a newer APK, parses the published version
+     * from the release title/notes, and compares it against the installed `installedVersion`.
      */
     suspend fun checkLatestReleaseApk(installedVersion: String = BuildConfig.VERSION_NAME): ReleaseUpdateInfo? = withContext(Dispatchers.IO) {
         runCatching {
-            val conn = (URL("https://api.github.com/repos/DarkStorm909/Kestrel/releases/tags/latest-android")
+            // The source repo is private; APKs are published publicly from
+            // Kestrel-Releases. Using /releases/latest (rather than a fixed tag)
+            // means the tag name can change without breaking update checks.
+            val conn = (URL("https://api.github.com/repos/DarkStorm909/Kestrel-Releases/releases/latest")
                 .openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 8000
