@@ -6,7 +6,7 @@ connections, live progress, and no hosting limits.
 
 [![MIT License](https://img.shields.io/badge/license-MIT-ff2e4c.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-ff2e4c.svg)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-94%20passed-ff2e4c.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-99%20passed-ff2e4c.svg)](tests/)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Android-ff2e4c.svg)](#install)
 [![Android APK](https://img.shields.io/badge/Android-APK%20download-ff2e4c.svg)](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest)
 
@@ -245,7 +245,7 @@ and the relevant log line are the most useful thing you can send.
 
 ```bash
 pip install -e ".[dev]"
-pytest -q          # 94 tests, no network or API keys required
+pytest -q          # 99 tests, no network or API keys required
 ```
 
 Run `./run.sh` for the normal workflow; it creates the virtualenv and installs
