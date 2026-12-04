@@ -1002,3 +1002,86 @@ def test_settings_supports_up_to_32_parallel_connections(client):
 
 
 
+
+
+# --------------------------------------------------------------------------- #
+# UI contract
+#
+# The whole app is one HTML file plus a stylesheet and a script. These tests
+# exist because a UI rewrite silently breaking a DOM id or an icon reference is
+# invisible to the API tests, and the page would just look blank.
+# --------------------------------------------------------------------------- #
+import re as _re
+from pathlib import Path as _Path
+
+_STATIC = _Path(__file__).resolve().parent.parent / "kestrel" / "static"
+
+
+def _read(name: str) -> str:
+    return (_STATIC / name).read_text(encoding="utf-8")
+
+
+def test_ui_assets_are_served(client):
+    for name, ctype in (("app.css", "text/css"), ("app.js", "javascript")):
+        r = client.get(f"/static/{name}")
+        assert r.status_code == 200, f"{name} not served"
+        assert ctype in r.headers["content-type"]
+
+
+def test_ui_icon_references_all_resolve():
+    """Every <use href="#i-..."> must have a matching sprite definition."""
+    html = _read("index.html")
+    js = _read("app.js")
+    defined = set(_re.findall(r'<g id="(i-[a-z-]+)"', html))
+    referenced = set(_re.findall(r'href="#(i-[a-z-]+)"', html))
+    referenced |= set(_re.findall(r'"(i-[a-z-]+)"', js))
+    assert defined, "no icon sprite found"
+    assert not referenced - defined, f"undefined icons: {sorted(referenced - defined)}"
+
+
+def test_ui_element_ids_used_by_script_exist():
+    """Every $("#id") in app.js must exist in index.html."""
+    html = _read("index.html")
+    js = _read("app.js")
+    html_ids = set(_re.findall(r'id="([^"]+)"', html))
+    js_ids = set(_re.findall(r'\$\("#([A-Za-z0-9_-]+)"\)', js))
+    assert js_ids, "script queries no ids; selector format changed?"
+    missing = js_ids - html_ids
+    assert not missing, f"script queries ids that do not exist: {sorted(missing)}"
+
+
+def test_ui_script_syntax_is_balanced():
+    """Cheap guard: unbalanced template literals or braces mean a broken file."""
+    js = _read("app.js")
+    assert js.count("`") % 2 == 0, "unbalanced backticks in app.js"
+    assert js.count("{") == js.count("}"), "unbalanced braces in app.js"
+    assert js.count("(") == js.count(")"), "unbalanced parentheses in app.js"
+
+
+def test_ui_boots_only_once():
+    """A double DOMContentLoaded must not wire every listener twice."""
+    js = _read("app.js")
+    assert "if (booted) return;" in js
+    assert "document.readyState" in js
+
+
+def test_ui_confirms_before_downloading(client):
+    """The add flow must go through a confirmation sheet, not straight to a job."""
+    html = client.get("/").text
+    js = _read("app.js")
+    assert 'id="confirmModal"' in html
+    assert "startConfirm(" in js
+    assert "/api/probe" in js
+
+
+def test_ui_file_library_uses_the_files_api(client):
+    js = _read("app.js")
+    assert "/api/files" in js
+    assert "/api/files/raw" in js
+
+
+def test_reveal_accepts_get_as_well_as_post(client):
+    """The UI links to /api/reveal; both verbs must be routed."""
+    routes = client.get("/openapi.json").json()["paths"]
+    assert "get" in routes["/api/reveal"]
+    assert "post" in routes["/api/reveal"]

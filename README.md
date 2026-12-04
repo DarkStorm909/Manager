@@ -6,7 +6,7 @@ connections, live progress, and no hosting limits.
 
 [![MIT License](https://img.shields.io/badge/license-MIT-0e937c.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-0e937c.svg)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-86%20passed-0e937c.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-94%20passed-0e937c.svg)](tests/)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Android-0e937c.svg)](#install)
 [![Android APK](https://img.shields.io/badge/Android-APK%20download-0e937c.svg)](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest)
 
@@ -14,6 +14,15 @@ connections, live progress, and no hosting limits.
 
 **[Download the Android APK](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest)**
 &nbsp;·&nbsp; **[Run it on your computer](#install)** &nbsp;·&nbsp; [How it works](#architecture)
+
+### The new interface
+
+Two themes, one codebase, no build step. The UI is `index.html` + `app.css` +
+`app.js` — around 2,000 lines that a browser can read directly, driven by a
+WebSocket so progress bars move without polling.
+
+![Kestrel dark theme](docs/ui-dark.png)
+![Kestrel light theme](docs/ui-light.png)
 
 ## Two ways to run it
 
@@ -161,13 +170,22 @@ Wi-Fi. Stop Kestrel when you're done.
 
 ```
 kestrel/
-  config.py    settings, tool discovery
-  queue.py     job model; aria2 RPC + yt-dlp subprocess; state machine
-  store.py     SQLite persistence (WAL) for jobs and settings
-  server.py    FastAPI routes, security guard, WebSocket fan-out
-  static/      the entire UI (one file, no build step)
-tests/         offline test suite, no network required
+  config.py        settings, tool discovery
+  queue.py         job model; aria2 RPC + yt-dlp subprocess; state machine
+  store.py         SQLite persistence (WAL) for jobs and settings
+  server.py        FastAPI routes, security guard, WebSocket fan-out
+  static/
+    index.html     the shell: nav, composer, sheets
+    app.css        design tokens, dark + light themes
+    app.js         WebSocket state, rendering, actions
+tests/             offline test suite, no network required
 ```
+
+The UI deliberately has **no framework and no build step**. It is three files a
+browser reads directly, which means `git clone && ./run.sh` never needs npm, and
+the whole front end can be read end to end in one sitting. State arrives as a
+snapshot over `/ws` once a second; every action posts to `/api` with the
+`x-kestrel` header the server requires.
 
 Three decisions worth knowing:
 
@@ -220,7 +238,7 @@ and the relevant log line are the most useful thing you can send.
 
 ```bash
 pip install -e ".[dev]"
-pytest -q          # 86 tests, no network or API keys required
+pytest -q          # 94 tests, no network or API keys required
 ```
 
 Run `./run.sh` for the normal workflow; it creates the virtualenv and installs

@@ -278,7 +278,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     store.close()
 
 
-app = FastAPI(title="Kestrel", version="1.0", lifespan=lifespan)
+app = FastAPI(title="Kestrel", version="2.0.0", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -698,9 +698,14 @@ def _writable(path: Path) -> bool:
         return False
 
 
+@app.get("/api/reveal")
 @app.post("/api/reveal")
 async def reveal(request: Request, path: str | None = None) -> dict[str, Any]:
-    """Open the file manager at a path. Local-only convenience."""
+    """Open the file manager at a path. Local-only convenience.
+
+    GET is accepted so the UI can link to it, but it still goes through the
+    same Host/Origin guard, so a remote page cannot trigger it.
+    """
     guard(request)
     target = in_download_dir(path) if path else settings.download_dir
     system = platform.system()
