@@ -1011,10 +1011,7 @@ def test_settings_supports_up_to_32_parallel_connections(client):
 # exist because a UI rewrite silently breaking a DOM id or an icon reference is
 # invisible to the API tests, and the page would just look blank.
 # --------------------------------------------------------------------------- #
-import re as _re
-from pathlib import Path as _Path
-
-_STATIC = _Path(__file__).resolve().parent.parent / "kestrel" / "static"
+_STATIC = Path(__file__).resolve().parent.parent / "kestrel" / "static"
 
 
 def _read(name: str) -> str:
@@ -1032,9 +1029,9 @@ def test_ui_icon_references_all_resolve():
     """Every <use href="#i-..."> must have a matching sprite definition."""
     html = _read("index.html")
     js = _read("app.js")
-    defined = set(_re.findall(r'<g id="(i-[a-z-]+)"', html))
-    referenced = set(_re.findall(r'href="#(i-[a-z-]+)"', html))
-    referenced |= set(_re.findall(r'"(i-[a-z-]+)"', js))
+    defined = set(re.findall(r'<g id="(i-[a-z-]+)"', html))
+    referenced = set(re.findall(r'href="#(i-[a-z-]+)"', html))
+    referenced |= set(re.findall(r'"(i-[a-z-]+)"', js))
     assert defined, "no icon sprite found"
     assert not referenced - defined, f"undefined icons: {sorted(referenced - defined)}"
 
@@ -1043,8 +1040,8 @@ def test_ui_element_ids_used_by_script_exist():
     """Every $("#id") in app.js must exist in index.html."""
     html = _read("index.html")
     js = _read("app.js")
-    html_ids = set(_re.findall(r'id="([^"]+)"', html))
-    js_ids = set(_re.findall(r'\$\("#([A-Za-z0-9_-]+)"\)', js))
+    html_ids = set(re.findall(r'id="([^"]+)"', html))
+    js_ids = set(re.findall(r'\$\("#([A-Za-z0-9_-]+)"\)', js))
     assert js_ids, "script queries no ids; selector format changed?"
     missing = js_ids - html_ids
     assert not missing, f"script queries ids that do not exist: {sorted(missing)}"
