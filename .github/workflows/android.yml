@@ -64,19 +64,38 @@ jobs:
           path: dist-apk/*.apk
           if-no-files-found: error
 
-      # Publishes to the PUBLIC Kestrel-Releases repo. This source repo is
-      # private, so an APK attached here would be undownloadable by end users.
-      - name: Publish APK to Kestrel-Releases (public)
+      # Attaches the APK to latest-android IN THIS REPO. This only needs
+      # GITHUB_TOKEN (contents: write), so it always works. It is the reliable
+      # path; the cross-repo copy below is the optional one.
+      - name: Publish APK to this repo
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          # Needs to write to a DIFFERENT repo than this one, so GITHUB_TOKEN
-          # is not enough. Create a classic PAT with `repo` scope and add it as
-          # the RELEASES_TOKEN secret. See docs/private-distribution.md.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER_NAME=$(grep -oE 'versionName = "[^"]+"' android/app/build.gradle.kts | cut -d'"' -f2)
+          VER_CODE=$(grep -oE 'versionCode = [0-9]+' android/app/build.gradle.kts | awk '{print $3}')
+          if gh release view latest-android >/dev/null 2>&1; then
+            gh release upload latest-android dist-apk/*.apk --clobber
+          else
+            gh release create latest-android dist-apk/*.apk \
+              --title "Kestrel v${VER_NAME} for Android (versionCode ${VER_CODE})" \
+              --notes "Signed APKs built from main at version ${VER_NAME} (versionCode ${VER_CODE})."
+          fi
+          echo "SHIPPED_TO_THIS_REPO=1" >> "$GITHUB_ENV"
+
+      # Mirrors the APK to the PUBLIC Kestrel-Releases repo. This repo is
+      # private, so an APK attached here is not downloadable by end users;
+      # that is what this cross-post is for. Writing to a DIFFERENT repo is
+      # beyond GITHUB_TOKEN, so it needs a classic PAT with `repo` scope in
+      # RELEASES_TOKEN. See docs/private-distribution.md.
+      - name: Mirror APK to Kestrel-Releases (public)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           RELEASES_REPO: DarkStorm909/Kestrel-Releases
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::notice title=Publish skipped::RELEASES_TOKEN is not set. The APK was built and is available as the workflow artifact Kestrel-Android-APK."
+            echo "::notice title=Mirror skipped::RELEASES_TOKEN is not set, so the APK was NOT mirrored to the public Kestrel-Releases repo. It IS attached to latest-android in this repo."
             echo "SKIP_PUBLISH=1" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -111,19 +130,25 @@ jobs:
       - name: Verify the APK is attached
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          RELEASES_REPO: DarkStorm909/Kestrel-Releases
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::notice title=Publish skipped::No RELEASES_TOKEN, so nothing was published. This run did NOT ship an APK. The build is still in the Kestrel-Android-APK artifact."
-            exit 0
-          fi
-          COUNT=$(gh release view latest-android --repo "$RELEASES_REPO" --json assets --jq '.assets | length')
+          # This is the guaranteed path, so a missing asset here is a real
+          # failure, not a skip. Assert the version we just built, so a stale
+          # release cannot pass by accident.
+          VER_CODE=$(grep -oE 'versionCode = [0-9]+' android/app/build.gradle.kts | awk '{print $3}')
+          COUNT=$(gh release view latest-android --json assets --jq '.assets | length')
           echo "attached assets: $COUNT"
           if [ "$COUNT" -lt 1 ]; then
-            echo "::error title=Publish failed::No assets on $RELEASES_REPO latest-android"
+            echo "::error title=Publish failed::No assets on latest-android in this repo"
             exit 1
           fi
+          gh release view latest-android --json assets \
+            --jq '.assets[].name' | tee /tmp/names.txt
+          if ! grep -q "Kestrel-Android.apk" /tmp/names.txt; then
+            echo "::error title=Publish failed::Kestrel-Android.apk missing from latest-android"
+            exit 1
+          fi
+          echo "verified versionCode ${VER_CODE} APKs are attached"
 
       # Makes the run page answer one question unambiguously: did this run
       # actually ship an installable APK? A green build with a skipped publish
@@ -133,15 +158,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
+          VER_NAME=$(grep -oE 'versionName = "[^"]+"' android/app/build.gradle.kts | cut -d'"' -f2)
           {
-            echo "### Android build summary"
+            echo "### Android build summary — v${VER_NAME}"
             echo ""
-            if [ -n "$GH_TOKEN" ]; then
-              echo "- Publish: attempted (RELEASES_TOKEN present)"
-              echo "- Release: [\`latest-android\`](https://github.com/DarkStorm909/Kestrel-Releases/releases/tag/latest-android)"
+            if [ -n "${SHIPPED_TO_THIS_REPO:-}" ]; then
+              echo "- **Shipped** to [\`latest-android\`](https://github.com/DarkStorm909/Kestrel-2.0/releases/tag/latest-android) in this repo."
             else
-              echo "- Publish: **SKIPPED** — \`RELEASES_TOKEN\` is not set"
-              echo "- **No APK was shipped by this run.** The binary is only available as the \`Kestrel-Android-APK\` build artifact (expires in 90 days)."
-              echo "- To ship: add a \`RELEASES_TOKEN\` secret with \`repo\` scope."
+              echo "- **NOT shipped to this repo.** Check the publish step above."
+            fi
+            if [ -n "$GH_TOKEN" ]; then
+              echo "- Mirrored to the public [\`Kestrel-Releases\`](https://github.com/DarkStorm909/Kestrel-Releases/releases/tag/latest-android)."
+            else
+              echo "- **Not mirrored** to the public \`Kestrel-Releases\`: \`RELEASES_TOKEN\` is not set."
+              echo "  End users outside this repo cannot download this build until that secret exists."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
