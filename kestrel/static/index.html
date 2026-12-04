@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kestrel — download anything</title>
+<meta name="description" content="A fast, universal downloader for video, direct links and torrents. Runs on your own machine.">
+<meta name="theme-color" content="#08090d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f6f9" media="(prefers-color-scheme: light)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+
+<!-- icon sprite: one definition, referenced everywhere -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="i-download" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3v11m0 0 4-4m-4 4-4-4"/><path d="M4 18v2h16v-2"/>
+    </g>
+    <g id="i-inbox" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 12h5l1.5 3h5L16 12h5"/><path d="M5 5h14l2 7v6H3v-6z"/>
+    </g>
+    <g id="i-arrow-down" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/><path d="M12 8v7m0 0 3-3m-3 3-3-3"/>
+    </g>
+    <g id="i-check" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 6 9 17l-5-5"/>
+    </g>
+    <g id="i-folder" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+    </g>
+    <g id="i-link" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/>
+    </g>
+    <g id="i-pause" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 5v14M15 5v14"/>
+    </g>
+    <g id="i-play" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m8 5 11 7-11 7z"/>
+    </g>
+    <g id="i-x" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 6l12 12M18 6 6 18"/>
+    </g>
+    <g id="i-retry" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 11a8 8 0 1 0-2 6"/><path d="M20 5v6h-6"/>
+    </g>
+    <g id="i-trash" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"/>
+    </g>
+    <g id="i-music" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>
+    </g>
+    <g id="i-list" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 6h16M4 12h16M4 18h10"/>
+    </g>
+    <g id="i-sun" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>
+    </g>
+    <g id="i-moon" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+    </g>
+    <g id="i-gear" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7.5 19a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H1.7a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 3.5 7.5a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H8a1.6 1.6 0 0 0 1-1.5V1.7a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V8a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>
+    </g>
+    <g id="i-gauge" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 14 8 9"/><path d="M4 18a9 9 0 1 1 16 0"/>
+    </g>
+    <g id="i-file" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>
+    </g>
+    <g id="i-film" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 12h18"/>
+    </g>
+    <g id="i-image" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/>
+    </g>
+  </defs>
+</svg>
+
+<div class="shell">
+  <!-- ---------- sidebar ---------- -->
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="/icon-192.png" alt="" width="34" height="34">
+      <div class="brand-text">
+        <div class="brand-name">Kestrel</div>
+        <div class="brand-sub">download anything</div>
+      </div>
+    </div>
+
+    <nav class="nav" aria-label="Views">
+      <button class="nav-item" data-view="all" aria-current="page">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-inbox"/></svg>
+        All downloads <span class="nav-count" id="countAll">0</span>
+      </button>
+      <button class="nav-item" data-view="active">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-arrow-down"/></svg>
+        Active <span class="nav-count" id="countActive">0</span>
+      </button>
+      <button class="nav-item" data-view="complete">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-check"/></svg>
+        Completed <span class="nav-count" id="countComplete">0</span>
+      </button>
+      <button class="nav-item" data-view="files">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-folder"/></svg>
+        Library <span class="nav-count" id="countFiles">0</span>
+      </button>
+    </nav>
+
+    <div class="spacer"></div>
+
+    <div class="gauge" aria-label="Transfer speed">
+      <div class="gauge-row"><span>Down</span><span class="gauge-val" id="gaugeDown">—</span></div>
+      <div class="gauge-row"><span>Up</span><span class="gauge-val" id="gaugeUp">—</span></div>
+      <svg class="gauge-spark" id="spark" viewBox="0 0 200 34" preserveAspectRatio="none" aria-hidden="true">
+        <path id="sparkPath" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+    </div>
+
+    <div class="engine-pill">
+      <span class="dot" id="engineDot"></span>
+      <span id="engineLabel">connecting…</span>
+    </div>
+  </aside>
+
+  <!-- ---------- main ---------- -->
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1 id="viewTitle">All downloads</h1>
+        <p id="viewSub">Paste a link, magnet or torrent</p>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="btnProgram" title="About this build" aria-label="About this build">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-gauge"/></svg>
+        </button>
+        <button class="icon-btn" id="btnTheme" title="Toggle theme" aria-label="Toggle theme">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-moon"/></svg>
+        </button>
+        <button class="icon-btn" id="btnSettings" title="Settings" aria-label="Settings">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-gear"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="scroller" id="scroller">
+      <!-- composer -->
+      <form class="composer" id="composer" autocomplete="off">
+        <div class="composer-main">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-link"/></svg>
+          <input id="target" type="text" inputmode="url" spellcheck="false"
+                 placeholder="Paste a video link, file URL, magnet or torrent…"
+                 aria-label="Download target">
+          <button class="btn-primary" type="submit" id="addBtn">
+            <svg class="icon" viewBox="0 0 24 24"><use href="#i-download"/></svg>
+            Add
+          </button>
+        </div>
+        <div class="composer-row">
+          <button class="chip" type="button" id="optAudio" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24"><use href="#i-music"/></svg> Audio only
+          </button>
+          <button class="chip" type="button" id="optPlaylist" aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24"><use href="#i-list"/></svg> Playlist
+          </button>
+          <div class="composer-hint" id="hint">
+            Paste anything — Kestrel routes it automatically.
+          </div>
+        </div>
+      </form>
+
+      <!-- job / file area -->
+      <div id="stage"></div>
+    </div>
+  </main>
+</div>
+
+<!-- ---------- confirm sheet ---------- -->
+<div class="modal" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmHeadTitle">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2 id="confirmHeadTitle">Confirm download</h2>
+      <button class="icon-btn" type="button" id="confirmClose" aria-label="Close">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="preview">
+        <div class="preview-thumb" id="confirmThumb">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-file"/></svg>
+        </div>
+        <div class="preview-info">
+          <div class="preview-title" id="confirmStatus">Fetching file info…</div>
+          <div class="preview-sub" id="confirmSub">Checking name, size and resolution</div>
+          <div class="pills" id="confirmPills">
+            <span class="pill" id="confirmAvail">checking availability…</span>
+            <span class="pill" id="confirmResume">checking resume…</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="confirmTitle">Save as</label>
+        <input id="confirmTitle" type="text" spellcheck="false" placeholder="Fetched from the link…">
+      </div>
+
+      <div class="field">
+        <label>Format</label>
+        <div class="seg">
+          <button type="button" id="modeVideo" aria-pressed="true">Video + audio</button>
+          <button type="button" id="modeAudio" aria-pressed="false">Audio only (MP3)</button>
+        </div>
+      </div>
+
+      <div class="field" id="confirmQualityField">
+        <label>Video quality</label>
+        <div class="q-grid" id="confirmQualityGrid">
+          <button type="button" class="q" data-q="best" aria-pressed="true">Best<small>max / auto</small></button>
+          <button type="button" class="q" data-q="4320" aria-pressed="false">8K<small>4320p</small></button>
+          <button type="button" class="q" data-q="2160" aria-pressed="false">4K<small>2160p</small></button>
+          <button type="button" class="q" data-q="1440" aria-pressed="false">2K<small>1440p</small></button>
+          <button type="button" class="q" data-q="1080" aria-pressed="false">1080p<small>full HD</small></button>
+          <button type="button" class="q" data-q="720" aria-pressed="false">720p<small>HD</small></button>
+          <button type="button" class="q" data-q="480" aria-pressed="false">480p<small>SD</small></button>
+          <button type="button" class="q" data-q="360" aria-pressed="false">360p<small>data saver</small></button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="confirmDir">Save to</label>
+        <input id="confirmDir" type="text" spellcheck="false" placeholder="Default download folder">
+        <span class="help">Leave blank to use Kestrel's default folder.</span>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn-ghost" type="button" id="confirmCancel">Cancel</button>
+      <button class="btn-primary" type="button" id="confirmStart">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-download"/></svg>
+        Start download
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ---------- settings sheet ---------- -->
+<div class="modal" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2 id="settingsTitle">Settings</h2>
+      <button class="icon-btn" type="button" id="settingsClose" aria-label="Close">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="field">
+        <label for="setDir">Download folder</label>
+        <input id="setDir" type="text" spellcheck="false">
+        <span class="help" id="setDirHelp">Where finished files land.</span>
+      </div>
+      <div class="field">
+        <label for="setSpeed">Global speed limit</label>
+        <input id="setSpeed" type="text" spellcheck="false" placeholder="0 = unlimited, e.g. 5M">
+      </div>
+      <div class="field">
+        <label for="setConcurrent">Simultaneous downloads</label>
+        <input id="setConcurrent" type="text" inputmode="numeric" placeholder="3">
+      </div>
+      <div class="field">
+        <label for="setSplit">Parallel connections per file</label>
+        <input id="setSplit" type="text" inputmode="numeric" placeholder="8">
+      </div>
+      <div class="field">
+        <label for="setCookies">Browser cookies for private media</label>
+        <input id="setCookies" type="text" spellcheck="false" placeholder="chrome, firefox, edge — or leave blank">
+        <span class="help">Needed when a site demands sign-in. Kestrel reads cookies from that browser's local profile.</span>
+      </div>
+      <div class="field">
+        <label>Engine status</label>
+        <span class="help" id="setEngineHelp">checking…</span>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn-ghost" type="button" id="settingsCancel">Close</button>
+      <button class="btn-primary" type="button" id="settingsSave">Save changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- ---------- player ---------- -->
+<div class="modal" id="playerModal" role="dialog" aria-modal="true" aria-labelledby="playerTitle">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2 id="playerTitle">Preview</h2>
+      <button class="icon-btn" type="button" id="playerClose" aria-label="Close">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-x"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="player-stage" id="playerStage"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="/static/app.js" defer></script>
+</body>
+</html>

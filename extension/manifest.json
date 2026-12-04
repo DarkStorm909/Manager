@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Kestrel IDM Video Grabber",
+  "version": "2.2.0",
+  "description": "Pops a floating 'Download Video' button right on top of website videos (just like Windows IDM) and sends them straight to Kestrel.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": [
+    "http://127.0.0.1:8777/*",
+    "http://localhost:8777/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "exclude_matches": [
+        "http://127.0.0.1:8777/*",
+        "http://localhost:8777/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Kestrel IDM Grabber"
+  }
+}
