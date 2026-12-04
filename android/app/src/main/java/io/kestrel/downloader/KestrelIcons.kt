@@ -37,21 +37,26 @@ import androidx.core.graphics.PathParser
 object KestrelIcons {
 
     // Luxury Obsidian + Champagne Gold + Emerald-Cyan Palette
-    const val BG_DEEP = "#05070D"
-    const val BG_SURFACE = "#0C111E"
-    const val BG_CARD_TOP = "#131B2E"
-    const val BG_CARD_BOT = "#0B101C"
-    const val BG_ELEVATED = "#182238"
-    const val GOLD_PRIMARY = "#F3D393"
-    const val GOLD_BRIGHT = "#FBE6B7"
-    const val GOLD_DEEP = "#C99A49"
-    const val CYAN_ACCENT = "#7BE5D2"
-    const val EMERALD_OK = "#68E3B8"
-    const val TEXT_PRIMARY = "#F6F8FF"
-    const val TEXT_MUTED = "#8E9AB8"
-    const val STROKE_GOLD = "#40E6C37A"
-    const val STROKE_SUBTLE = "#22FFFFFF"
-
+    // Kestrel 2.0 "Crimson Atelier" — obsidian, scarlet, champagne gold.
+    // Canonical values; the web UI's app.css uses the same tokens.
+    const val BG_DEEP = "#070506"        // obsidian ground
+    const val BG_SURFACE = "#0C0909"     // sidebar / sheet
+    const val BG_CARD_TOP = "#1A1413"    // card top of the gradient
+    const val BG_CARD_BOT = "#110D0E"    // card bottom
+    const val BG_ELEVATED = "#1E1715"    // raised chips, inputs
+    const val GOLD_PRIMARY = "#E9C46A"   // champagne gold — hairlines, values
+    const val GOLD_BRIGHT = "#F6E7C1"    // champagne highlight, emphasis text
+    const val GOLD_DEEP = "#C9A227"      // gold in shadows / gradients
+    // Named for the old palette, kept so every call site still compiles.
+    // Both now hold scarlet: the accent and the pressed/gradient end.
+    const val CYAN_ACCENT = "#FF2E4C"    // primary accent (was teal)
+    const val EMERALD_OK = "#C1122F"     // deep crimson, pressed / gradient end
+    const val CRIMSON_DEEP = "#7C0A1E"   // shadow end of the CTA gradient
+    const val TEXT_PRIMARY = "#F7F1E8"   // warm parchment (never pure white)
+    const val TEXT_MUTED = "#C3B5A8"     // secondary
+    const val TEXT_DIM = "#8A7A6E"       // meta / labels
+    const val STROKE_GOLD = "#29E9C46A"  // 16% gold hairline
+    const val STROKE_SUBTLE = "#1AFFFFFF"
     val calligraphicSerifBoldItalic: Typeface by lazy {
         Typeface.create("serif", Typeface.BOLD_ITALIC)
     }
@@ -167,23 +172,33 @@ object KestrelIcons {
         return BitmapDrawable(context.resources, bmp)
     }
 
+        /**
+     * Badge backgrounds for third-party brand marks.
+     *
+     * These are deliberately NOT part of the Kestrel palette. A YouTube or
+     * Instagram glyph in the house scarlet reads as a broken asset or an
+     * impersonation, so each keeps its owner's hue family and is only deepened
+     * enough to sit on obsidian without glowing.
+     *
+     * scripts/retheme-android.py treats this function as a protected region.
+     */
     private fun brandBgColors(brand: Brand): Pair<String, String> = when (brand) {
-        Brand.YOUTUBE -> "#FF1E2D" to "#B8000F"
-        Brand.GITHUB -> "#24292F" to "#12161B"
-        Brand.GOOGLE -> "#1E293B" to "#0F172A"
-        Brand.INSTAGRAM -> "#F58529" to "#C13584"
-        Brand.TIKTOK -> "#161823" to "#090B12"
-        Brand.X_TWITTER -> "#181C24" to "#0A0C10"
-        Brand.FACEBOOK -> "#1877F2" to "#0C53B8"
-        Brand.REDDIT -> "#FF4500" to "#C63600"
-        Brand.DUCKDUCKGO -> "#DE5833" to "#A93B1D"
-        Brand.BRAVE -> "#FB542B" to "#C73210"
-        Brand.BING -> "#008373" to "#005A9E"
-        Brand.VIMEO -> "#1AB7EA" to "#0E7FA8"
-        Brand.SOUNDCLOUD -> "#FF7700" to "#FF3300"
-        Brand.ARCHIVE -> "#2C3548" to "#181E2B"
-        Brand.TORRENT_MAGNET -> "#6E48AA" to "#3D266E"
-        else -> "#1C263B" to "#101726"
+        Brand.YOUTUBE -> "#C4302B" to "#8B1A17"
+        Brand.GITHUB -> "#24292F" to "#14181D"
+        Brand.GOOGLE -> "#4285F4" to "#1F5FBF"
+        Brand.INSTAGRAM -> "#E1306C" to "#833AB4"
+        Brand.TIKTOK -> "#22242A" to "#111318"
+        Brand.X_TWITTER -> "#24292F" to "#111318"
+        Brand.FACEBOOK -> "#1877F2" to "#0F4FA8"
+        Brand.REDDIT -> "#FF4500" to "#B32F00"
+        Brand.DUCKDUCKGO -> "#DE5833" to "#A33C1F"
+        Brand.BRAVE -> "#FB542B" to "#B33516"
+        Brand.BING -> "#0C7FA8" to "#085870"
+        Brand.VIMEO -> "#1AB7EA" to "#0F7A9C"
+        Brand.SOUNDCLOUD -> "#FF7700" to "#B35400"
+        Brand.ARCHIVE -> "#4A4A52" to "#2A2A30"
+        Brand.TORRENT_MAGNET -> "#8E5BC9" to "#5A3A82"
+        else -> "#2A211E" to "#181312"
     }
 
     private fun drawPathData(c: Canvas, pathData: String, colorHex: String) {
@@ -221,7 +236,7 @@ object KestrelIcons {
                 drawPathData(c, "M9.6,15.6V8.4L15.8,12L9.6,15.6z", triCol)
             }
             Brand.GITHUB -> {
-                val col = tintHex ?: "#F4F7FF"
+                val col = tintHex ?: "#F6E9CA"
                 drawPathData(
                     c,
                     "M12,0.5C5.65,0.5,0.5,5.65,0.5,12c0,5.09,3.29,9.4,7.86,10.92c0.58,0.1,0.79-0.25,0.79-0.56c0-0.27-0.01-1.17-0.02-2.12c-3.2,0.7-3.88-1.36-3.88-1.36c-0.52-1.33-1.28-1.68-1.28-1.68c-1.05-0.71,0.08-0.7,0.08-0.7c1.16,0.08,1.77,1.19,1.77,1.19c1.03,1.76,2.7,1.25,3.36,0.96c0.1-0.75,0.4-1.25,0.73-1.54c-2.55-0.29-5.24-1.28-5.24-5.69c0-1.26,0.45-2.28,1.18-3.09C5.77,7.04,5.39,5.87,6.01,4.28c0,0,0.97-0.31,3.17,1.18c0.92-0.26,1.9-0.38,2.88-0.39c0.98,0.01,1.96,0.13,2.88,0.39c2.2-1.49,3.16-1.18,3.16-1.18c0.63,1.59,0.24,2.76,0.12,3.05c0.74,0.81,1.18,1.83,1.18,3.09c0,4.42-2.69,5.39-5.26,5.68c0.41,0.36,0.78,1.06,0.78,2.14c0,1.55-0.01,2.79-0.01,3.17c0,0.31,0.21,0.67,0.8,0.56C20.22,21.39,23.5,17.08,23.5,12C23.5,5.65,18.35,0.5,12,0.5z",
@@ -236,14 +251,14 @@ object KestrelIcons {
                         tintHex
                     )
                 } else {
-                    drawPathData(c, "M21.8,11.2H12v3.1h5.58c-0.26,1.45-1.08,2.65-2.32,3.48l3.65,2.82C21.05,18.62,22.2,15.58,22.2,12C22.2,11.65,22.05,11.4,21.8,11.2z", "#4285F4")
-                    drawPathData(c, "M12,22.2c2.95,0,5.44-0.98,7.26-2.65l-3.65-2.82c-0.98,0.66-2.24,1.06-3.61,1.06c-2.83,0-5.22-1.91-6.08-4.48H2.18v2.88C3.98,19.76,7.7,22.2,12,22.2z", "#34A853")
+                    drawPathData(c, "M21.8,11.2H12v3.1h5.58c-0.26,1.45-1.08,2.65-2.32,3.48l3.65,2.82C21.05,18.62,22.2,15.58,22.2,12C22.2,11.65,22.05,11.4,21.8,11.2z", "#E3B853")
+                    drawPathData(c, "M12,22.2c2.95,0,5.44-0.98,7.26-2.65l-3.65-2.82c-0.98,0.66-2.24,1.06-3.61,1.06c-2.83,0-5.22-1.91-6.08-4.48H2.18v2.88C3.98,19.76,7.7,22.2,12,22.2z", "#A88534")
                     drawPathData(c, "M5.92,13.31C5.7,12.65,5.57,11.94,5.57,11.2s0.13-1.45,0.35-2.11V6.21H2.18C1.43,7.7,1,9.4,1,11.2s0.43,3.5,1.18,4.99L5.92,13.31z", "#FBBC05")
                     drawPathData(c, "M12,4.58c1.61,0,3.05,0.55,4.19,1.64l3.14-3.14C17.44,1.29,14.95,0.2,12,0.2C7.7,0.2,3.98,2.64,2.18,6.21l3.74,2.88C6.78,6.52,9.17,4.58,12,4.58z", "#EA4335")
                 }
             }
             Brand.INSTAGRAM -> {
-                val col = tintHex ?: if (onBadge) "#FFFFFF" else "#F77737"
+                val col = tintHex ?: if (onBadge) "#FFFFFF" else "#E2B54C"
                 drawStrokePath(c, "M7,2.5h10A4.5,4.5,0,0,1,21.5,7v10A4.5,4.5,0,0,1,17,21.5H7A4.5,4.5,0,0,1,2.5,17V7A4.5,4.5,0,0,1,7,2.5z", col, 2.1f)
                 drawStrokePath(c, "M12,7.5a4.5,4.5,0,1,0,0,9a4.5,4.5,0,1,0,0,-9z", col, 2.1f)
                 val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(col); style = Paint.Style.FILL }
@@ -251,7 +266,7 @@ object KestrelIcons {
             }
             Brand.TIKTOK -> {
                 if (!onBadge && tintHex == null) {
-                    drawPathData(c, "M16.9,3.2h-2.9v11.5c0,1.4-1.1,2.6-2.5,2.6s-2.5-1.1-2.5-2.6s1.1-2.5,2.5-2.5c0.3,0,0.6,0.1,0.8,0.2V9.4c-0.3,0-0.5-0.1-0.8-0.1c-3,0-5.4,2.4-5.4,5.4s2.4,5.4,5.4,5.4s5.4-2.4,5.4-5.4V8.8c1.1,0.8,2.5,1.3,4,1.3V7.2C18.7,7.2,16.9,5.4,16.9,3.2z", "#25F4EE")
+                    drawPathData(c, "M16.9,3.2h-2.9v11.5c0,1.4-1.1,2.6-2.5,2.6s-2.5-1.1-2.5-2.6s1.1-2.5,2.5-2.5c0.3,0,0.6,0.1,0.8,0.2V9.4c-0.3,0-0.5-0.1-0.8-0.1c-3,0-5.4,2.4-5.4,5.4s2.4,5.4,5.4,5.4s5.4-2.4,5.4-5.4V8.8c1.1,0.8,2.5,1.3,4,1.3V7.2C18.7,7.2,16.9,5.4,16.9,3.2z", "#B80923")
                     c.save()
                     c.translate(0.9f, 0.7f)
                     drawPathData(c, "M16.9,3.2h-2.9v11.5c0,1.4-1.1,2.6-2.5,2.6s-2.5-1.1-2.5-2.6s1.1-2.5,2.5-2.5c0.3,0,0.6,0.1,0.8,0.2V9.4c-0.3,0-0.5-0.1-0.8-0.1c-3,0-5.4,2.4-5.4,5.4s2.4,5.4,5.4,5.4s5.4-2.4,5.4-5.4V8.8c1.1,0.8,2.5,1.3,4,1.3V7.2C18.7,7.2,16.9,5.4,16.9,3.2z", "#FE2C55")
@@ -267,11 +282,11 @@ object KestrelIcons {
                 drawPathData(
                     c,
                     "M18.24,2.25h3.31l-7.23,8.26l8.5,11.24H16.17l-5.21-6.82L4.99,21.75H1.68l7.73-8.83L1.25,2.25H8.08l4.71,6.23L18.24,2.25z M17.08,19.77h1.83L7.08,4.13H5.11L17.08,19.77z",
-                    tintHex ?: "#F4F7FF"
+                    tintHex ?: "#F6E9CA"
                 )
             }
             Brand.FACEBOOK -> {
-                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#1877F2")
+                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#DDA82D")
                 drawPathData(
                     c,
                     "M14,13.5h2.5l1-4H14v-2c0-1.03,0-2,2-2h1.5V2.14C17.17,2.1,15.94,2,14.64,2C11.93,2,10,3.66,10,6.7v2.8H7v4h3V22h4V13.5z",
@@ -279,7 +294,7 @@ object KestrelIcons {
                 )
             }
             Brand.REDDIT -> {
-                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#FF5700")
+                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#DBA424")
                 drawPathData(
                     c,
                     "M12,2C6.48,2,2,6.48,2,12s4.48,10,10,10s10-4.48,10-10S17.52,2,12,2z M17.8,13.3c0.04,0.22,0.06,0.45,0.06,0.68c0,2.24-2.61,4.06-5.83,4.06s-5.83-1.82-5.83-4.06c0-0.23,0.02-0.46,0.06-0.68c-0.5-0.29-0.84-0.83-0.84-1.45c0-0.92,0.75-1.67,1.67-1.67c0.45,0,0.86,0.18,1.16,0.47c1.01-0.69,2.35-1.13,3.84-1.18l0.78-3.65c0.06-0.28,0.34-0.46,0.62-0.4l2.58,0.55c0.31-0.38,0.78-0.62,1.31-0.62c0.92,0,1.67,0.75,1.67,1.67s-0.75,1.67-1.67,1.67c-0.88,0-1.6-0.68-1.66-1.54l-2.08-0.44l-0.62,2.92c1.45,0.06,2.76,0.5,3.75,1.18c0.3-0.29,0.71-0.47,1.16-0.47c0.92,0,1.67,0.75,1.67,1.67C18.64,12.47,18.3,13.01,17.8,13.3z",
@@ -287,7 +302,7 @@ object KestrelIcons {
                 )
             }
             Brand.DUCKDUCKGO -> {
-                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#DE5833")
+                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#A41A2F")
                 drawPathData(
                     c,
                     "M12,2a10,10,0,1,0,10,10A10,10,0,0,0,12,2z M15.6,10.9c-1.1,0.3-2.6,0.4-3.2,0.4v2.6c0.8,1.5,1.3,3.2,1.3,4.6H9.8c-0.2-2.2-1.1-5.8-1.1-8.5c0-2.5,1.4-4.2,3.5-4.2c1.8,0,3.1,1.1,3.3,2.8c1.2,0.1,2.4,0.5,2.4,1.2C17.9,10.3,16.8,10.6,15.6,10.9z",
@@ -303,7 +318,7 @@ object KestrelIcons {
                 )
             }
             Brand.BING -> {
-                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#38BDF8")
+                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#E2B64E")
                 drawPathData(
                     c,
                     "M5,3v14.8L9.6,21l9.4-5.4v-4.2l-6.4-2.3l1.3,3.3l3.1,1.2L9.6,17.8V4.6L5,3z",
@@ -311,7 +326,7 @@ object KestrelIcons {
                 )
             }
             Brand.VIMEO -> {
-                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#1AB7EA")
+                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#A91027")
                 drawPathData(
                     c,
                     "M22,7.4c-0.1,2.1-1.6,5-4.5,8.7C14.5,19.9,12,21.8,9.9,21.8c-1.3,0-2.4-1.2-3.3-3.6L4.8,11.6C4.1,9.2,3.4,8,2.6,8C2.4,8,1.8,8.4,0.8,9.1L0,7.9C1.1,6.9,2.2,5.9,3.3,4.9c1.5-1.3,2.6-2,3.4-2.1c1.8-0.2,2.9,1.1,3.3,3.7c0.5,2.9,0.8,4.7,1,5.4c0.5,2.4,1.1,3.6,1.8,3.6c0.5,0,1.3-0.8,2.3-2.4c1-1.6,1.5-2.8,1.6-3.6c0.1-1.4-0.4-2.1-1.6-2.1c-0.6,0-1.2,0.1-1.8,0.4C14.5,4,16.8,2.2,19.8,2.3C21.4,2.4,22.1,4.1,22,7.4z",
@@ -319,7 +334,7 @@ object KestrelIcons {
                 )
             }
             Brand.SOUNDCLOUD -> {
-                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#FF6A00")
+                val col = if (onBadge) "#FFFFFF" else (tintHex ?: "#DBA424")
                 drawPathData(
                     c,
                     "M17.5,10.5c-0.4,0-0.8,0.1-1.2,0.2C15.8,8,13.4,6,10.5,6C9.7,6,9,6.2,8.3,6.5V18h9.2c2.5,0,4.5-2,4.5-4.5S20,10.5,17.5,10.5z M5.5,8.5h1.5V18H5.5V8.5z M2.5,11H4v7H2.5V11z",
@@ -330,7 +345,7 @@ object KestrelIcons {
                 drawStrokePath(c, "M3,9h18M4,20h16M6,9v8M10,9v8M14,9v8M18,9v8M12,3L2.5,7.5h19L12,3z", fg, 1.9f)
             }
             Brand.TORRENT_MAGNET -> {
-                val col = tintHex ?: if (onBadge) "#FFFFFF" else "#C4A7FF"
+                val col = tintHex ?: if (onBadge) "#FFFFFF" else "#F3E0B3"
                 drawStrokePath(c, "M6,4v7a6,6,0,0,0,12,0V4M6,8h3M15,8h3", col, 2.3f)
             }
             Brand.KESTREL_HOME, Brand.HOME -> {
@@ -474,8 +489,8 @@ object KestrelIcons {
         context: Context,
         brand: Brand,
         label: String,
-        textHex: String = "#E4EAF8",
-        bgHex: String = "#131B2E",
+        textHex: String = "#F2E8CE",
+        bgHex: String = "#261A17",
         strokeHex: String = "#26E6C37A",
         iconSizeDp: Int = 15,
         badgeIcon: Boolean = false,
@@ -522,12 +537,12 @@ object KestrelIcons {
         c.scale(scale, scale)
         val effectiveTint = tintHex ?: when (brand) {
             Brand.ARCHIVE -> "#F3D393"
-            Brand.TORRENT_MAGNET -> "#C4A7FF"
+            Brand.TORRENT_MAGNET -> "#F3E0B3"
             Brand.BOOKMARK, Brand.STAR_FILLED, Brand.STAR_OUTLINE -> "#F3D393"
-            Brand.HISTORY -> "#7BE5D2"
-            Brand.ACCOUNT_SHIELD, Brand.LOCK_KEY -> "#9AF5E1"
-            Brand.VPN_SHIELD -> "#7CC4F5"
-            Brand.MIRROR_GLOBE -> "#7BE5D2"
+            Brand.HISTORY -> "#BB253B"
+            Brand.ACCOUNT_SHIELD, Brand.LOCK_KEY -> "#E01634"
+            Brand.VPN_SHIELD -> "#EBCD86"
+            Brand.MIRROR_GLOBE -> "#BB253B"
             else -> null
         }
         drawVector24(c, brand, effectiveTint, false)
@@ -572,24 +587,24 @@ object KestrelIcons {
      */
     fun inlineBrandSvg(name: String): String = when (name.lowercase()) {
         "youtube" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#FF2030;stroke:none" fill="#FF2030" d="M23.4 6.2a2.8 2.8 0 0 0-2-2C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.6a2.8 2.8 0 0 0-2 2C.1 8.1.1 12 .1 12s0 3.9.5 5.8a2.8 2.8 0 0 0 2 2c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a2.8 2.8 0 0 0 2-2c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8z"/><path style="fill:#FFFFFF;stroke:none" fill="#FFFFFF" d="M9.6 15.6V8.4L15.8 12z"/></svg>"""
-        "github" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#F4F7FF;stroke:none" fill="#F4F7FF" d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.09 3.29 9.4 7.86 10.92.58.1.79-.25.79-.56v-2.1c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.5-1.46.12-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg>"""
-        "google" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#4285F4;stroke:none" fill="#4285F4" d="M21.8 11.2H12v3.1h5.6c-.3 1.5-1.1 2.7-2.3 3.5l3.6 2.8c2.1-2 3.3-5 3.3-8.6 0-.4-.1-.6-.4-.8z"/><path style="fill:#34A853;stroke:none" fill="#34A853" d="M12 22.2c3 0 5.4-1 7.3-2.6l-3.7-2.8c-1 .6-2.2 1-3.6 1-2.8 0-5.2-1.9-6.1-4.5H2.2V16C4 19.8 7.7 22.2 12 22.2z"/><path style="fill:#FBBC05;stroke:none" fill="#FBBC05" d="M5.9 13.3a6.7 6.7 0 0 1 0-4.2V6.2H2.2a11 11 0 0 0 0 10l3.7-2.9z"/><path style="fill:#EA4335;stroke:none" fill="#EA4335" d="M12 4.6c1.6 0 3 .5 4.2 1.6l3.1-3.1C17.4 1.3 15 .2 12 .2 7.7.2 4 2.6 2.2 6.2l3.7 2.9c.9-2.6 3.3-4.5 6.1-4.5z"/></svg>"""
-        "instagram" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><rect x="2" y="2" width="20" height="20" rx="5.5" style="fill:#E1306C;stroke:none" fill="#E1306C"/><rect x="5.3" y="5.3" width="13.4" height="13.4" rx="3.7" style="fill:none;stroke:#FFFFFF;stroke-width:1.9" fill="none" stroke="#FFFFFF" stroke-width="1.9"/><circle cx="12" cy="12" r="3.2" style="fill:none;stroke:#FFFFFF;stroke-width:1.9" fill="none" stroke="#FFFFFF" stroke-width="1.9"/><circle cx="16.1" cy="7.9" r="1.15" style="fill:#FFFFFF;stroke:none" fill="#FFFFFF"/></svg>"""
-        "tiktok" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#25F4EE;stroke:none" fill="#25F4EE" d="M16.4 3h-2.8v11.5a2.5 2.5 0 1 1-1.7-2.4V9.3a5.3 5.3 0 1 0 4.5 5.2V8.7c1.1.8 2.4 1.3 3.9 1.3V7.2A4.2 4.2 0 0 1 16.4 3z"/><path style="fill:#FE2C55;stroke:none" fill="#FE2C55" d="M17.1 3.6h-2.8v11.5a2.5 2.5 0 1 1-1.7-2.4V9.9a5.3 5.3 0 1 0 4.5 5.2V9.3c1.1.8 2.4 1.3 3.9 1.3V7.8a4.2 4.2 0 0 1-3.9-4.2z"/></svg>"""
-        "x" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="21" height="21" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#F4F7FF;stroke:none" fill="#F4F7FF" d="M18.2 2.2h3.3l-7.2 8.3 8.5 11.2h-6.6l-5.2-6.8-6 6.8H1.7l7.7-8.8L1.3 2.2h6.8l4.7 6.2 5.4-6.2zm-1.1 17.5h1.8L7.1 4.1H5.1l12 15.6z"/></svg>"""
-        "facebook" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><circle cx="12" cy="12" r="10.5" style="fill:#1877F2;stroke:none" fill="#1877F2"/><path style="fill:#FFFFFF;stroke:none" fill="#FFFFFF" d="M13.8 13.5h2.3l.7-3.5h-3V8.2c0-1 .4-1.7 1.8-1.7h1.3V3.4c-.6-.1-1.5-.2-2.5-.2-2.5 0-4.1 1.5-4.1 4.3V10H7.7v3.5h2.6v8.8h3.5v-8.8z"/></svg>"""
-        "reddit" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><circle cx="12" cy="12" r="10.5" style="fill:#FF4500;stroke:none" fill="#FF4500"/><path style="fill:#FFFFFF;stroke:none" fill="#FFFFFF" d="M17.8 13.3c0 .2.1.4.1.7 0 2.2-2.6 4-5.9 4s-5.9-1.8-5.9-4c0-.3 0-.5.1-.7-.5-.3-.8-.8-.8-1.5 0-.9.7-1.6 1.6-1.6.5 0 .9.2 1.2.5 1-.7 2.4-1.1 3.8-1.2l.8-3.6c.1-.3.3-.5.6-.4l2.6.6c.3-.4.8-.6 1.3-.6.9 0 1.7.7 1.7 1.6s-.8 1.7-1.7 1.7c-.9 0-1.6-.7-1.7-1.5L13.5 6.8l-.6 2.9c1.5.1 2.8.5 3.8 1.2.3-.3.7-.5 1.2-.5.9 0 1.6.7 1.6 1.6 0 .7-.3 1.2-.8 1.5z"/></svg>"""
-        "vimeo" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#1AB7EA;stroke:none" fill="#1AB7EA" d="M22 7.4c-.1 2.1-1.6 5-4.5 8.7-3 3.8-5.5 5.7-7.6 5.7-1.3 0-2.4-1.2-3.3-3.6l-1.8-6.6C4.1 9.2 3.4 8 2.6 8c-.2 0-.8.4-1.8 1.1L0 7.9c1.1-1 2.2-2 3.3-3 1.5-1.3 2.6-2 3.4-2.1 1.8-.2 2.9 1.1 3.3 3.7.5 2.9.8 4.7 1 5.4.5 2.4 1.1 3.6 1.8 3.6.5 0 1.3-.8 2.3-2.4 1-1.6 1.5-2.8 1.6-3.6.1-1.4-.4-2.1-1.6-2.1-.6 0-1.2.1-1.8.4 1.2-3.8 3.5-5.6 6.5-5.5 1.6.1 2.3 1.8 2.2 5.1z"/></svg>"""
-        "soundcloud" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#FF6A00;stroke:none" fill="#FF6A00" d="M17.5 10.5c-.4 0-.8.1-1.2.2C15.8 8 13.4 6 10.5 6c-.8 0-1.5.2-2.2.5V18h9.2a4.5 4.5 0 0 0 0-9zM5.5 8.5H7V18H5.5zm-3 2.5H4v7H2.5z"/></svg>"""
+        "github" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#F6E9CA;stroke:none" fill="#F6E9CA" d="M12 .5A11.5 11.5 0 0 0 .5 12c0 5.09 3.29 9.4 7.86 10.92.58.1.79-.25.79-.56v-2.1c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.18-3.09-.12-.29-.5-1.46.12-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5z"/></svg>"""
+        "google" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#E3B853;stroke:none" fill="#E3B853" d="M21.8 11.2H12v3.1h5.6c-.3 1.5-1.1 2.7-2.3 3.5l3.6 2.8c2.1-2 3.3-5 3.3-8.6 0-.4-.1-.6-.4-.8z"/><path style="fill:#A88534;stroke:none" fill="#A88534" d="M12 22.2c3 0 5.4-1 7.3-2.6l-3.7-2.8c-1 .6-2.2 1-3.6 1-2.8 0-5.2-1.9-6.1-4.5H2.2V16C4 19.8 7.7 22.2 12 22.2z"/><path style="fill:#FBBC05;stroke:none" fill="#FBBC05" d="M5.9 13.3a6.7 6.7 0 0 1 0-4.2V6.2H2.2a11 11 0 0 0 0 10l3.7-2.9z"/><path style="fill:#EA4335;stroke:none" fill="#EA4335" d="M12 4.6c1.6 0 3 .5 4.2 1.6l3.1-3.1C17.4 1.3 15 .2 12 .2 7.7.2 4 2.6 2.2 6.2l3.7 2.9c.9-2.6 3.3-4.5 6.1-4.5z"/></svg>"""
+        "instagram" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><rect x="2" y="2" width="20" height="20" rx="5.5" style="fill:#A6182D;stroke:none" fill="#A6182D"/><rect x="5.3" y="5.3" width="13.4" height="13.4" rx="3.7" style="fill:none;stroke:#FFFFFF;stroke-width:1.9" fill="none" stroke="#FFFFFF" stroke-width="1.9"/><circle cx="12" cy="12" r="3.2" style="fill:none;stroke:#FFFFFF;stroke-width:1.9" fill="none" stroke="#FFFFFF" stroke-width="1.9"/><circle cx="16.1" cy="7.9" r="1.15" style="fill:#FFFFFF;stroke:none" fill="#FFFFFF"/></svg>"""
+        "tiktok" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#B80923;stroke:none" fill="#B80923" d="M16.4 3h-2.8v11.5a2.5 2.5 0 1 1-1.7-2.4V9.3a5.3 5.3 0 1 0 4.5 5.2V8.7c1.1.8 2.4 1.3 3.9 1.3V7.2A4.2 4.2 0 0 1 16.4 3z"/><path style="fill:#FE2C55;stroke:none" fill="#FE2C55" d="M17.1 3.6h-2.8v11.5a2.5 2.5 0 1 1-1.7-2.4V9.9a5.3 5.3 0 1 0 4.5 5.2V9.3c1.1.8 2.4 1.3 3.9 1.3V7.8a4.2 4.2 0 0 1-3.9-4.2z"/></svg>"""
+        "x" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="21" height="21" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#F6E9CA;stroke:none" fill="#F6E9CA" d="M18.2 2.2h3.3l-7.2 8.3 8.5 11.2h-6.6l-5.2-6.8-6 6.8H1.7l7.7-8.8L1.3 2.2h6.8l4.7 6.2 5.4-6.2zm-1.1 17.5h1.8L7.1 4.1H5.1l12 15.6z"/></svg>"""
+        "facebook" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><circle cx="12" cy="12" r="10.5" style="fill:#DDA82D;stroke:none" fill="#DDA82D"/><path style="fill:#FFFFFF;stroke:none" fill="#FFFFFF" d="M13.8 13.5h2.3l.7-3.5h-3V8.2c0-1 .4-1.7 1.8-1.7h1.3V3.4c-.6-.1-1.5-.2-2.5-.2-2.5 0-4.1 1.5-4.1 4.3V10H7.7v3.5h2.6v8.8h3.5v-8.8z"/></svg>"""
+        "reddit" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><circle cx="12" cy="12" r="10.5" style="fill:#B2051F;stroke:none" fill="#B2051F"/><path style="fill:#FFFFFF;stroke:none" fill="#FFFFFF" d="M17.8 13.3c0 .2.1.4.1.7 0 2.2-2.6 4-5.9 4s-5.9-1.8-5.9-4c0-.3 0-.5.1-.7-.5-.3-.8-.8-.8-1.5 0-.9.7-1.6 1.6-1.6.5 0 .9.2 1.2.5 1-.7 2.4-1.1 3.8-1.2l.8-3.6c.1-.3.3-.5.6-.4l2.6.6c.3-.4.8-.6 1.3-.6.9 0 1.7.7 1.7 1.6s-.8 1.7-1.7 1.7c-.9 0-1.6-.7-1.7-1.5L13.5 6.8l-.6 2.9c1.5.1 2.8.5 3.8 1.2.3-.3.7-.5 1.2-.5.9 0 1.6.7 1.6 1.6 0 .7-.3 1.2-.8 1.5z"/></svg>"""
+        "vimeo" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#A91027;stroke:none" fill="#A91027" d="M22 7.4c-.1 2.1-1.6 5-4.5 8.7-3 3.8-5.5 5.7-7.6 5.7-1.3 0-2.4-1.2-3.3-3.6l-1.8-6.6C4.1 9.2 3.4 8 2.6 8c-.2 0-.8.4-1.8 1.1L0 7.9c1.1-1 2.2-2 3.3-3 1.5-1.3 2.6-2 3.4-2.1 1.8-.2 2.9 1.1 3.3 3.7.5 2.9.8 4.7 1 5.4.5 2.4 1.1 3.6 1.8 3.6.5 0 1.3-.8 2.3-2.4 1-1.6 1.5-2.8 1.6-3.6.1-1.4-.4-2.1-1.6-2.1-.6 0-1.2.1-1.8.4 1.2-3.8 3.5-5.6 6.5-5.5 1.6.1 2.3 1.8 2.2 5.1z"/></svg>"""
+        "soundcloud" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#DBA424;stroke:none" fill="#DBA424" d="M17.5 10.5c-.4 0-.8.1-1.2.2C15.8 8 13.4 6 10.5 6c-.8 0-1.5.2-2.2.5V18h9.2a4.5 4.5 0 0 0 0-9zM5.5 8.5H7V18H5.5zm-3 2.5H4v7H2.5z"/></svg>"""
         "archive" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:none;stroke:#F3D393;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round" fill="none" stroke="#F3D393" stroke-width="1.9" d="M3 9h18M4 20h16M6 9v8M10 9v8M14 9v8M18 9v8M12 3L2.5 7.5h19z"/></svg>"""
-        "magnet" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:none;stroke:#C4A7FF;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round" fill="none" stroke="#C4A7FF" stroke-width="2.2" d="M6 4v7a6 6 0 0 0 12 0V4M6 8h3M15 8h3"/></svg>"""
-        "duckduckgo" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:middle;flex-shrink:0"><circle cx="12" cy="12" r="10" style="fill:#DE5833;stroke:none" fill="#DE5833"/><path style="fill:#FFFFFF;stroke:none" fill="#FFFFFF" d="M15.4 10.8c-1 .3-2.4.4-3 .4v2.5c.7 1.4 1.2 3 1.2 4.3H9.9c-.2-2-1-5.5-1-8 0-2.4 1.3-4 3.3-4 1.7 0 3 1 3.2 2.7 1.1.1 2.2.5 2.2 1.1 0 .5-1 .8-2.2 1z"/></svg>"""
+        "magnet" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:none;stroke:#F3E0B3;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round" fill="none" stroke="#F3E0B3" stroke-width="2.2" d="M6 4v7a6 6 0 0 0 12 0V4M6 8h3M15 8h3"/></svg>"""
+        "duckduckgo" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:middle;flex-shrink:0"><circle cx="12" cy="12" r="10" style="fill:#A41A2F;stroke:none" fill="#A41A2F"/><path style="fill:#FFFFFF;stroke:none" fill="#FFFFFF" d="M15.4 10.8c-1 .3-2.4.4-3 .4v2.5c.7 1.4 1.2 3 1.2 4.3H9.9c-.2-2-1-5.5-1-8 0-2.4 1.3-4 3.3-4 1.7 0 3 1 3.2 2.7 1.1.1 2.2.5 2.2 1.1 0 .5-1 .8-2.2 1z"/></svg>"""
         "brave" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#FB542B;stroke:none" fill="#FB542B" d="M19.4 4.2 16.5 2h-9L4.6 4.2 3 8.5l2.2 6.8L12 22l6.8-6.7L21 8.5z"/></svg>"""
-        "bing" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#38BDF8;stroke:none" fill="#38BDF8" d="M5 3v14.8L9.6 21l9.4-5.4v-4.2l-6.4-2.3 1.3 3.3 3.1 1.2-7.4 4.2V4.6z"/></svg>"""
+        "bing" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#E2B64E;stroke:none" fill="#E2B64E" d="M5 3v14.8L9.6 21l9.4-5.4v-4.2l-6.4-2.3 1.3 3.3 3.1 1.2-7.4 4.2V4.6z"/></svg>"""
         "bookmark" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:#F3D393;stroke:none" fill="#F3D393" d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5L2.6 9.3l6.5-.9z"/></svg>"""
-        "history" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:none;stroke:#7BE5D2;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round" fill="none" stroke="#7BE5D2" stroke-width="2.1" d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3.5V8h4.5M12 7v5l3.5 2"/></svg>"""
-        "account" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:middle;flex-shrink:0"><circle cx="12" cy="8" r="3.8" style="fill:none;stroke:#9AF5E1;stroke-width:2.1" fill="none" stroke="#9AF5E1" stroke-width="2.1"/><path style="fill:none;stroke:#9AF5E1;stroke-width:2.1;stroke-linecap:round" fill="none" stroke="#9AF5E1" stroke-width="2.1" d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>"""
-        "fosshub" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><rect x="2" y="2" width="20" height="20" rx="5.5" style="fill:#1E6EEB;stroke:none" fill="#1E6EEB"/><path style="fill:#FFFFFF;stroke:none" fill="#FFFFFF" d="M8 6.5h8.5v2.4h-5.8v2.4h4.8v2.3h-4.8v4H8V6.5z"/></svg>"""
-        else -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" style="display:inline-block;vertical-align:middle;flex-shrink:0"><circle cx="12" cy="12" r="9" style="fill:none;stroke:#7BE5D2;stroke-width:1.9" fill="none" stroke="#7BE5D2" stroke-width="1.9"/><path style="fill:none;stroke:#7BE5D2;stroke-width:1.9" fill="none" stroke="#7BE5D2" stroke-width="1.9" d="M3.5 12h17M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/></svg>"""
+        "history" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:none;stroke:#BB253B;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round" fill="none" stroke="#BB253B" stroke-width="2.1" d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3.5V8h4.5M12 7v5l3.5 2"/></svg>"""
+        "account" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:middle;flex-shrink:0"><circle cx="12" cy="8" r="3.8" style="fill:none;stroke:#E01634;stroke-width:2.1" fill="none" stroke="#E01634" stroke-width="2.1"/><path style="fill:none;stroke:#E01634;stroke-width:2.1;stroke-linecap:round" fill="none" stroke="#E01634" stroke-width="2.1" d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>"""
+        "fosshub" -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" style="display:inline-block;vertical-align:middle;flex-shrink:0"><rect x="2" y="2" width="20" height="20" rx="5.5" style="fill:#DDA82C;stroke:none" fill="#DDA82C"/><path style="fill:#FFFFFF;stroke:none" fill="#FFFFFF" d="M8 6.5h8.5v2.4h-5.8v2.4h4.8v2.3h-4.8v4H8V6.5z"/></svg>"""
+        else -> """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" style="display:inline-block;vertical-align:middle;flex-shrink:0"><circle cx="12" cy="12" r="9" style="fill:none;stroke:#BB253B;stroke-width:1.9" fill="none" stroke="#BB253B" stroke-width="1.9"/><path style="fill:none;stroke:#BB253B;stroke-width:1.9" fill="none" stroke="#BB253B" stroke-width="1.9" d="M3.5 12h17M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"/></svg>"""
     }
 }
