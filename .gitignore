@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.env
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+tests/_tmp/
+*.egg-info/
+.DS_Store
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk

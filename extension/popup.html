@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {
+      margin: 0;
+      width: 280px;
+      padding: 16px;
+      background: #0B0F1A;
+      color: #EEF0F7;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    h3 { margin: 0 0 4px; font-size: 15px; }
+    p { margin: 0 0 12px; font-size: 12px; color: #8A94B0; line-height: 1.4; }
+    button {
+      width: 100%;
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      background: linear-gradient(90deg, #9AF5E1, #4DC7E8);
+      color: #051B17;
+      margin-bottom: 10px;
+    }
+    label { display: block; font-size: 11px; color: #8A94B0; margin-bottom: 4px; }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      border-radius: 8px;
+      border: 1px solid #242E47;
+      background: #121828;
+      color: #EEF0F7;
+      padding: 7px 9px;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <h3>Kestrel IDM Grabber</h3>
+  <p>A floating <b>⬇ Download with Kestrel</b> pill automatically appears on videos as you browse.</p>
+  <button id="grabPage">⬇ Download Current Tab Video</button>
+  <label for="srv">Kestrel Desktop URL</label>
+  <input id="srv" type="text" value="http://127.0.0.1:8777">
+  <script src="popup.js"></script>
+</body>
+</html>

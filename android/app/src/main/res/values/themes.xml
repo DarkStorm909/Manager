@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.Kestrel" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#84E6D0</item>
+        <item name="colorPrimaryVariant">#3F8F80</item>
+        <item name="colorOnPrimary">#08201C</item>
+        <item name="colorSecondary">#7CC4F5</item>
+        <item name="android:statusBarColor">#0A0B11</item>
+        <item name="android:navigationBarColor">#0E1017</item>
+        <item name="android:windowBackground">#0A0B11</item>
+    </style>
+</resources>
