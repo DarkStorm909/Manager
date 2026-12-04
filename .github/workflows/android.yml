@@ -115,7 +115,7 @@ jobs:
           RELEASES_REPO: DarkStorm909/Kestrel-Releases
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "Publishing skipped (no RELEASES_TOKEN); nothing to verify."
+            echo "::notice title=Publish skipped::No RELEASES_TOKEN, so nothing was published. This run did NOT ship an APK. The build is still in the Kestrel-Android-APK artifact."
             exit 0
           fi
           COUNT=$(gh release view latest-android --repo "$RELEASES_REPO" --json assets --jq '.assets | length')
@@ -124,3 +124,24 @@ jobs:
             echo "::error title=Publish failed::No assets on $RELEASES_REPO latest-android"
             exit 1
           fi
+
+      # Makes the run page answer one question unambiguously: did this run
+      # actually ship an installable APK? A green build with a skipped publish
+      # is how a "new" release silently kept serving the old binary.
+      - name: Publish summary
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          {
+            echo "### Android build summary"
+            echo ""
+            if [ -n "$GH_TOKEN" ]; then
+              echo "- Publish: attempted (RELEASES_TOKEN present)"
+              echo "- Release: [\`latest-android\`](https://github.com/DarkStorm909/Kestrel-Releases/releases/tag/latest-android)"
+            else
+              echo "- Publish: **SKIPPED** — \`RELEASES_TOKEN\` is not set"
+              echo "- **No APK was shipped by this run.** The binary is only available as the \`Kestrel-Android-APK\` build artifact (expires in 90 days)."
+              echo "- To ship: add a \`RELEASES_TOKEN\` secret with \`repo\` scope."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
