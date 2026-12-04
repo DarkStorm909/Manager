@@ -13,7 +13,7 @@ Kestrel v2.0 ships with a **100% Standalone Native Android App (APK)** with **yt
 ## 1. Standalone Native Android App (No Termux Needed!)
 
 ### Download & Install
-1. Open the [**Latest Android Release**](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest) on GitHub.
+1. Open the [**Latest Android Release**](https://github.com/DarkStorm909/Kestrel-2.0/releases/latest) on GitHub.
 2. Download **`Kestrel-Android.apk`** (modern 64-bit `arm64-v8a` phones).
    This is currently the only published asset — 32-bit (`armeabi-v7a`) and
    universal builds are produced by CI but not yet attached to a release.

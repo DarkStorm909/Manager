@@ -1,5 +1,11 @@
 # Kestrel — launch kit
 
+> **ON HOLD — Kestrel is distributed privately.** This document is kept as a
+> record for a future public launch. Nothing here should be executed while the
+> repository is private: a launch post pointing at a private repo sends everyone
+> to a 404. See [private-distribution.md](private-distribution.md) for how
+> access currently works.
+
 Working notes for getting Kestrel in front of people. Written for the
 `Kestrel-2.0` repo. **Read the order-of-operations section before posting
 anything.**
@@ -16,7 +22,7 @@ Posting before these are done wastes your one shot at a launch spike.
 | 2 | Merge PR #1 so `main` has the code | Everything links to `main`. |
 | 3 | Set the repo **description** + **topics** | GitHub search and topic pages are how strangers find repos. |
 | 4 | Upload `docs/social.png` as the **social preview** | Every link you post on Discord/Slack/X unfurls with it. |
-| 5 | Confirm the APK link works **while logged out** | `Kestrel-Releases` must be public. It currently is. |
+| 5 | Confirm the APK link works **while logged out** | Only when you go public — right now it should return 404. |
 | 6 | Record a **15-second GIF** (see §5) | The single highest-conversion asset. A still screenshot converts far worse. |
 
 ### Repo settings to apply
@@ -35,7 +41,7 @@ downloader  self-hosted  yt-dlp  aria2  fastapi  python  torrent  magnet
 video-downloader  android-apk  privacy  no-cloud
 ```
 
-**Website field:** `https://github.com/DarkStorm909/Kestrel-Releases/releases/latest`
+**Website field:** `https://github.com/DarkStorm909/Kestrel-2.0/releases/latest`
 
 ---
 

@@ -4,15 +4,15 @@
 interface for video sites, direct links and torrents — with parallel
 connections, live progress, and no hosting limits.
 
-[![MIT License](https://img.shields.io/badge/license-MIT-0e937c.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-0e937c.svg)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/tests-94%20passed-0e937c.svg)](tests/)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Android-0e937c.svg)](#install)
-[![Android APK](https://img.shields.io/badge/Android-APK%20download-0e937c.svg)](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest)
+[![MIT License](https://img.shields.io/badge/license-MIT-ff2e4c.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-ff2e4c.svg)](pyproject.toml)
+[![Tests](https://img.shields.io/badge/tests-94%20passed-ff2e4c.svg)](tests/)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Android-ff2e4c.svg)](#install)
+[![Android APK](https://img.shields.io/badge/Android-APK%20download-ff2e4c.svg)](https://github.com/DarkStorm909/Kestrel-2.0/releases/latest)
 
 ![Kestrel — download anything, fast](docs/hero.png)
 
-**[Download the Android APK](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest)**
+**[Download the Android APK](https://github.com/DarkStorm909/Kestrel-2.0/releases/latest)**
 &nbsp;·&nbsp; **[Run it on your computer](#install)** &nbsp;·&nbsp; [How it works](#architecture)
 
 ### The new interface — "Crimson Atelier"
@@ -34,10 +34,12 @@ gradient in the dark theme, and deep crimson-to-gold in the light one.
 | | What you get | Get it |
 | --- | --- | --- |
 | **Desktop / server** | The full web UI at `127.0.0.1:8777` — video, direct links, torrents and magnets. Uses your machine's connection and disk. | [Jump to install](#install) |
-| **Android app** | A standalone APK with `yt-dlp`, `FFmpeg` and `aria2c` bundled inside. No Termux, no PC, no setup. | [Download APK](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest) |
+| **Android app** | A standalone APK with `yt-dlp`, `FFmpeg` and `aria2c` bundled inside. No Termux, no PC, no setup. | [Download APK](https://github.com/DarkStorm909/Kestrel-2.0/releases/latest) |
 
-The APK is published from a dedicated [**Kestrel-Releases**](https://github.com/DarkStorm909/Kestrel-Releases)
-repo so download links stay stable and stay out of this repo's history.
+The APK is attached to this repository's
+[**latest-android**](https://github.com/DarkStorm909/Kestrel-2.0/releases/tag/latest-android)
+release, so access follows repository access — if you can read the repo, you can
+get the APK, and if you can't, you can't.
 
 **APK integrity:** `Kestrel-Android.apk` v4.0.0, SHA-256
 `82c5a90eb1b0d8c376eda7a015e9d6096b5f19f29c24ba05e0cd8879f9910dfa`. Verify with
@@ -101,7 +103,7 @@ top of website videos (with live HLS `.m3u8` / `.mpd` / `.mp4` stream sniffing)
 so you never have to copy links. On desktop, load the included **`extension/`**
 folder in Chrome / Edge / Brave (`chrome://extensions` → *Developer mode* →
 *Load unpacked*) for the same IDM-style floating popup over every website video.
-Grab the APK from [**Kestrel-Releases**](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest),
+Grab the APK from the [**latest-android release**](https://github.com/DarkStorm909/Kestrel-2.0/releases/tag/latest-android),
 or see [ANDROID.md](ANDROID.md) for details.
 
 `run.sh` handles the virtualenv on first run. Use `./mobile.sh` to make it
