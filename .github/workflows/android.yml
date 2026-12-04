@@ -76,8 +76,9 @@ jobs:
           RELEASES_REPO: DarkStorm909/Kestrel-Releases
         run: |
           if [ -z "$GH_TOKEN" ]; then
-            echo "::error title=Missing RELEASES_TOKEN::Add a PAT with repo scope to publish to $RELEASES_REPO"
-            exit 1
+            echo "::notice title=Publish skipped::RELEASES_TOKEN is not set. The APK was built and is available as the workflow artifact Kestrel-Android-APK."
+            echo "SKIP_PUBLISH=1" >> "$GITHUB_ENV"
+            exit 0
           fi
           VER_NAME=$(grep -oE 'versionName = "[^"]+"' android/app/build.gradle.kts | cut -d'"' -f2)
           VER_CODE=$(grep -oE 'versionCode = [0-9]+' android/app/build.gradle.kts | awk '{print $3}')
@@ -97,6 +98,7 @@ jobs:
           Tap **Kestrel-Android.apk** below for modern 64-bit Android phones.
           EOF
           sed -i 's/^          //' release_notes.md
+          if [ "${SKIP_PUBLISH:-0}" = "1" ]; then exit 0; fi
           if gh release view latest-android --repo "$RELEASES_REPO" >/dev/null 2>&1; then
             gh release edit latest-android --repo "$RELEASES_REPO" --title "Kestrel v${VER_NAME} for Android (Standalone APK)" --notes-file release_notes.md
             gh release upload latest-android dist-apk/*.apk --repo "$RELEASES_REPO" --clobber
@@ -112,6 +114,10 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           RELEASES_REPO: DarkStorm909/Kestrel-Releases
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Publishing skipped (no RELEASES_TOKEN); nothing to verify."
+            exit 0
+          fi
           COUNT=$(gh release view latest-android --repo "$RELEASES_REPO" --json assets --jq '.assets | length')
           echo "attached assets: $COUNT"
           if [ "$COUNT" -lt 1 ]; then

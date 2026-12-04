@@ -1082,3 +1082,41 @@ def test_reveal_accepts_get_as_well_as_post(client):
     routes = client.get("/openapi.json").json()["paths"]
     assert "get" in routes["/api/reveal"]
     assert "post" in routes["/api/reveal"]
+
+
+def test_ui_serves_its_own_stylesheet_and_script(client):
+    """The 2.0 shell must stand alone: no external CDN, no build step."""
+    html = client.get("/").text
+    assert "/static/app.css" in html
+    assert "/static/app.js" in html
+    # Nothing may be fetched from a third-party origin.
+    assert "http://" not in html.replace("http://127.0.0.1", "")
+    assert "https://cdn" not in html
+
+
+def test_ui_uses_the_crimson_atelier_palette(client):
+    css = client.get("/static/app.css").text
+    assert "#ff2e4c" in css, "crimson accent token missing"
+    assert "#e9c46a" in css, "champagne gold token missing"
+    assert "#070506" in css, "obsidian ground missing"
+    assert "mask-composite" in css, "gilded border technique missing"
+
+
+def test_ui_theme_color_matches_the_palette(client):
+    html = client.get("/").text
+    assert 'content="#070506"' in html
+    body = client.get("/manifest.webmanifest").json()
+    assert body["theme_color"] == "#070506"
+    assert body["background_color"] == "#070506"
+
+
+def test_apple_touch_icon_exists_and_is_png(client):
+    r = client.get("/static/apple-touch-icon.png")
+    assert r.status_code == 200
+    assert r.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_service_worker_cache_is_versioned(client):
+    """A stale cache would keep serving the old icon after a rebuild."""
+    sw = client.get("/sw.js").text
+    assert "kestrel-shell-v2" in sw
