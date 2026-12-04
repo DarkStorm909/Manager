@@ -13,11 +13,21 @@ Kestrel v2.0 ships with a **100% Standalone Native Android App (APK)** with **yt
 ## 1. Standalone Native Android App (No Termux Needed!)
 
 ### Download & Install
-1. Open the [**Latest Android Release**](../../releases/tag/latest-android) on GitHub:
-   - Download **`Kestrel-Android.apk`** (for modern 64-bit `arm64-v8a` Android phones — fastest & smallest).
-   - *(Or download `Kestrel-Android-arm32.apk` / `Kestrel-Android-universal.apk` for older 32-bit or x86 devices.)*
-2. Tap the downloaded APK on your phone and tap **Install**.
-3. Open **Kestrel** — the built-in `yt-dlp + FFmpeg` engine warms up automatically in the background!
+1. Open the [**Latest Android Release**](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest) on GitHub.
+2. Download **`Kestrel-Android.apk`** (modern 64-bit `arm64-v8a` phones).
+   This is currently the only published asset — 32-bit (`armeabi-v7a`) and
+   universal builds are produced by CI but not yet attached to a release.
+3. Verify the download before installing:
+   ```bash
+   sha256sum Kestrel-Android.apk
+   # expect 82c5a90eb1b0d8c376eda7a015e9d6096b5f19f29c24ba05e0cd8879f9910dfa for v4.0.0
+   ```
+4. Tap the downloaded APK on your phone and tap **Install**.
+5. Open **Kestrel** — the built-in `yt-dlp + FFmpeg` engine warms up automatically in the background.
+
+> **Note:** the downloaded APK is ~62 MB because `yt-dlp`, `FFmpeg` and `aria2c`
+> are bundled inside it. That is deliberate — it is what makes the app work
+> without Termux or a PC.
 
 ### Key Features
 - **Built-in IDM Video Grabber Browser (`🌐 Browser` Tab — Zero Link Copying):**
@@ -48,7 +58,7 @@ If you still run the Python server inside Termux:
 ```bash
 termux-setup-storage
 pkg update -y && pkg install -y git
-git clone https://github.com/DarkStorm909/Kestrel.git ~/kestrel
+git clone https://github.com/DarkStorm909/Kestrel-2.0.git ~/kestrel
 cd ~/kestrel
 ./mobile-setup.sh
 ./run.sh

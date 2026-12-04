@@ -13,3 +13,10 @@ android/build/
 android/app/build/
 android/local.properties
 *.apk
+android/app/build_log.txt
+
+# Signing material — never commit these. See android/SIGNING.md
+*.p12
+*.jks
+*.keystore
+android/app/kestrel-release-key.p12

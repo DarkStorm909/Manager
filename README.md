@@ -4,7 +4,30 @@
 interface for video sites, direct links and torrents — with parallel
 connections, live progress, and no hosting limits.
 
-![Three kinds of download in one queue](docs/shot.png)
+[![MIT License](https://img.shields.io/badge/license-MIT-0e937c.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-0e937c.svg)](pyproject.toml)
+[![Tests](https://img.shields.io/badge/tests-86%20passed-0e937c.svg)](tests/)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Android-0e937c.svg)](#install)
+[![Android APK](https://img.shields.io/badge/Android-APK%20download-0e937c.svg)](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest)
+
+![Kestrel — download anything, fast](docs/hero.png)
+
+**[Download the Android APK](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest)**
+&nbsp;·&nbsp; **[Run it on your computer](#install)** &nbsp;·&nbsp; [How it works](#architecture)
+
+## Two ways to run it
+
+| | What you get | Get it |
+| --- | --- | --- |
+| **Desktop / server** | The full web UI at `127.0.0.1:8777` — video, direct links, torrents and magnets. Uses your machine's connection and disk. | [Jump to install](#install) |
+| **Android app** | A standalone APK with `yt-dlp`, `FFmpeg` and `aria2c` bundled inside. No Termux, no PC, no setup. | [Download APK](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest) |
+
+The APK is published from a dedicated [**Kestrel-Releases**](https://github.com/DarkStorm909/Kestrel-Releases)
+repo so download links stay stable and stay out of this repo's history.
+
+**APK integrity:** `Kestrel-Android.apk` v4.0.0, SHA-256
+`82c5a90eb1b0d8c376eda7a015e9d6096b5f19f29c24ba05e0cd8879f9910dfa`. Verify with
+`sha256sum Kestrel-Android.apk` before installing.
 
 ## Why local
 
@@ -45,7 +68,7 @@ winget install Python.Python.3.12 aria2.aria2 Gyan.FFmpeg
 Then:
 
 ```bash
-git clone <your-fork> kestrel && cd kestrel
+git clone https://github.com/DarkStorm909/Kestrel-2.0.git kestrel && cd kestrel
 ./run.sh          # macOS / Linux — creates .venv, installs, starts
 run.bat           # Windows
 ```
@@ -57,14 +80,15 @@ icon and a chrome-free window.
 **Pushing to GitHub from a phone:** see [PUSH-FROM-PHONE.md](PUSH-FROM-PHONE.md)
 — three routes, including one with no terminal at all.
 
-**Android app & IDM Video Grabber:** Kestrel ships with a **100% standalone native Android
-APK (`android/`)** bundling `yt-dlp`, `FFmpeg`, `Aria2c`, and a **built-in IDM Video
-Grabber Browser (`🌐 Browser` tab)** that pops a floating **`⬇ Download Video`** button
-right on top of website videos (plus live HLS `.m3u8` / `.mpd` / `.mp4` network stream
-sniffing) so you never have to copy links! On desktop Windows/macOS/Linux, load the
-included **`extension/`** folder in Chrome / Edge / Brave (`chrome://extensions` →
-*Developer mode* → *Load unpacked*) for the exact same IDM-style floating popup over
-every website video. See [ANDROID.md](ANDROID.md) for direct APK download and details.
+**Android app & video grabber:** Kestrel ships with a **standalone native Android
+APK (`android/`)** bundling `yt-dlp`, `FFmpeg` and `aria2c`, plus a **built-in
+video-grabber browser** that pops a floating **Download Video** button right on
+top of website videos (with live HLS `.m3u8` / `.mpd` / `.mp4` stream sniffing)
+so you never have to copy links. On desktop, load the included **`extension/`**
+folder in Chrome / Edge / Brave (`chrome://extensions` → *Developer mode* →
+*Load unpacked*) for the same IDM-style floating popup over every website video.
+Grab the APK from [**Kestrel-Releases**](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest),
+or see [ANDROID.md](ANDROID.md) for details.
 
 `run.sh` handles the virtualenv on first run. Use `./mobile.sh` to make it
 reachable from your phone, and `./mobile-setup.sh` on Termux to install the
@@ -182,12 +206,39 @@ the files API and settings round-trips.
 - Speed limiting is enforced by aria2 broadly, not per connection, so a very low
   cap on a small file can still overshoot.
 - No queue reordering yet; jobs run in the order added.
+- **Android:** 8K and torrent downloads, plus scrolling, playback and picture-in-picture,
+  have **not been validated on a physical device** for the v4 release. Treat the APK
+  as a preview for those specific features.
+- The Android *Private Vault* hides files from the gallery but **does not encrypt
+  them**; Wi-Fi sharing serves files over unencrypted HTTP to anyone with the link.
+  See the release notes for the full list.
 
-## About Us
+## Contributing
 
-**Muhammad Rehan**  
-Contact : +923256981196
+Issues and pull requests are welcome — bug reports with the URL type that failed
+and the relevant log line are the most useful thing you can send.
 
-**Muhammad Adnan**  
-Contact: +923096814886
+```bash
+pip install -e ".[dev]"
+pytest -q          # 86 tests, no network or API keys required
+```
+
+Run `./run.sh` for the normal workflow; it creates the virtualenv and installs
+dependencies on first use. Please keep the test suite green and match the
+existing style (`ruff` config lives in `pyproject.toml`).
+
+## License
+
+[MIT](LICENSE) © Muhammad Rehan and Muhammad Adnan. Bundled third-party tools
+(`yt-dlp`, `FFmpeg`, `aria2`) keep their own licenses — see
+[THIRD-PARTY.md](THIRD-PARTY.md) for details on redistribution.
+
+## Contact
+
+**Muhammad Rehan** — [@DarkStorm909](https://github.com/DarkStorm909)
+**Muhammad Adnan**
+
+For bugs and feature requests, please open a
+[GitHub issue](https://github.com/DarkStorm909/Kestrel-2.0/issues) rather than
+calling — it keeps the discussion searchable for everyone else.
 
