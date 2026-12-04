@@ -643,7 +643,7 @@ function openPlayer(rel, name) {
   else if (image) stage.innerHTML = `<img src="${src}" alt="">`;
   else stage.innerHTML = `<div style="padding:32px;text-align:center;color:var(--text-3)">
     No in-browser preview for ${esc(ext || "this file")}.<br>
-    <a href="${src}" download style="color:var(--accent)">Download it instead</a></div>`;
+    <a href="${src}" download style="color:var(--gold)">Download it instead</a></div>`;
 
   $("#playerTitle").textContent = name || rel;
   openSheet("#playerModal");
