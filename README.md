@@ -15,11 +15,16 @@ connections, live progress, and no hosting limits.
 **[Download the Android APK](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest)**
 &nbsp;·&nbsp; **[Run it on your computer](#install)** &nbsp;·&nbsp; [How it works](#architecture)
 
-### The new interface
+### The new interface — "Crimson Atelier"
 
-Two themes, one codebase, no build step. The UI is `index.html` + `app.css` +
-`app.js` — around 2,000 lines that a browser can read directly, driven by a
-WebSocket so progress bars move without polling.
+Scarlet and champagne gold on warm obsidian. Two themes, one codebase, no build
+step: `index.html` + `app.css` + `app.js` — around 2,300 lines that a browser
+reads directly, driven by a WebSocket so progress bars move without polling.
+
+Every plate and sheet is drawn with a gilded 1px border that runs gold along the
+light edge and scarlet along the shadow edge. Progress bars sweep from gold into
+crimson. The wordmark is set in a serif and filled with a champagne-to-scarlet
+gradient in the dark theme, and deep crimson-to-gold in the light one.
 
 ![Kestrel dark theme](docs/ui-dark.png)
 ![Kestrel light theme](docs/ui-light.png)

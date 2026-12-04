@@ -4,7 +4,7 @@
    installable PWA and supports Web Share Target. API and WebSocket traffic
    always go straight to the live local server. */
 
-const CACHE = "kestrel-shell-v1";
+const CACHE = "kestrel-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon-maskable.png"];
 
 self.addEventListener("install", event => {

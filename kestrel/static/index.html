@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kestrel — download anything</title>
 <meta name="description" content="A fast, universal downloader for video, direct links and torrents. Runs on your own machine.">
-<meta name="theme-color" content="#08090d" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f5f6f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070506" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbf6ef" media="(prefers-color-scheme: light)">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png" type="image/png">
-<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -85,10 +85,10 @@
   <!-- ---------- sidebar ---------- -->
   <aside class="sidebar">
     <div class="brand">
-      <img src="/icon-192.png" alt="" width="34" height="34">
+      <img src="/icon-192.png" alt="" width="38" height="38">
       <div class="brand-text">
         <div class="brand-name">Kestrel</div>
-        <div class="brand-sub">download anything</div>
+        <div class="brand-sub">atelier · 2.0</div>
       </div>
     </div>
 
@@ -117,7 +117,14 @@
       <div class="gauge-row"><span>Down</span><span class="gauge-val" id="gaugeDown">—</span></div>
       <div class="gauge-row"><span>Up</span><span class="gauge-val" id="gaugeUp">—</span></div>
       <svg class="gauge-spark" id="spark" viewBox="0 0 200 34" preserveAspectRatio="none" aria-hidden="true">
-        <path id="sparkPath" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/>
+        <defs>
+          <linearGradient id="sparkGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="var(--gold-2)"/>
+            <stop offset="60%" stop-color="var(--gold)"/>
+            <stop offset="100%" stop-color="var(--crimson)"/>
+          </linearGradient>
+        </defs>
+        <path id="sparkPath" fill="none" stroke="url(#sparkGrad)" stroke-width="1.8" stroke-linecap="round"/>
       </svg>
     </div>
 
