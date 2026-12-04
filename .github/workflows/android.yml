@@ -64,7 +64,9 @@ jobs:
           path: dist-apk/*.apk
           if-no-files-found: error
 
-      - name: Publish APK to GitHub Releases
+      # Publishes into THIS repository, so the APK inherits repo access:
+      # private repo -> only you and invited collaborators can download it.
+      - name: Publish APK to this repo's release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -94,4 +96,16 @@ jobs:
             gh release create latest-android dist-apk/*.apk \
               --title "Kestrel v${VER_NAME} for Android (Standalone APK)" \
               --notes-file release_notes.md
+          fi
+
+      - name: Verify the APK is attached
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          COUNT=$(gh release view latest-android --json assets --jq '.assets | length')
+          echo "attached assets: $COUNT"
+          if [ "$COUNT" -lt 1 ]; then
+            echo "::error title=Publish failed::No assets on the latest-android release"
+            exit 1
           fi
