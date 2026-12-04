@@ -57,8 +57,8 @@ def _hls(rgb: tuple[int, int, int]) -> tuple[float, float, float]:
     return colorsys.rgb_to_hls(r, g, b)
 
 
-def _rgb(h: float, l: float, s: float) -> tuple[int, int, int]:
-    r, g, b = colorsys.hls_to_rgb(h, min(1.0, max(0.0, l)), min(1.0, max(0.0, s)))
+def _rgb(h: float, lum: float, sat: float) -> tuple[int, int, int]:
+    r, g, b = colorsys.hls_to_rgb(h, min(1.0, max(0.0, lum)), min(1.0, max(0.0, sat)))
     return tuple(round(c * 255) for c in (r, g, b))
 
 
@@ -73,15 +73,15 @@ def classify(rgb: tuple[int, int, int]) -> str:
     same, which is what makes a reskin look cheap.
     """
     r, g, b = rgb
-    h, l, s = _hls(rgb)
-    hue = h * 360
-    if s < 0.12:
+    hue, lum, sat = _hls(rgb)
+    hue *= 360
+    if sat < 0.12:
         return "neutral"
     # Boundaries matter: mint sits at 165-170, cyan around 190, true blue 210+.
     if 150 <= hue < 196:                # teal / mint
-        return "crimson" if l > 0.40 else "obsidian"
+        return "crimson" if lum > 0.40 else "obsidian"
     if 196 <= hue <= 280:               # cyan / blue / violet
-        return "gold" if l > 0.45 else "obsidian"
+        return "gold" if lum > 0.45 else "obsidian"
     if 280 <= hue < 340:                # magenta / pink
         return "crimson"
     if hue >= 340 or hue < 20:          # red
@@ -91,26 +91,26 @@ def classify(rgb: tuple[int, int, int]) -> str:
 
 def transform(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
     """Map one colour into the Crimson Atelier palette."""
-    _h, l, _s = _hls(rgb)
+    _h, lum, _s = _hls(rgb)
     role = classify(rgb)
 
     if role == "obsidian":
         # Warm it up, pull saturation down, keep the shadow ladder intact so
         # surfaces keep stacking in the same visual order.
-        return _rgb(14 / 360, l * 0.94, 0.26)
+        return _rgb(14 / 360, lum * 0.94, 0.26)
 
     if role == "neutral":
         # Text and hairlines: warm parchment, same luminance. This is what keeps
         # "#FFFFFF" from glaring and "#8E9AB8" subtitle grey readable on obsidian.
-        return _rgb(32 / 360, l, 0.10)
+        return _rgb(32 / 360, lum, 0.10)
 
     if role == "gold":
         # A dark yellow/brown is a SURFACE (pressed state, inset panel), not an
         # accent. Lifting its lightness would put a glowing olive block where a
         # shadow belongs, so very dark golds go down the obsidian path instead.
-        if l < 0.18:
-            return _rgb(14 / 360, l * 0.94, 0.26)
-        out_l = min(0.88, max(0.22, l))
+        if lum < 0.18:
+            return _rgb(14 / 360, lum * 0.94, 0.26)
+        out_l = min(0.88, max(0.22, lum))
         return _rgb(42 / 360, out_l, min(0.72, max(0.30, _s)))
 
     # Crimson. Two problems to avoid here:
@@ -121,7 +121,7 @@ def transform(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
     # So compress lightness into a scarlet band, biased downward for the very
     # bright accents that carry the most pixels, while keeping ordinal order
     # (a dim colour stays dimmer than a bright one).
-    out_l = 0.24 + (l ** 1.6) * 0.36         # 0.78 -> 0.49, 0.42 -> 0.30
+    out_l = 0.24 + (lum ** 1.6) * 0.36         # 0.78 -> 0.49, 0.42 -> 0.30
     out_l = min(0.62, max(0.20, out_l))
     return _rgb(351 / 360, out_l, min(0.95, max(0.62, _s)))
 
@@ -173,19 +173,19 @@ def already_themed(hex_str: str) -> bool:
     h = hex_str.upper()
     body = h[2:] if len(h) == 8 else h
     rgb = tuple(int(body[i:i + 2], 16) for i in (0, 2, 4))
-    _h, l, s = _hls(rgb)
+    _h, lum, sat = _hls(rgb)
     hue = _h * 360
     # warm near-neutrals and dark obsidian are already on-palette
-    if s < 0.45 and (hue < 60 or hue > 340):
+    if sat < 0.45 and (hue < 60 or hue > 340):
         return True
-    if l < 0.13 and 0 <= hue <= 60:
+    if lum < 0.13 and 0 <= hue <= 60:
         return True
     # scarlet band
     if 340 <= hue <= 360 or hue < 12:
-        return s >= 0.55 and 0.18 <= l <= 0.65
+        return sat >= 0.55 and 0.18 <= lum <= 0.65
     # champagne band
     if 30 <= hue <= 55:
-        return 0.20 <= l <= 0.92
+        return 0.20 <= lum <= 0.92
     return False
 
 
@@ -310,7 +310,7 @@ def main() -> int:
         text = path.read_text(encoding="utf-8")
         protected = protected_spans(text)
 
-        def repl(match: re.Match[str]) -> str:
+        def repl(match: re.Match[str], protected: list[tuple[int, int]] = protected) -> str:
             nonlocal total
             if any(a <= match.start() < b for a, b in protected):
                 return match.group(0)      # brand mark: leave untouched
