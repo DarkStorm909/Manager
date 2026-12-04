@@ -1,93 +1,103 @@
-# Private distribution
+# Distribution model
 
-Kestrel is distributed **privately**. Only you and the people you explicitly
-add can see the source or download the APK. There is no public listing, no
-discoverability, and nothing to stumble onto.
+**Source is private. The APK is public.**
 
-## How access works
+| | Repo | Visibility | Purpose |
+| --- | --- | --- | --- |
+| Source | [`Kestrel-2.0`](https://github.com/DarkStorm909/Kestrel-2.0) | **Private** | Code, issues, releases notes. Only you and invited people. |
+| Downloads | [`Kestrel-Releases`](https://github.com/DarkStorm909/Kestrel-Releases) | **Public** | The signed APK. Anyone can install it. |
 
-GitHub ties release downloads to repository access. Because the APK is attached
-to a release **inside `Kestrel-2.0`**, exactly one rule decides who can get it:
+That split is deliberate: people who want the *app* should never need access to
+the *source*. A public download repo means no invitations, no expiry, no
+friction — while the code stays yours.
 
-> If they can read the repository, they can download the APK. If they can't,
-> the release, the assets and the source all return `404`.
+## How it fits together
 
-So there is nothing extra to configure for the "others I allow" part — adding
-someone as a collaborator grants them the code and the APK together.
+```
+private:  Kestrel-2.0  ──CI──►  public: Kestrel-Releases
+   │                                    │
+   │                                    ├── latest-android  (APK, canonical)
+   │                                    └── used by the in-app updater
+   └── developers / collaborators only
+```
 
-## Adding someone
+Three things depend on the public repo, and all three are now wired to it:
 
-Settings → **Collaborators and teams** → *Add people*:
+1. **README / ANDROID.md** link to `Kestrel-Releases/releases/latest`.
+2. **CI** publishes every `main` build into `Kestrel-Releases` under the
+   `latest-android` tag.
+3. **The Android in-app updater** calls
+   `api.github.com/repos/DarkStorm909/Kestrel-Releases/releases/latest`.
 
+That third one was broken before this change: it pointed at
+`DarkStorm909/Kestrel`, the repo that has since been made private, so every
+update check silently failed and no user ever saw an update prompt.
+
+## One-time setup: the publish token
+
+`GITHUB_TOKEN` can only write to the repo the workflow runs in. Publishing to a
+different repository needs a token of its own.
+
+1. Create a **classic** personal access token with `repo` scope:
+   `https://github.com/settings/tokens/new?scopes=repo&description=Kestrel+Releases+publisher`
+2. In `Kestrel-2.0` → Settings → Secrets and variables → Actions → *New
+   repository secret*:
+
+   | Name | Value |
+   | --- | --- |
+   | `RELEASES_TOKEN` | the token from step 1 |
+
+Until this secret exists, the "Publish APK to Kestrel-Releases" step fails
+loudly rather than silently skipping — that is intentional.
+
+## Keeping the public repo tidy
+
+`Kestrel-Releases` currently has one release tagged **`Kestrel`**, published
+before the pipeline was rewired. CI now writes to **`latest-android`**, so delete
+the old one to avoid two competing "latest" releases:
+
+`https://github.com/DarkStorm909/Kestrel-Releases/releases` → the `Kestrel`
+release → *Delete* (also delete the tag).
+
+After that, `releases/latest` resolves unambiguously to the APK CI produces.
+
+## Who can see what
+
+| Person | Can read source | Can download APK |
+| --- | --- | --- |
+| Anyone on the internet | No — `404` | **Yes** |
+| People you invite (Read role) | Yes | Yes |
+| You | Yes | Yes |
+
+Adding someone to the private repo is therefore only for people who need the
+**code** — testers and normal users just download the APK.
+
+## Adding a collaborator
+
+Settings → Collaborators and teams →
 `https://github.com/DarkStorm909/Kestrel-2.0/settings/access`
 
-Pick the role by what you want them to do:
-
-| Role | They can | Use for |
+| Role | Grants | Use for |
 | --- | --- | --- |
-| **Read** | View code, download the APK, open issues | Friends and testers who just want to run it |
-| **Triage** | Read + manage issues | Someone helping you track bugs |
-| **Write** | Push commits, merge PRs | Co-maintainers |
-| **Admin** | Change settings, manage access | Nobody but you, normally |
+| **Read** | View code, open issues | Someone reviewing or testing against source |
+| **Triage** | Read + manage issues | Issue wranglers |
+| **Write** | Push, merge | Co-maintainers |
+| **Admin** | Settings and access | Only you |
 
-**Read** is the right choice for everyone who only wants to install the app.
+Invitations expire after **7 days**; resend if missed. Removing someone ends
+their source access immediately — the APK already on their phone keeps working,
+because it is a local install.
 
-GitHub will email them an invitation, or send them the invite link from that
-same page. Invitations **expire after 7 days** — resend if they miss it.
+## Security notes
 
-## Removing someone
-
-Same page → the person's row → *Remove*. Their session token dies immediately;
-they lose the repo and the APK on the next page load. The APK already on their
-phone keeps working (it's a local install) — this controls future downloads,
-not devices. If a specific build must stop working, that requires a signing-key
-rotation, not an access change.
-
-## What is private, and what is not
-
-| Thing | State | Note |
-| --- | --- | --- |
-| `Kestrel-2.0` source | **Private** | Anonymous request → `404` |
-| `latest-android` APK release | **Private** | Lives in this repo, inherits its access |
-| `v2.0.0` desktop release | **Private** | Notes only, no binaries |
-| `Kestrel-Releases` | **PUBLIC — action needed** | Still hosts a signed APK, readable by anyone |
-
-### The one thing left to close
-
-`Kestrel-Releases` was created earlier as a public download host and still
-serves `Kestrel-Android.apk` to anyone with the URL, no account required. Since
-nothing points at it any more, close it:
-
-1. Open `https://github.com/DarkStorm909/Kestrel-Releases/settings`
-2. Scroll to **Danger Zone** → *Change repository visibility* → **Change to
-   private**
-3. Confirm by typing the repository name
-
-Or delete it entirely — it holds a single release and one placeholder README:
-
-`Settings → Danger Zone → Delete this repository`
-
-After either change, verify from a private browser window: the old URL should
-return `404`. The APK for you and your invitees keeps working from
-`https://github.com/DarkStorm909/Kestrel-2.0/releases/tag/latest-android`.
-
-> Do this **before** inviting anyone outside your trust circle — that public
-> APK was signed with the keystore that is still committed to the repo.
-
-## Things to keep in mind
-
-- **Private does not mean encrypted.** GitHub and anyone with repo access can
-  read everything, including commit history. Do not commit secrets.
-- **The committed keystore is still in history.** `android/app/kestrel-release-key.p12`
-  and its password are readable by anyone you invite with Read access. Rotate it
-  (see `android/SIGNING.md`) before widening the circle.
-- **Issues are visible to collaborators.** If a tester pastes a URL or a log with
-  something private in it, that is visible to everyone in the repo.
-- **Don't post screenshots with the repo URL visible** if you want to keep it
-  unlisted. A private repo's path still reveals its name.
-
-## If you later change your mind
-
-Making the repo public is a one-click change, and every existing release,
-APK and download link starts working for anonymous users immediately. There is
-no separate switch for releases — repository visibility is the switch.
+- **The public APK is signed with the committed keystore.** Because the APK is
+  now downloadable by anyone, the still-committed
+  `android/app/kestrel-release-key.p12` plus its password in
+  `build.gradle.kts` is the highest-risk item in the project — anyone can build
+  a malicious "Kestrel update" that Android accepts. Rotate it: see
+  [`android/SIGNING.md`](../android/SIGNING.md).
+- **Only the APK is public.** No source, no commit history, no keystore is
+  exposed through `Kestrel-Releases` — it contains one release and one asset.
+- **Keep build notes out of the public release body** if they mention anything
+  internal. The CI-generated notes are written to be safe to publish.
+- **Actions logs on a private repo are private**, so CI output is not exposed.

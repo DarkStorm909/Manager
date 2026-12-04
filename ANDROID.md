@@ -13,14 +13,15 @@ Kestrel v2.0 ships with a **100% Standalone Native Android App (APK)** with **yt
 ## 1. Standalone Native Android App (No Termux Needed!)
 
 ### Download & Install
-1. Open the [**Latest Android Release**](https://github.com/DarkStorm909/Kestrel-2.0/releases/latest) on GitHub.
+1. Open the [**Latest Android Release**](https://github.com/DarkStorm909/Kestrel-Releases/releases/latest) on GitHub.
 2. Download **`Kestrel-Android.apk`** (modern 64-bit `arm64-v8a` phones).
-   This is currently the only published asset — 32-bit (`armeabi-v7a`) and
-   universal builds are produced by CI but not yet attached to a release.
-3. Verify the download before installing:
+   This is currently the only asset published to `Kestrel-Releases`. The CI build
+   also produces 32-bit and universal APKs; they are attached once the publish
+   token is configured (see `docs/private-distribution.md`).
+3. Verify the download before installing — the SHA-256 is listed on the release
+   page next to the asset:
    ```bash
    sha256sum Kestrel-Android.apk
-   # expect 82c5a90eb1b0d8c376eda7a015e9d6096b5f19f29c24ba05e0cd8879f9910dfa for v4.0.0
    ```
 4. Tap the downloaded APK on your phone and tap **Install**.
 5. Open **Kestrel** — the built-in `yt-dlp + FFmpeg` engine warms up automatically in the background.
