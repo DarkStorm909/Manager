@@ -2,6 +2,7 @@ package io.kestrel.downloader
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
@@ -133,7 +134,8 @@ data class DownloadTask(
     @Volatile var statusLine: String = "Starting…",
     @Volatile var outputPath: String? = null,
     @Volatile var errorMessage: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @Volatile var actualHeight: Int = 0  // Real vertical resolution of the finished file (0 = unknown/audio)
 )
 
 object StandaloneEngine {
@@ -1082,27 +1084,37 @@ object StandaloneEngine {
             ensureInitialized(context)
             val probeUrl = if (isYouTubeUrl(url)) canonicalizeYouTubeUrl(url) else url
             var ytErrorMsg = ""
+            // Probe each YouTube client separately and keep the result with the
+            // highest available resolution. The old order put android_vr first
+            // and stopped at the first success - but android_vr now only ever
+            // returns 360p (format 18) without a PO token, so every video
+            // appeared to max out at 360p even when other clients offer 1080p+.
             val probeStrategies = if (isYouTubeUrl(probeUrl)) {
-                listOf("yt_tv_android", "yt_cookies_web", "yt_ios_mweb")
+                listOf("yt_ios_web", "yt_cookies_web", "yt_visionos_android", "yt_android_last")
             } else {
                 listOf("default")
             }
+            var bestProbe: ProbeResult? = null
             for (strategy in probeStrategies) {
-                val probeOk = runCatching {
+                val result = runCatching {
                     val req = YoutubeDLRequest(probeUrl).apply {
                         addOption("--no-playlist")
                         addOption("--socket-timeout", "12")
                         addOption("--no-check-certificates")
                         when (strategy) {
-                            "yt_tv_android" -> {
-                                addOption("--extractor-args", "youtube:player_client=android_vr,tv,web")
+                            "yt_ios_web" -> {
+                                addOption("--extractor-args", "youtube:player_client=ios,web,mweb")
                             }
                             "yt_cookies_web" -> {
                                 applySavedCookiesIfAvailable(context, this, targetUrl = probeUrl)
-                                addOption("--extractor-args", "youtube:player_client=web,mweb,tv")
+                                addOption("--extractor-args", "youtube:player_client=web,mweb,ios")
                             }
-                            "yt_ios_mweb" -> {
-                                addOption("--extractor-args", "youtube:player_client=ios,mweb,android")
+                            "yt_visionos_android" -> {
+                                addOption("--extractor-args", "youtube:player_client=visionos,android,web_embedded")
+                            }
+                            "yt_android_last" -> {
+                                applySavedCookiesIfAvailable(context, this, targetUrl = probeUrl)
+                                addOption("--extractor-args", "youtube:player_client=tv,android_vr")
                             }
                             else -> {
                                 applySavedCookiesIfAvailable(context, this, targetUrl = probeUrl)
@@ -1235,9 +1247,15 @@ object StandaloneEngine {
                     )
                 }.onFailure { err ->
                     ytErrorMsg = err.message.orEmpty()
-                }.isSuccess
-                if (probeOk) break
+                    Unit
+                }.getOrNull()
+                if (result != null && (bestProbe == null || result.maxHeight > bestProbe.maxHeight)) {
+                    bestProbe = result
+                }
+                // 4K+ from any profile is good enough - don't burn time probing the rest.
+                if ((bestProbe?.maxHeight ?: 0) >= 2160) break
             }
+            bestProbe?.let { return@withContext it }
 
             // If yt-dlp hit an Instagram rate-limit/login wall during probe, try our anonymous GraphQL resolver!
             if (isInstagramUrl(url)) {
@@ -1468,51 +1486,121 @@ object StandaloneEngine {
             }
 
             // 3. Media / Social Video Download via yt-dlp + FFmpeg (with automatic YouTube / Shorts self-healing!)
-            var ytSuccess = runYtDlpMediaDownload(
-                context,
-                task,
-                targetDir,
-                cancelFlag,
-                pauseFlag,
-                onUpdate,
-                ytClientProfile = if (isYouTubeUrl(task.url)) "yt_primary" else "default"
-            )
-            if (pauseFlag.get() || cancelFlag.get()) return@withContext
-
-            // Automatic YouTube & YouTube Shorts multi-client + Nightly self-heal fallback!
-            if (!ytSuccess && isYouTubeUrl(task.url)) {
-                task.errorMessage = null
-                task.statusLine = "Switching YouTube extractor profile (Shorts / Web+Cookies)…"
-                onUpdate(task)
-                ytSuccess = runYtDlpMediaDownload(
-                    context,
-                    task,
-                    targetDir,
-                    cancelFlag,
-                    pauseFlag,
-                    onUpdate,
-                    ytClientProfile = "yt_cookies_web"
-                )
-                if (pauseFlag.get() || cancelFlag.get()) return@withContext
-
-                if (!ytSuccess) {
-                    task.errorMessage = null
-                    task.statusLine = "Auto-updating yt-dlp Nightly extractor & retrying YouTube…"
-                    onUpdate(task)
-                    runCatching { updateExtractor(context, nightly = true) }
-                    if (pauseFlag.get() || cancelFlag.get()) return@withContext
-                    ytSuccess = runYtDlpMediaDownload(
+            var ytSuccess = false
+            if (isYouTubeUrl(task.url) && !task.audioOnly) {
+                // Quality-aware multi-profile loop: a profile can "succeed" yet only
+                // deliver 360p (e.g. android_vr without a PO token), so success alone
+                // is not enough - keep trying the next profile until the finished
+                // file actually reaches the requested resolution. The best file so
+                // far is kept aside (renamed) so yt-dlp doesn't skip the retry as
+                // "already downloaded"; inferior attempts are deleted.
+                val requestedCap = task.quality.toIntOrNull() ?: 1080 // "best" -> accept 1080p+
+                val profiles = listOf("yt_primary", "yt_cookies_web", "yt_ios_tv")
+                val originalTitle = task.title
+                var bestFile: File? = null
+                var bestHeight = 0
+                for ((index, profile) in profiles.withIndex()) {
+                    if (index > 0) {
+                        task.title = originalTitle
+                        task.errorMessage = null
+                        if (index == profiles.lastIndex) {
+                            task.statusLine = "Auto-updating yt-dlp Nightly extractor & retrying YouTube…"
+                            onUpdate(task)
+                            runCatching { updateExtractor(context, nightly = true) }
+                            if (pauseFlag.get() || cancelFlag.get()) return@withContext
+                        } else {
+                            task.statusLine = "That profile only gave ${bestHeight}p - trying another extractor for ${task.quality}…"
+                            onUpdate(task)
+                        }
+                        val currentBest = bestFile
+                        if (currentBest != null) {
+                            val aside = File(targetDir, currentBest.name + ".keep${bestHeight}p")
+                            var moved = false
+                            if (currentBest.renameTo(aside)) {
+                                moved = true
+                            } else if (runCatching { currentBest.copyTo(aside, overwrite = true).exists() }.getOrDefault(false)) {
+                                currentBest.delete()
+                                moved = true
+                            }
+                            if (moved) bestFile = aside
+                        }
+                    }
+                    // Reset so a "success" that resolves no file leaves actualHeight at 0
+                    // (unknown) rather than carrying a stale height from a prior attempt.
+                    task.actualHeight = 0
+                    val ok = runYtDlpMediaDownload(
                         context,
                         task,
                         targetDir,
                         cancelFlag,
                         pauseFlag,
                         onUpdate,
-                        ytClientProfile = "yt_ios_tv"
+                        ytClientProfile = profile
                     )
+                    if (pauseFlag.get() || cancelFlag.get()) return@withContext
+                    if (!ok) {
+                        task.errorMessage = null
+                        continue
+                    }
+                    ytSuccess = true
+                    val h = task.actualHeight
+                    val f = task.outputPath?.let { File(it) }
+                    // Unknown height (h <= 0, retriever failed): keep this file as
+                    // best rather than deleting a possibly-good download.
+                    if (f != null && f.exists() && (h <= 0 || h > bestHeight)) {
+                        bestFile?.let { existing ->
+                            if (existing.absolutePath != f.absolutePath) {
+                                runCatching { existing.delete() }
+                            }
+                        }
+                        bestFile = f
+                        if (h > 0) bestHeight = h
+                    } else if (f != null && f.exists()) {
+                        bestFile?.let { existing ->
+                            if (f.absolutePath != existing.absolutePath) {
+                                runCatching { f.delete() }
+                            }
+                        }
+                    }
+                    // Unknown height (retriever failed): accept rather than loop blindly.
+                    if (h <= 0 || bestHeight >= requestedCap) break
+                    // Reset for the next attempt; the best file so far stays on disk (aside).
+                    task.outputPath = null
+                    task.downloadedBytes = 0L
+                    task.totalBytes = 0L
+                    task.progress = 0f
+                    task.streamIndex = 0
+                    task.state = DownloadState.DOWNLOADING
                 }
-                if (pauseFlag.get() || cancelFlag.get()) return@withContext
-            }
+                if (ytSuccess && bestFile != null) {
+                    val bf = bestFile
+                    val suffix = ".keep${bestHeight}p"
+                    val restored = if (bf.name.endsWith(suffix)) {
+                        File(bf.parentFile, bf.name.removeSuffix(suffix))
+                    } else {
+                        bf
+                    }
+                    if (restored.absolutePath != bf.absolutePath && !restored.exists()) {
+                        runCatching { bf.renameTo(restored) }
+                    }
+                    val finalFile = if (restored.exists()) restored else bf
+                    task.outputPath = finalFile.absolutePath
+                    task.title = finalFile.name
+                    task.actualHeight = bestHeight
+                    task.totalBytes = finalFile.length().coerceAtLeast(task.totalBytes)
+                    task.downloadedBytes = task.totalBytes
+                    task.progress = 100f
+                    task.speedText = ""
+                    task.etaSeconds = -1L
+                    task.errorMessage = null
+                    task.state = DownloadState.COMPLETE
+                    task.statusLine = if (bestHeight > 0) {
+                        "Saved · ${bestHeight}p to ${targetDir.absolutePath}"
+                    } else {
+                        "Saved to ${targetDir.absolutePath}"
+                    }
+                    onUpdate(task)
+                }
 
             if (!ytSuccess && isInstagramUrl(task.url) && (task.audioOnly || (!task.videoOnly && task.quality == "best"))) {
                 // Automatic Instagram Anonymous GraphQL / Embed fallback when yt-dlp hits login/rate-limit!
@@ -1974,6 +2062,22 @@ object StandaloneEngine {
         return false
     }
 
+    /** Real vertical resolution of a downloaded video file (0 = unknown / audio-only). */
+    private fun probeVideoHeight(file: File): Int {
+        if (!file.exists() || file.length() == 0L) return 0
+        val retriever = MediaMetadataRetriever()
+        return runCatching {
+            retriever.setDataSource(file.absolutePath)
+            val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            // Portrait phone videos store width>height with a 90/270 rotation tag.
+            if (rotation == 90 || rotation == 270) maxOf(h, w) else h
+        }.getOrDefault(0).also {
+            runCatching { retriever.release() }
+        }
+    }
+
     private fun runYtDlpMediaDownload(
         context: Context,
         task: DownloadTask,
@@ -2027,17 +2131,21 @@ object StandaloneEngine {
 
                 when {
                     isYt && ytClientProfile == "yt_primary" -> {
-                        // Primary YouTube & Shorts profile: Android VR / TV / iOS clients avoid PO-token & web cookie mismatches!
-                        addOption("--extractor-args", "youtube:player_client=android_vr,tv,ios,web")
+                        // Primary profile: iOS/Web/VisionOS first. android_vr used to
+                        // lead this list to dodge PO-token issues, but YouTube now
+                        // only serves 360p (format 18) to android_vr without one,
+                        // so it must not come first any more.
+                        addOption("--extractor-args", "youtube:player_client=ios,web,mweb,visionos")
                     }
                     isYt && ytClientProfile == "yt_cookies_web" -> {
                         // Secondary profile: Web + MWeb with saved Google/YouTube cookies (unlocks age-gated / members videos)
                         applySavedCookiesIfAvailable(context, this, targetUrl = effectiveTargetUrl)
-                        addOption("--extractor-args", "youtube:player_client=web,mweb,tv")
+                        addOption("--extractor-args", "youtube:player_client=web,mweb,ios")
                     }
                     isYt && ytClientProfile == "yt_ios_tv" -> {
-                        // Post-Nightly-update clean profile: iOS + TV + Android VR + MWeb
-                        addOption("--extractor-args", "youtube:player_client=ios,tv,android_vr,mweb")
+                        // Last-resort profile (after nightly extractor update):
+                        // VisionOS/Android/Web-embedded, with TV/android_vr only at the end.
+                        addOption("--extractor-args", "youtube:player_client=visionos,android,web_embedded,tv,android_vr")
                     }
                     else -> {
                         applySavedCookiesIfAvailable(context, this, targetUrl = effectiveTargetUrl)
@@ -2399,6 +2507,7 @@ object StandaloneEngine {
                 task.title = resolvedFile.name
                 task.totalBytes = resolvedFile.length().coerceAtLeast(task.totalBytes)
                 task.downloadedBytes = task.totalBytes
+                task.actualHeight = if (task.audioOnly) 0 else probeVideoHeight(resolvedFile)
                 scanFileForGallery(context, resolvedFile)
             } else if (response.out.isNotBlank()) {
                 response.out.lineSequence().lastOrNull { it.isNotBlank() }?.let {
@@ -2408,6 +2517,7 @@ object StandaloneEngine {
                         task.title = f.name
                         task.totalBytes = f.length().coerceAtLeast(task.totalBytes)
                         task.downloadedBytes = task.totalBytes
+                        task.actualHeight = if (task.audioOnly) 0 else probeVideoHeight(f)
                         scanFileForGallery(context, f)
                     }
                 }
@@ -2833,6 +2943,7 @@ object StandaloneEngine {
                     !it.name.endsWith(".ytdl") &&
                     !it.name.endsWith(".aria2") &&
                     !it.name.endsWith(".torrent") &&
+                    !it.name.contains(Regex("""\.keep\d+p""")) &&
                     it.name.startsWith(stem)
             }?.let { return it }
         }
@@ -2845,6 +2956,7 @@ object StandaloneEngine {
                     !it.name.endsWith(".aria2") &&
                     !it.name.endsWith(".torrent") &&
                     !it.name.endsWith(".temp") &&
+                    !it.name.contains(Regex("""\.keep\d+p""")) &&
                     it.lastModified() >= sinceMs - 15_000L
             }
             .maxByOrNull { it.lastModified() }
