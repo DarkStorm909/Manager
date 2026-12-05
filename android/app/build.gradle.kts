@@ -20,11 +20,6 @@ android {
         versionCode = 21
         versionName = "5.1.0"
 
-        ndk {
-            abiFilters.add("arm64-v8a")
-            abiFilters.add("armeabi-v7a")
-            abiFilters.add("x86_64")
-        }
     }
 
     // Persistent signing certificate so every future Kestrel APK updates cleanly in-place
