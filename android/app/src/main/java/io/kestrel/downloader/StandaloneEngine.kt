@@ -59,6 +59,7 @@ data class ProbeResult(
     val suggestedExt: String?,
     val thumbnailUrl: String? = null,
     val qualityBytesMap: Map<String, Long> = emptyMap(),
+    val availableVideoHeights: List<Int> = emptyList(),
     val audioBytes: Long = 0L,
     val infoHash: String? = null,
     val trackerCount: Int = 0,
@@ -1108,7 +1109,9 @@ object StandaloneEngine {
                         ?: info.title?.takeIf { it.isNotBlank() }
                         ?: guessTitleFromUrl(url)
                     val fmts = info.formats.orEmpty()
-                    val maxH = fmts.mapNotNull { it.height.takeIf { h -> h > 0 } }.maxOrNull() ?: info.height
+                    val heights = fmts.filter { it.vcodec != null && it.vcodec != "none" }
+                        .mapNotNull { it.height.takeIf { h -> h > 0 } }.distinct().sortedDescending()
+                    val maxH = heights.firstOrNull() ?: info.height
 
                     // Compute true combined Video + Audio stream sizes for each quality tier so multi-part
                     // DASH downloads immediately know the full combined total size before Part 1 even starts!
@@ -1132,9 +1135,11 @@ object StandaloneEngine {
                     val qMap = mutableMapOf<String, Long>()
                     val bestCombined = combinedSizeForCap(99999)
                     if (bestCombined > 0L) qMap["best"] = bestCombined
-                    for (q in listOf(4320, 2160, 1440, 1080, 720, 480, 360)) {
-                        val cSz = combinedSizeForCap(q)
-                        if (cSz > 0L) qMap[q.toString()] = cSz
+                    for (q in listOf(8640, 4320, 2160, 1440, 1080, 720, 480, 360)) {
+                        if (q in heights) {
+                            val cSz = combinedSizeForCap(q)
+                            if (cSz > 0L) qMap[q.toString()] = cSz
+                        }
                     }
 
                     val bytes = when {
@@ -1154,6 +1159,7 @@ object StandaloneEngine {
                         suggestedExt = info.ext,
                         thumbnailUrl = info.thumbnail?.takeIf { it.startsWith("http") },
                         qualityBytesMap = qMap,
+                        availableVideoHeights = heights,
                         audioBytes = bestAudioBytes,
                         availability = AvailabilityStatus.AVAILABLE,
                         availabilityDetail = if (maxH > 0) "Available · Up to ${maxH}p Online" else "Available · Stream Ready",
@@ -1441,7 +1447,7 @@ object StandaloneEngine {
                 if (pauseFlag.get() || cancelFlag.get()) return@withContext
             }
 
-            if (!ytSuccess && isInstagramUrl(task.url)) {
+            if (!ytSuccess && isInstagramUrl(task.url) && (task.audioOnly || task.quality == "best")) {
                 // Automatic Instagram Anonymous GraphQL / Embed fallback when yt-dlp hits login/rate-limit!
                 task.statusLine = "Trying Kestrel Instagram direct resolver…"
                 onUpdate(task)
@@ -1489,6 +1495,15 @@ object StandaloneEngine {
                         "Instagram requires login for this Reel on your IP. Tap 'Connect Instagram' on this card (or in Settings) once — then every Reel downloads effortlessly!"
                     onUpdate(task)
                 }
+            }
+            if (!ytSuccess && !task.audioOnly && VideoQuality.requestedHeight(task.quality) != null &&
+                !pauseFlag.get() && !cancelFlag.get()) {
+                val reason = task.errorMessage.orEmpty()
+                task.errorMessage = "Requested ${task.quality}p could not be downloaded. " +
+                    "No lower quality was downloaded automatically. Try another quality or check sign-in/network. " + reason
+                task.state = DownloadState.ERROR
+                task.statusLine = "Requested quality unavailable or download failed"
+                onUpdate(task)
             }
         } finally {
             activeCancelFlags.remove(task.id)
@@ -2040,7 +2055,7 @@ object StandaloneEngine {
                     addOption("--audio-format", af)
                     addOption("--audio-quality", "0")
                 } else {
-                    addOption("-f", "bestvideo*+bestaudio/best")
+                    addOption("-f", VideoQuality.formatSelector(task.quality))
                     val sortSpec = buildList {
                         if (task.quality != "best") add("res:${task.quality}") else add("res")
                         when (task.preferCodec.lowercase()) {

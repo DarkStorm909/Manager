@@ -52,6 +52,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.GravityCompat
@@ -222,7 +223,8 @@ class MainActivity : AppCompatActivity() {
     )
 
     private val qualityOptions = listOf(
-        "best" to "Best (Max)",
+        "best" to "Best available",
+        "8640" to "16K · 8640p",
         "4320" to "8K · 4320p",
         "2160" to "4K · 2160p",
         "1440" to "2K · 1440p",
@@ -1294,9 +1296,8 @@ class MainActivity : AppCompatActivity() {
             return when {
                 detectedKind != TaskKind.MEDIA -> probedApproxBytes
                 isAudioOnly -> if (probedAudioBytes > 0L) probedAudioBytes else probedApproxBytes
-                else -> probedQualityBytes[selectedQuality]
-                    ?: probedQualityBytes["best"]
-                    ?: probedApproxBytes
+                selectedQuality == "best" -> probedQualityBytes["best"] ?: probedApproxBytes
+                else -> probedQualityBytes[selectedQuality] ?: 0L
             }
         }
 
@@ -1348,9 +1349,8 @@ class MainActivity : AppCompatActivity() {
             refreshProbeSummaryLabel()
         }
 
-        for (rowIdx in 0 until 2) {
+        for (slice in qualityOptions.chunked(4)) {
             val qRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val slice = qualityOptions.subList(rowIdx * 4, (rowIdx + 1) * 4)
             slice.forEachIndexed { idx, (qCode, qLabel) ->
                 val chip = TextView(this).apply {
                     text = qLabel
@@ -1801,7 +1801,7 @@ class MainActivity : AppCompatActivity() {
 
         sheet.setOnDismissListener { probeJob.cancel() }
 
-        startBtn.setOnClickListener {
+        fun startSelectedDownload(downloadQuality: String) {
             probeJob.cancel()
             val chosenDir = dirInput.text.toString().trim().ifBlank { StandaloneEngine.defaultDownloadDir }
             saveDownloadDir(chosenDir)
@@ -1819,7 +1819,8 @@ class MainActivity : AppCompatActivity() {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
-            val selectedTotal = currentSelectedBytes()
+            val selectedTotal = if (downloadQuality == selectedQuality) currentSelectedBytes() else
+                (probedQualityBytes[downloadQuality] ?: 0L)
             val pInfo = probedInfoRef
             val customSpd = taskSpeedInput.text.toString().trim().takeIf { it.isNotEmpty() }
             val customHdrs = taskHeadersInput.text.toString().trim().takeIf { it.isNotEmpty() }
@@ -1830,7 +1831,7 @@ class MainActivity : AppCompatActivity() {
                 url = StandaloneEngine.normalizeMagnetOrUrl(rawUrl),
                 title = chosenTitle,
                 kind = detectedKind,
-                quality = selectedQuality,
+                quality = downloadQuality,
                 audioOnly = isAudioOnly && detectedKind == TaskKind.MEDIA,
                 downloadDir = chosenDir,
                 localTorrentPath = localTorrentPath,
@@ -1863,6 +1864,40 @@ class MainActivity : AppCompatActivity() {
                 initialResumeCapability = pInfo?.resumeCapability ?: ResumeCapability.CHECKING,
                 initialResumeDetail = pInfo?.resumeDetail.orEmpty()
             )
+        }
+
+        startBtn.setOnClickListener {
+            val requested = VideoQuality.requestedHeight(selectedQuality)
+            if (detectedKind != TaskKind.MEDIA || isAudioOnly || requested == null) {
+                startSelectedDownload(selectedQuality)
+            } else if (probeJob.isActive) {
+                Toast.makeText(this, "Checking available video qualities; please wait…", Toast.LENGTH_SHORT).show()
+            } else {
+                val heights = probedInfoRef?.availableVideoHeights.orEmpty()
+                if (requested in heights) {
+                    startSelectedDownload(selectedQuality)
+                } else {
+                    val lower = VideoQuality.lowerHeight(requested, heights)
+                    val message = if (heights.isEmpty()) {
+                        "Available resolutions could not be verified. Try the requested ${requested}p without fallback, " +
+                            "or explicitly choose the best available quality (which may be lower)."
+                    } else {
+                        "The probe did not find ${requested}p. It found up to ${heights.maxOrNull()}p " +
+                            "for this extraction profile. Availability may differ when downloading."
+                    }
+                    val dialog = AlertDialog.Builder(this)
+                        .setTitle("Requested quality not verified")
+                        .setMessage(message)
+                        .setNegativeButton("Cancel", null)
+                        .setNeutralButton("Try ${requested}p") { _, _ -> startSelectedDownload(selectedQuality) }
+                    if (lower != null) {
+                        dialog.setPositiveButton("Use ${lower}p") { _, _ -> startSelectedDownload(lower.toString()) }
+                    } else if (heights.isEmpty()) {
+                        dialog.setPositiveButton("Use best available") { _, _ -> startSelectedDownload("best") }
+                    }
+                    dialog.show()
+                }
+            }
         }
 
         sheet.show()
@@ -2512,7 +2547,7 @@ class MainActivity : AppCompatActivity() {
         // 4. Video, Audio & Post-Processing Defaults
         root.addView(sectionHeader("4 · VIDEO, AUDIO & POST-PROCESSING"))
         root.addView(fieldLabel("Default Video Quality"))
-        val qualPresetList = listOf("best" to "Max/8K", "2160" to "4K", "1080" to "1080p", "720" to "720p", "480" to "480p")
+        val qualPresetList = listOf("best" to "Best", "8640" to "16K", "4320" to "8K", "2160" to "4K", "1080" to "1080p", "720" to "720p", "480" to "480p")
         val qualViews = mutableMapOf<String, TextView>()
         val qualRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun updateQualUi() { qualViews.forEach { (k, v) -> styleChoiceChip(v, k == chosenQuality) } }
@@ -3702,11 +3737,12 @@ class MainActivity : AppCompatActivity() {
                 task.kind == TaskKind.TORRENT -> "TORRENT"
                 task.kind == TaskKind.DIRECT -> "DIRECT"
                 task.audioOnly -> task.audioFormat.uppercase()
-                task.quality == "4320" -> "8K"
-                task.quality == "2160" -> "4K"
-                task.quality == "1440" -> "2K"
-                task.quality == "best" -> "MAX"
-                else -> "${task.quality}P"
+                task.quality == "8640" -> "REQ 16K"
+                task.quality == "4320" -> "REQ 8K"
+                task.quality == "2160" -> "REQ 4K"
+                task.quality == "1440" -> "REQ 2K"
+                task.quality == "best" -> "BEST AVAILABLE"
+                else -> "REQ ${task.quality}P"
             }
             val badgeColor = when (task.kind) {
                 TaskKind.TORRENT -> "#F1DBA8"
