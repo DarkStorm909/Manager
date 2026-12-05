@@ -570,6 +570,7 @@ class MainActivity : AppCompatActivity() {
         }
         val appTitle = TextView(this).apply {
             text = KestrelIcons.buildCalligraphicBrandLine("Kestrel", "")
+            contentDescription = getString(R.string.app_name)
             textSize = 23f
             letterSpacing = 0.02f
         }
@@ -580,6 +581,12 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor(KestrelIcons.GOLD_PRIMARY))
         }
         titleCol.addView(appTitle)
+        titleCol.addView(TextView(this).apply {
+            text = getString(R.string.app_edition)
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor(KestrelIcons.CYAN_ACCENT))
+        })
         titleCol.addView(engineBadge)
 
         fun createHeaderIconBtn(brand: KestrelIcons.Brand, tint: String, onClick: () -> Unit): FrameLayout {
@@ -641,7 +648,7 @@ class MainActivity : AppCompatActivity() {
 
         // Calligraphic Hero Crest + Supported Engine Vector Capability Badges
         val crestTitle = TextView(this).apply {
-            text = "Universal Media, Torrent & Multi-Mirror Atelier"
+            text = "Universal Media, Torrent & Multi-Mirror Downloads"
             textSize = 11.5f
             typeface = KestrelIcons.calligraphicSerifItalic
             setTextColor(Color.parseColor(KestrelIcons.GOLD_PRIMARY))
@@ -3034,7 +3041,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
         }
         brandTextCol.addView(TextView(this).apply {
-            text = "About Kestrel Atelier"
+            text = "About ${getString(R.string.app_name)}"
             KestrelIcons.applyCalligraphicHeading(this, 21f, KestrelIcons.GOLD_BRIGHT)
         })
         val appVerLabel = runCatching {
@@ -3623,7 +3630,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(24), dp(36), dp(24), dp(36))
             }
             emptyCard.addView(TextView(this).apply {
-                text = "Kestrel Atelier Queue"
+                text = "Kestrel Raven Edition Queue"
                 textSize = 11.5f
                 typeface = KestrelIcons.calligraphicSerifItalic
                 gravity = Gravity.CENTER
@@ -6209,11 +6216,11 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
         }
         brandCol.addView(TextView(this).apply {
-            text = KestrelIcons.buildCalligraphicBrandLine("Kestrel", "v${BuildConfig.VERSION_NAME}")
+            text = KestrelIcons.buildCalligraphicBrandLine("Kestrel", getString(R.string.app_edition))
             textSize = 19f
         })
         brandCol.addView(TextView(this).apply {
-            text = "Organized Command & Tools Sidebar"
+            text = "Tools · v${BuildConfig.VERSION_NAME}"
             textSize = 11f
             typeface = KestrelIcons.calligraphicSerifItalic
             setTextColor(Color.parseColor(KestrelIcons.GOLD_PRIMARY))

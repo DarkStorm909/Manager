@@ -1184,3 +1184,13 @@ def test_android_in_app_logo_is_updated():
     logo = ANDROID_SRC / 'res/drawable-xxhdpi/kestrel_logo.png'
     # Check that the old teal logo does not accidentally return.
     assert hashlib.sha256(logo.read_bytes()).hexdigest() != '7aebe9fe683879d18f3d6076c67d9b7ffcbc05664d6f0630f16f246c3029c81a'
+
+
+def test_android_raven_edition_branding():
+    resources = (ANDROID_SRC / "res/values/strings.xml").read_text()
+    activity = (ANDROID_SRC / "java/io/kestrel/downloader/MainActivity.kt").read_text()
+    assert '<string name="app_name">Kestrel Raven Edition</string>' in resources
+    assert '<string name="app_edition">Raven Edition</string>' in resources
+    assert 'getString(R.string.app_edition)' in activity
+    assert 'About Kestrel Atelier' not in activity
+    assert 'Kestrel Atelier Queue' not in activity
