@@ -1085,26 +1085,27 @@ object StandaloneEngine {
             val probeUrl = if (isYouTubeUrl(url)) canonicalizeYouTubeUrl(url) else url
             var ytErrorMsg = ""
             val probeStrategies = if (isYouTubeUrl(probeUrl)) {
-                listOf("yt_tv_android", "yt_cookies_web", "yt_ios_mweb")
+                listOf("yt_high_resolution", "yt_cookies_web", "yt_tv_android")
             } else {
                 listOf("default")
             }
+            var bestProbe: ProbeResult? = null
             for (strategy in probeStrategies) {
-                val probeOk = runCatching {
+                val result = runCatching {
                     val req = YoutubeDLRequest(probeUrl).apply {
                         addOption("--no-playlist")
                         addOption("--socket-timeout", "12")
                         addOption("--no-check-certificates")
                         when (strategy) {
+                            "yt_high_resolution" -> {
+                                addOption("--extractor-args", "youtube:player_client=visionos,ios,web")
+                            }
                             "yt_tv_android" -> {
                                 addOption("--extractor-args", "youtube:player_client=android_vr,tv,web")
                             }
                             "yt_cookies_web" -> {
                                 applySavedCookiesIfAvailable(context, this, targetUrl = probeUrl)
                                 addOption("--extractor-args", "youtube:player_client=web,mweb,tv")
-                            }
-                            "yt_ios_mweb" -> {
-                                addOption("--extractor-args", "youtube:player_client=ios,mweb,android")
                             }
                             else -> {
                                 applySavedCookiesIfAvailable(context, this, targetUrl = probeUrl)
@@ -1211,7 +1212,7 @@ object StandaloneEngine {
                         info.fileSizeApproximate > 0 -> info.fileSizeApproximate
                         else -> 0L
                     }
-                    return@withContext ProbeResult(
+                    ProbeResult(
                         url = probeUrl,
                         title = sanitizeFileName(rawTitle),
                         uploader = info.uploader?.takeIf { it.isNotBlank() },
@@ -1237,9 +1238,14 @@ object StandaloneEngine {
                     )
                 }.onFailure { err ->
                     ytErrorMsg = err.message.orEmpty()
-                }.isSuccess
-                if (probeOk) break
+                }.getOrNull()
+                if (result != null) {
+                    // Keep metadata and estimates from the same profile; do not merge incompatible formats.
+                    if (bestProbe == null || result.maxHeight > bestProbe.maxHeight) bestProbe = result
+                    if (!isYouTubeUrl(probeUrl) || result.maxHeight >= 8640) break
+                }
             }
+            bestProbe?.let { return@withContext it }
 
             // If yt-dlp hit an Instagram rate-limit/login wall during probe, try our anonymous GraphQL resolver!
             if (isInstagramUrl(url)) {
@@ -1520,6 +1526,23 @@ object StandaloneEngine {
                 if (pauseFlag.get() || cancelFlag.get()) return@withContext
             }
 
+            // Only try fallback after all exact-profile attempts, and only for format-not-found.
+            // Network, authentication, storage and other errors must not masquerade as a quality fallback.
+            if (!ytSuccess && !task.audioOnly && VideoQuality.requestedHeight(task.quality) != null &&
+                task.errorMessage.orEmpty().contains("requested format is not available", ignoreCase = true)) {
+                val profiles = if (isYouTubeUrl(task.url)) listOf("yt_primary", "yt_cookies_web", "yt_ios_tv") else listOf("default")
+                for (profile in profiles) {
+                    if (pauseFlag.get() || cancelFlag.get()) return@withContext
+                    task.errorMessage = null
+                    task.statusLine = "Requested quality unavailable; trying fallback…"
+                    onUpdate(task)
+                    ytSuccess = runYtDlpMediaDownload(context, task, targetDir, cancelFlag, pauseFlag, onUpdate,
+                        ytClientProfile = profile, allowQualityFallback = true)
+                    if (ytSuccess || pauseFlag.get() || cancelFlag.get()) break
+                }
+                if (pauseFlag.get() || cancelFlag.get()) return@withContext
+            }
+
             if (!ytSuccess && isInstagramUrl(task.url) && (task.audioOnly || (!task.videoOnly && task.quality == "best"))) {
                 // Automatic Instagram Anonymous GraphQL / Embed fallback when yt-dlp hits login/rate-limit!
                 task.reportedVideoHeight = 0 // The direct resolver does not report stream progress metadata.
@@ -1574,7 +1597,7 @@ object StandaloneEngine {
                 !pauseFlag.get() && !cancelFlag.get()) {
                 val reason = task.errorMessage.orEmpty()
                 task.errorMessage = "Requested ${task.quality}p could not be downloaded. " +
-                    "No lower quality was downloaded automatically. Try another quality or check sign-in/network. " + reason
+                    "No usable fallback was downloaded. Try another quality or check sign-in/network. " + reason
                 task.state = DownloadState.ERROR
                 task.statusLine = "Requested quality unavailable or download failed"
                 onUpdate(task)
@@ -1996,7 +2019,8 @@ object StandaloneEngine {
         cancelFlag: AtomicBoolean,
         pauseFlag: AtomicBoolean,
         onUpdate: (DownloadTask) -> Unit,
-        ytClientProfile: String = "default"
+        ytClientProfile: String = "default",
+        allowQualityFallback: Boolean = false
     ): Boolean {
         return try {
             task.reportedVideoHeight = 0
@@ -2042,8 +2066,8 @@ object StandaloneEngine {
 
                 when {
                     isYt && ytClientProfile == "yt_primary" -> {
-                        // Primary YouTube & Shorts profile: Android VR / TV / iOS clients avoid PO-token & web cookie mismatches!
-                        addOption("--extractor-args", "youtube:player_client=android_vr,tv,ios,web")
+                        // Try high-resolution-capable profiles before Android VR; availability still depends on yt-dlp and YouTube.
+                        addOption("--extractor-args", "youtube:player_client=visionos,ios,web,android_vr,tv")
                     }
                     isYt && ytClientProfile == "yt_cookies_web" -> {
                         // Secondary profile: Web + MWeb with saved Google/YouTube cookies (unlocks age-gated / members videos)
@@ -2139,7 +2163,7 @@ object StandaloneEngine {
                     addOption("--audio-format", af)
                     addOption("--audio-quality", "0")
                 } else {
-                    addOption("-f", VideoQuality.formatSelector(task.quality, task.videoOnly))
+                    addOption("-f", VideoQuality.formatSelector(task.quality, task.videoOnly, allowQualityFallback))
                     val sortSpec = buildList {
                         if (task.quality != "best") add("res:${task.quality}") else add("res")
                         when (task.preferCodec.lowercase()) {
