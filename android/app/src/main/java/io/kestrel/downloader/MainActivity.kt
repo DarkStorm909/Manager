@@ -52,6 +52,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.GravityCompat
@@ -222,7 +223,8 @@ class MainActivity : AppCompatActivity() {
     )
 
     private val qualityOptions = listOf(
-        "best" to "Best (Max)",
+        "best" to "Best available",
+        "8640" to "16K · 8640p",
         "4320" to "8K · 4320p",
         "2160" to "4K · 2160p",
         "1440" to "2K · 1440p",
@@ -1252,6 +1254,7 @@ class MainActivity : AppCompatActivity() {
         var probedQualityBytes: Map<String, Long> = emptyMap()
         var probedAudioBytes: Long = 0L
         var probedInfoRef: ProbeResult? = null
+        var probeFinished = false
         val previewThumbView = ImageView(this).apply {
             visibility = View.GONE
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -1262,6 +1265,16 @@ class MainActivity : AppCompatActivity() {
             previewThumbView,
             LinearLayout.LayoutParams(MATCH_PARENT, dp(145)).apply { bottomMargin = dp(12) }
         )
+
+        // Preview the original page without downloading. This uses the user's browser;
+        // it is not a preview of a trimmed clip or a selected stream.
+        if (rawUrl.startsWith("https://", true) || rawUrl.startsWith("http://", true)) {
+            val previewButton = createChoiceChip("Preview original in browser", KestrelIcons.Brand.PLAY_RESUME) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl))) }
+                    .onFailure { Toast.makeText(this@MainActivity, "No browser available for preview", Toast.LENGTH_SHORT).show() }
+            }
+            root.addView(previewButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        }
 
         // Editable File Name
         root.addView(fieldLabel("Save File Name As"))
@@ -1285,18 +1298,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         var isAudioOnly = false
+        var isVideoOnly = false
+        var refreshQualityDetails: () -> Unit = {}
         var selectedQuality = getSavedDefaultQuality()
         lateinit var btnVideoMode: TextView
+        lateinit var btnSilentVideoMode: TextView
         lateinit var btnAudioMode: TextView
         lateinit var qualitySection: LinearLayout
 
         fun currentSelectedBytes(): Long {
             return when {
                 detectedKind != TaskKind.MEDIA -> probedApproxBytes
-                isAudioOnly -> if (probedAudioBytes > 0L) probedAudioBytes else probedApproxBytes
-                else -> probedQualityBytes[selectedQuality]
-                    ?: probedQualityBytes["best"]
-                    ?: probedApproxBytes
+                isAudioOnly -> probedAudioBytes
+                isVideoOnly -> probedInfoRef?.videoOnlyBytesMap?.get(selectedQuality) ?: 0L
+                selectedQuality == "best" -> probedQualityBytes["best"] ?: probedApproxBytes
+                else -> probedQualityBytes[selectedQuality] ?: 0L
             }
         }
 
@@ -1306,11 +1322,11 @@ class MainActivity : AppCompatActivity() {
             val details = buildList {
                 if (!info.uploader.isNullOrBlank()) add(info.uploader)
                 if (info.maxHeight > 0 && !isAudioOnly) add("Up to ${info.maxHeight}p")
-                if (sz > 0L) add("~${StandaloneEngine.formatBytes(sz)}")
+                if (sz > 0L) add(if (info.kind == TaskKind.MEDIA) "Source estimate ~${StandaloneEngine.formatBytes(sz)}" else "~${StandaloneEngine.formatBytes(sz)}")
                 when (info.kind) {
                     TaskKind.TORRENT -> add("BitTorrent / DHT")
                     TaskKind.DIRECT -> add("Direct File")
-                    TaskKind.MEDIA -> add(if (isAudioOnly) "MP3 Audio" else "Video + Audio")
+                    TaskKind.MEDIA -> add(if (isAudioOnly) "Audio only" else if (isVideoOnly) "Video only" else "Video + Audio")
                 }
             }.joinToString(" · ")
             probeStatus.text = details
@@ -1318,9 +1334,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         fun updateModeUi() {
-            styleChoiceChip(btnVideoMode, !isAudioOnly)
+            styleChoiceChip(btnVideoMode, !isAudioOnly && !isVideoOnly)
+            styleChoiceChip(btnSilentVideoMode, isVideoOnly)
             styleChoiceChip(btnAudioMode, isAudioOnly)
             qualitySection.visibility = if (isAudioOnly) View.GONE else View.VISIBLE
+            refreshQualityDetails()
             refreshProbeSummaryLabel()
         }
 
@@ -1328,19 +1346,33 @@ class MainActivity : AppCompatActivity() {
         val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         btnVideoMode = createChoiceChip("Video + Audio", KestrelIcons.Brand.VIDEO_FILM) {
             isAudioOnly = false
+            isVideoOnly = false
+            updateModeUi()
+        }
+        btnSilentVideoMode = createChoiceChip("Video only", KestrelIcons.Brand.VIDEO_FILM) {
+            isAudioOnly = false
+            isVideoOnly = true
             updateModeUi()
         }
         btnAudioMode = createChoiceChip("Audio Only (${getSavedAudioFormat().uppercase()})", KestrelIcons.Brand.AUDIO_WAVE) {
             isAudioOnly = true
+            isVideoOnly = false
             updateModeUi()
         }
-        modeRow.addView(btnVideoMode, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        modeRow.addView(btnVideoMode, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        modeRow.addView(btnSilentVideoMode, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
         modeRow.addView(btnAudioMode, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         mediaOptionsContainer.addView(modeRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) })
 
         // Quality Grid (Best, 8K, 4K, 2K, 1080p, 720p, 480p, 360p)
         qualitySection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        qualitySection.addView(fieldLabel("Video Quality"))
+        qualitySection.addView(fieldLabel("Video Quality · fetched source sizes"))
+        qualitySection.addView(TextView(this).apply {
+            text = "Source sizes are fetched per format; ~ means estimated. A range means formats differ; + ? means some sizes are unknown. Trim, conversion and merging change the final size."
+            textSize = 11f
+            setTextColor(Color.parseColor(KestrelIcons.TEXT_MUTED))
+            setPadding(0, 0, 0, dp(8))
+        })
         val qualityChipViews = mutableMapOf<String, TextView>()
 
         fun refreshQualitySelection() {
@@ -1368,9 +1400,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        for (rowIdx in 0 until 2) {
+        for (slice in qualityOptions.chunked(4)) {
             val qRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val slice = qualityOptions.subList(rowIdx * 4, (rowIdx + 1) * 4)
             slice.forEachIndexed { idx, (qCode, qLabel) ->
                 val chip = TextView(this).apply {
                     text = qLabel
@@ -1392,6 +1423,27 @@ class MainActivity : AppCompatActivity() {
             }
             qualitySection.addView(qRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
+        refreshQualityDetails = {
+            val heights = if (isVideoOnly) probedInfoRef?.videoOnlyHeights.orEmpty() else probedInfoRef?.availableVideoHeights.orEmpty()
+            val ranges = if (isVideoOnly) probedInfoRef?.videoOnlySourceRanges.orEmpty() else probedInfoRef?.qualitySourceRanges.orEmpty()
+            qualityOptions.forEach { (code, label) ->
+                val range = ranges[code]
+                val detail = when {
+                    range != null -> {
+                        val prefix = if (range.approximate) "~" else ""
+                        val first = StandaloneEngine.formatBytes(range.min)
+                        val last = StandaloneEngine.formatBytes(range.max)
+                        val span = if (range.min == range.max) first else "$first–$last"
+                        "$prefix$span${if (range.incomplete) " + ?" else ""}"
+                    }
+                    probedInfoRef == null && !probeFinished -> "Checking…"
+                    code != "best" && heights.isNotEmpty() && code.toIntOrNull() !in heights -> "Not found"
+                    else -> "Size unknown"
+                }
+                qualityChipViews[code]?.text = "$label\n$detail"
+            }
+        }
+        refreshQualityDetails()
         refreshQualitySelection()
         mediaOptionsContainer.addView(qualitySection)
 
@@ -1427,6 +1479,22 @@ class MainActivity : AppCompatActivity() {
         trimBox.addView(trimStartInput, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         trimBox.addView(trimEndInput, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
 
+        val trimPreviewBtn = createChoiceChip("Preview selected trim (available streams)", KestrelIcons.Brand.PLAY_RESUME) {
+            val startText = trimStartInput.text.toString().trim()
+            val endText = trimEndInput.text.toString().trim()
+            val start = if (startText.isEmpty()) 0.0 else VideoQuality.trimSeconds(startText)
+            val end = VideoQuality.trimSeconds(endText)
+            val info = probedInfoRef
+            when {
+                start == null || end == null || end <= start || end > Int.MAX_VALUE / 1000.0 ->
+                    Toast.makeText(this, "Enter a valid start and end time for the preview.", Toast.LENGTH_LONG).show()
+                VpnProxyManager.resolveConfiguredProxyUrl(this).isNotBlank() || getSavedProxyUrl().isNotBlank() ->
+                    Toast.makeText(this, "Trim preview cannot use the configured proxy. No preview connection was made.", Toast.LENGTH_LONG).show()
+                info?.previewUrl.isNullOrBlank() ->
+                    Toast.makeText(this, "Trim preview unavailable: no compatible public video+audio stream was found.", Toast.LENGTH_LONG).show()
+                else -> showTrimPreview(info!!.previewUrl!!, info.previewHeaders, start, end)
+            }
+        }.apply { visibility = View.GONE }
         lateinit var trimToggleChip: TextView
         lateinit var subsToggleChip: TextView
         lateinit var sbToggleChip: TextView
@@ -1434,6 +1502,7 @@ class MainActivity : AppCompatActivity() {
             trimExpanded = !trimExpanded
             styleChoiceChip(trimToggleChip, trimExpanded)
             trimBox.visibility = if (trimExpanded) View.VISIBLE else View.GONE
+            trimPreviewBtn.visibility = if (trimExpanded) View.VISIBLE else View.GONE
         }
         subsToggleChip = createChoiceChip("Subtitles") {
             embedSubs = !embedSubs
@@ -1451,6 +1520,7 @@ class MainActivity : AppCompatActivity() {
         extraRow.addView(sbToggleChip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.15f))
         mediaOptionsContainer.addView(extraRow)
         mediaOptionsContainer.addView(trimBox)
+        mediaOptionsContainer.addView(trimPreviewBtn, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
         // Expandable Pro Media Options Panel (Codec, Container, Audio Format, Playlist Range, Chapters, Live-from-Start)
         val proMediaPanel = LinearLayout(this).apply {
@@ -1787,6 +1857,7 @@ class MainActivity : AppCompatActivity() {
                     nameInput.setText(info.title)
                 }
                 probedInfoRef = info
+                probeFinished = true
                 probedApproxBytes = info.approxBytes
                 probedQualityBytes = info.qualityBytesMap
                 probedAudioBytes = info.audioBytes
@@ -1800,14 +1871,20 @@ class MainActivity : AppCompatActivity() {
                     info.resumeCapability,
                     info.resumeDetail
                 )
+                refreshQualityDetails()
                 refreshProbeSummaryLabel()
                 refreshQualityAvailability()
             }.onFailure {
+                probeFinished = true
                 val isIgNoCookie = StandaloneEngine.isInstagramUrl(rawUrl) && !StandaloneEngine.hasSavedCookies(this@MainActivity, "instagram")
                 val hint = if (isIgNoCookie) {
                     "Ready · Tip: tap Sign-In if Instagram asks for login"
                 } else {
                     "Ready to download (filename resolves automatically)"
+                }
+                qualityChipViews.forEach { (code, view) ->
+                    val label = qualityOptions.firstOrNull { it.first == code }?.second ?: code
+                    view.text = "$label\nSize unknown"
                 }
                 probeStatus.text = hint
                 probeStatus.setTextColor(Color.parseColor("#CABD9D"))
@@ -1822,7 +1899,18 @@ class MainActivity : AppCompatActivity() {
 
         sheet.setOnDismissListener { probeJob.cancel() }
 
-        startBtn.setOnClickListener {
+        fun startSelectedDownload(downloadQuality: String) {
+            if (trimExpanded && detectedKind == TaskKind.MEDIA) {
+                val start = trimStartInput.text.toString().trim()
+                val end = trimEndInput.text.toString().trim()
+                val startSecs = if (start.isBlank()) 0.0 else VideoQuality.trimSeconds(start)
+                val endSecs = if (end.isBlank()) null else VideoQuality.trimSeconds(end)
+                if (startSecs == null || (end.isNotBlank() && endSecs == null) ||
+                    (endSecs != null && endSecs <= startSecs)) {
+                    Toast.makeText(this, "Enter valid trim times; end must be after start.", Toast.LENGTH_LONG).show()
+                    return
+                }
+            }
             probeJob.cancel()
             val chosenDir = dirInput.text.toString().trim().ifBlank { StandaloneEngine.defaultDownloadDir }
             saveDownloadDir(chosenDir)
@@ -1840,7 +1928,7 @@ class MainActivity : AppCompatActivity() {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .distinct()
-            val selectedTotal = currentSelectedBytes()
+            val selectedTotal = if (detectedKind == TaskKind.MEDIA) 0L else currentSelectedBytes()
             val pInfo = probedInfoRef
             val customSpd = taskSpeedInput.text.toString().trim().takeIf { it.isNotEmpty() }
             val customHdrs = taskHeadersInput.text.toString().trim().takeIf { it.isNotEmpty() }
@@ -1851,8 +1939,9 @@ class MainActivity : AppCompatActivity() {
                 url = StandaloneEngine.normalizeMagnetOrUrl(rawUrl),
                 title = chosenTitle,
                 kind = detectedKind,
-                quality = selectedQuality,
+                quality = downloadQuality,
                 audioOnly = isAudioOnly && detectedKind == TaskKind.MEDIA,
+                videoOnly = isVideoOnly && detectedKind == TaskKind.MEDIA,
                 downloadDir = chosenDir,
                 localTorrentPath = localTorrentPath,
                 mirrorUrls = parsedMirrors,
@@ -1886,7 +1975,87 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        startBtn.setOnClickListener {
+            val requested = VideoQuality.requestedHeight(selectedQuality)
+            if (detectedKind != TaskKind.MEDIA || isAudioOnly || requested == null) {
+                startSelectedDownload(selectedQuality)
+            } else if (probeJob.isActive) {
+                Toast.makeText(this, "Checking available video qualities; please wait…", Toast.LENGTH_SHORT).show()
+            } else {
+                val heights = if (isVideoOnly) probedInfoRef?.videoOnlyHeights.orEmpty() else probedInfoRef?.availableVideoHeights.orEmpty()
+                if (requested in heights) {
+                    startSelectedDownload(selectedQuality)
+                } else {
+                    val lower = VideoQuality.lowerHeight(requested, heights)
+                    val message = if (heights.isEmpty()) {
+                        "Available resolutions could not be verified. Try the requested ${requested}p without fallback, " +
+                            "or explicitly choose the best available quality (which may be lower)."
+                    } else {
+                        "The probe did not find ${requested}p. It found up to ${heights.maxOrNull()}p " +
+                            "for this extraction profile. Availability may differ when downloading."
+                    }
+                    val dialog = AlertDialog.Builder(this)
+                        .setTitle("Requested quality not verified")
+                        .setMessage(message)
+                        .setNegativeButton("Cancel", null)
+                        .setNeutralButton("Try ${requested}p") { _, _ -> startSelectedDownload(selectedQuality) }
+                    if (lower != null) {
+                        dialog.setPositiveButton("Use ${lower}p") { _, _ -> startSelectedDownload(lower.toString()) }
+                    } else if (heights.isEmpty()) {
+                        dialog.setPositiveButton("Use best available") { _, _ -> startSelectedDownload("best") }
+                    }
+                    dialog.show()
+                }
+            }
+        }
+
         sheet.show()
+    }
+
+    /** Preview a progressive stream only; this is not the chosen output format. */
+    private fun showTrimPreview(url: String, headers: Map<String, String>, startSec: Double, endSec: Double) {
+        val video = android.widget.VideoView(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(12))
+            addView(TextView(this@MainActivity).apply {
+                text = "Preview stream may differ from the download quality. Streaming uses data."
+                setPadding(0, 0, 0, dp(8))
+            })
+            addView(video, LinearLayout.LayoutParams(MATCH_PARENT, dp(220)))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Trim preview")
+            .setView(container).setNegativeButton("Close", null).create()
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val endMs = (endSec * 1000).toInt()
+        val startMs = (startSec * 1000).toInt()
+        val monitor = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                if (video.isPlaying && video.currentPosition >= endMs) {
+                    dialog.dismiss()
+                } else {
+                    handler.postDelayed(this, 200)
+                }
+            }
+        }
+        video.setOnPreparedListener {
+            video.seekTo(startMs)
+            video.start()
+            handler.post(monitor)
+        }
+        video.setOnErrorListener { _, _, _ ->
+            Toast.makeText(this, "Preview could not play this stream. Try opening the source in your browser.", Toast.LENGTH_LONG).show()
+            dialog.dismiss()
+            true
+        }
+        video.setOnCompletionListener { dialog.dismiss() }
+        dialog.setOnDismissListener {
+            handler.removeCallbacks(monitor)
+            video.stopPlayback()
+        }
+        dialog.show()
+        video.setVideoURI(Uri.parse(url), headers)
     }
 
     /**
@@ -2076,6 +2245,7 @@ class MainActivity : AppCompatActivity() {
         quality: String,
         audioOnly: Boolean,
         downloadDir: String,
+        videoOnly: Boolean = false,
         localTorrentPath: String? = null,
         mirrorUrls: List<String> = emptyList(),
         extraTrackers: List<String> = emptyList(),
@@ -2114,6 +2284,7 @@ class MainActivity : AppCompatActivity() {
             kind = kind,
             quality = quality,
             audioOnly = audioOnly,
+            videoOnly = videoOnly,
             audioFormat = audioFormatOverride ?: getSavedAudioFormat(),
             playlist = playlistOverride,
             playlistItemsSpec = playlistItemsSpec,
@@ -2533,7 +2704,7 @@ class MainActivity : AppCompatActivity() {
         // 4. Video, Audio & Post-Processing Defaults
         root.addView(sectionHeader("4 · VIDEO, AUDIO & POST-PROCESSING"))
         root.addView(fieldLabel("Default Video Quality"))
-        val qualPresetList = listOf("best" to "Max/8K", "2160" to "4K", "1080" to "1080p", "720" to "720p", "480" to "480p")
+        val qualPresetList = listOf("best" to "Best", "8640" to "16K", "4320" to "8K", "2160" to "4K", "1080" to "1080p", "720" to "720p", "480" to "480p")
         val qualViews = mutableMapOf<String, TextView>()
         val qualRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun updateQualUi() { qualViews.forEach { (k, v) -> styleChoiceChip(v, k == chosenQuality) } }
@@ -3155,6 +3326,7 @@ class MainActivity : AppCompatActivity() {
                         kind = failed.kind,
                         quality = failed.quality,
                         audioOnly = failed.audioOnly,
+                        videoOnly = failed.videoOnly,
                         downloadDir = failed.downloadDir,
                         mirrorUrls = failed.mirrorUrls,
                         extraTrackers = failed.extraTrackers
@@ -3277,6 +3449,7 @@ class MainActivity : AppCompatActivity() {
         var renderedState: DownloadState,
         val titleTv: TextView,
         val pctPillTv: TextView,
+        val streamQualityTv: TextView?,
         val availTv: TextView,
         val resTv: TextView,
         val metaTv: TextView,
@@ -3286,6 +3459,10 @@ class MainActivity : AppCompatActivity() {
 
     private var lastQueueStructureKey: String = ""
     private val activeTaskCardMap = HashMap<String, TaskCardRefs>()
+
+    private fun streamQualityLabel(task: DownloadTask): String =
+        if (task.reportedVideoHeight > 0) "Reported video stream: ${task.reportedVideoHeight}p"
+        else "Reported video stream: unknown"
 
     private fun formatTaskPercentBadge(task: DownloadTask): String {
         return when (task.state) {
@@ -3397,6 +3574,7 @@ class MainActivity : AppCompatActivity() {
                 val refs = activeTaskCardMap[task.id] ?: continue
                 if (refs.titleTv.text.toString() != task.title) refs.titleTv.text = task.title
                 refs.pctPillTv.text = formatTaskPercentBadge(task)
+                refs.streamQualityTv?.text = streamQualityLabel(task)
                 refs.metaTv.text = buildTaskMetaText(task)
                 val spdEta = buildTaskSpeedEtaText(task)
                 refs.speedEtaTv.text = spdEta
@@ -3723,11 +3901,12 @@ class MainActivity : AppCompatActivity() {
                 task.kind == TaskKind.TORRENT -> "TORRENT"
                 task.kind == TaskKind.DIRECT -> "DIRECT"
                 task.audioOnly -> task.audioFormat.uppercase()
-                task.quality == "4320" -> "8K"
-                task.quality == "2160" -> "4K"
-                task.quality == "1440" -> "2K"
-                task.quality == "best" -> "MAX"
-                else -> "${task.quality}P"
+                task.quality == "8640" -> "REQ 16K"
+                task.quality == "4320" -> "REQ 8K"
+                task.quality == "2160" -> "REQ 4K"
+                task.quality == "1440" -> "REQ 2K"
+                task.quality == "best" -> "BEST AVAILABLE"
+                else -> "REQ ${task.quality}P"
             }
             val badgeColor = when (task.kind) {
                 TaskKind.TORRENT -> "#F1DBA8"
@@ -3746,6 +3925,17 @@ class MainActivity : AppCompatActivity() {
             topRow.addView(pctPillTv)
             topRow.addView(badgeTv)
             card.addView(topRow)
+
+            // The request badge above is not evidence of the selected stream's resolution.
+            val streamQualityTv = if (task.kind == TaskKind.MEDIA && !task.audioOnly) {
+                TextView(this).apply {
+                    text = streamQualityLabel(task)
+                    textSize = 11f
+                    setTextColor(Color.parseColor(KestrelIcons.TEXT_MUTED))
+                    setPadding(0, dp(5), 0, 0)
+                    card.addView(this)
+                }
+            } else null
 
             // Download Availability Status + Resume Support Status Pill Row!
             val statusCapRow = LinearLayout(this).apply {
@@ -3906,6 +4096,7 @@ class MainActivity : AppCompatActivity() {
                 renderedState = task.state,
                 titleTv = titleTv,
                 pctPillTv = pctPillTv,
+                streamQualityTv = streamQualityTv,
                 availTv = availTv,
                 resTv = resTv,
                 metaTv = metaTv,
@@ -3982,6 +4173,7 @@ class MainActivity : AppCompatActivity() {
                             kind = task.kind,
                             quality = task.quality,
                             audioOnly = task.audioOnly,
+                            videoOnly = task.videoOnly,
                             downloadDir = task.downloadDir,
                             localTorrentPath = task.localTorrentPath,
                             mirrorUrls = task.mirrorUrls,

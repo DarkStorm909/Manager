@@ -43,21 +43,17 @@ jobs:
       - name: Prepare Release APKs
         run: |
           mkdir -p dist-apk
-          if [ -f android/app/build/outputs/apk/release/app-arm64-v8a-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk dist-apk/Kestrel-Android.apk
-          else
-            cp android/app/build/outputs/apk/release/app-universal-release.apk dist-apk/Kestrel-Android.apk || \
-            cp android/app/build/outputs/apk/release/app-release.apk dist-apk/Kestrel-Android.apk
-          fi
-          if [ -f android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist-apk/Kestrel-Android-arm32.apk
-          fi
-          if [ -f android/app/build/outputs/apk/release/app-universal-release.apk ]; then
-            cp android/app/build/outputs/apk/release/app-universal-release.apk dist-apk/Kestrel-Android-universal.apk
-          fi
+          # Each supported architecture gets its own APK; no universal APK is built.
+          cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk dist-apk/Kestrel-Android.apk
+          cp android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist-apk/Kestrel-Android-arm32.apk
+          cp android/app/build/outputs/apk/release/app-x86_64-release.apk dist-apk/Kestrel-Android-x86_64.apk
           ls -lh dist-apk/
 
+      # GitHub Actions artifact storage is separate from release assets. A quota
+      # failure here must not prevent the release upload; it is reported below.
       - name: Upload Kestrel APK artifact
+        id: apk_artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Kestrel-Android-APK
@@ -81,6 +77,8 @@ jobs:
               --title "Kestrel v${VER_NAME} for Android (versionCode ${VER_CODE})" \
               --notes "Signed APKs built from main at version ${VER_NAME} (versionCode ${VER_CODE})."
           fi
+          gh release edit latest-android --title "Kestrel v${VER_NAME} for Android" \
+            --notes "Android v${VER_NAME} (versionCode ${VER_CODE}). Separate arm64, arm32 and x86_64 APKs; no universal APK. High-resolution source access and trim preview have not been verified on an Android device."
           echo "SHIPPED_TO_THIS_REPO=1" >> "$GITHUB_ENV"
 
       # Mirrors the APK to the PUBLIC Kestrel-Releases repo. This repo is
@@ -132,23 +130,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # This is the guaranteed path, so a missing asset here is a real
-          # failure, not a skip. Assert the version we just built, so a stale
-          # release cannot pass by accident.
-          VER_CODE=$(grep -oE 'versionCode = [0-9]+' android/app/build.gradle.kts | awk '{print $3}')
-          COUNT=$(gh release view latest-android --json assets --jq '.assets | length')
-          echo "attached assets: $COUNT"
-          if [ "$COUNT" -lt 1 ]; then
-            echo "::error title=Publish failed::No assets on latest-android in this repo"
+          # Verify every attached asset matches this run, not merely an old name.
+          assets=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/latest-android")
+          for file in dist-apk/*.apk; do
+            name=$(basename "$file")
+            expected="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            actual=$(echo "$assets" | jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest')
+            if [ "$actual" != "$expected" ]; then
+              echo "::error title=Publish verification failed::Digest mismatch or missing asset: $name"
+              exit 1
+            fi
+            echo "Verified $name ($actual)"
+          done
+          if echo "$assets" | jq -e '.assets[] | select(.name == "Kestrel-Android-universal.apk")' >/dev/null; then
+            echo "::error title=Publish verification failed::Obsolete universal APK is still attached"
             exit 1
           fi
-          gh release view latest-android --json assets \
-            --jq '.assets[].name' | tee /tmp/names.txt
-          if ! grep -q "Kestrel-Android.apk" /tmp/names.txt; then
-            echo "::error title=Publish failed::Kestrel-Android.apk missing from latest-android"
-            exit 1
-          fi
-          echo "verified versionCode ${VER_CODE} APKs are attached"
 
       # Makes the run page answer one question unambiguously: did this run
       # actually ship an installable APK? A green build with a skipped publish
@@ -162,6 +159,7 @@ jobs:
           {
             echo "### Android build summary — v${VER_NAME}"
             echo ""
+            echo "- Actions artifact upload outcome: ${{ steps.apk_artifact.outcome }} (separate from release assets)."
             if [ -n "${SHIPPED_TO_THIS_REPO:-}" ]; then
               echo "- **Shipped** to [\`latest-android\`](https://github.com/DarkStorm909/Kestrel-2.0/releases/tag/latest-android) in this repo."
             else
