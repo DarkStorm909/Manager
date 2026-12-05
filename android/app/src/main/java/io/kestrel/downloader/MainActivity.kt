@@ -1749,27 +1749,28 @@ class MainActivity : AppCompatActivity() {
         root.addView(netAdvBox)
 
         // Selective Torrent File-Tree Picker (for .torrent files & remote .torrent URLs)
-        if (detectedKind == TaskKind.TORRENT && localTorrentPath.isNullOrBlank() &&
-            StandaloneEngine.normalizeMagnetOrUrl(rawUrl).startsWith("magnet:?", true)) {
-            root.addView(TextView(this).apply {
-                text = "Magnet file lists require peer metadata. To choose files before downloading, open a .torrent file instead. Magnets download all files."
-                textSize = 12f
-                setTextColor(Color.parseColor("#AAB8C9"))
-                setPadding(0, 0, 0, dp(10))
-            })
-        }
+        val isMagnet = localTorrentPath.isNullOrBlank() && StandaloneEngine.normalizeMagnetOrUrl(rawUrl).startsWith("magnet:?", true)
         var selectedTorrentIndicesSpec: String? = null
-        if (detectedKind == TaskKind.TORRENT && (!localTorrentPath.isNullOrBlank() || !StandaloneEngine.normalizeMagnetOrUrl(rawUrl).startsWith("magnet:?", true))) {
+        if (detectedKind == TaskKind.TORRENT) {
             val torrentPickerBtn = createChoiceChip(
                 "Inspect & Select Specific Files Inside Torrent",
                 KestrelIcons.Brand.TORRENT_MAGNET
             ) {}
             torrentPickerBtn.setOnClickListener {
-                Toast.makeText(this@MainActivity, "Reading .torrent file tree…", Toast.LENGTH_SHORT).show()
+                if (isMagnet && getSavedProxyUrl().isNotBlank()) {
+                    Toast.makeText(this@MainActivity, "Magnet inspection is unavailable with an app proxy; use a system VPN or a .torrent file.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                torrentPickerBtn.isEnabled = false
+                Toast.makeText(this@MainActivity, if (isMagnet) "Fetching magnet metadata from peers (up to 60 seconds)…" else "Reading torrent file tree…", Toast.LENGTH_LONG).show()
                 uiScope.launch {
-                    val entries = StandaloneEngine.listTorrentFiles(this@MainActivity, localTorrentPath, rawUrl)
+                    val entries = try {
+                        if (isMagnet) StandaloneEngine.inspectMagnetFiles(this@MainActivity, StandaloneEngine.normalizeMagnetOrUrl(rawUrl))
+                        else StandaloneEngine.listTorrentFiles(this@MainActivity, localTorrentPath, rawUrl)
+                    } finally { torrentPickerBtn.isEnabled = true }
+                    if (!sheet.isShowing) return@launch
                     if (entries.isEmpty()) {
-                        Toast.makeText(this@MainActivity, "Could not read torrent files. Check the link or connection; your selection was not changed.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, "Could not inspect files. Check peers, network, VPN guard or proxy; selection unchanged.", Toast.LENGTH_SHORT).show()
                     } else {
                         showTorrentFilePickerDialog(entries, selectedTorrentIndicesSpec) { spec ->
                             selectedTorrentIndicesSpec = spec
@@ -4704,6 +4705,13 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { if (::browserWebView.isInitialized && browserWebView.canGoBack()) browserWebView.goBack() }
         }
 
+        val homeAddressBtn = ImageView(this).apply {
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.HOME, 17, "#DADFE6"))
+            contentDescription = "Browser home"
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setOnClickListener { loadBrowserHomeStartPage() }
+        }
+
         // Tappable Vector Search Engine Selector Pill (Google | DuckDuckGo | Brave | Bing | YouTube)
         val searchEnginePill = ImageView(this).apply {
             fun syncEngineBadge(iv: ImageView) {
@@ -4804,6 +4812,7 @@ class MainActivity : AppCompatActivity() {
 
         addressRow.addView(sidebarBtn)
         addressRow.addView(backBtn)
+        addressRow.addView(homeAddressBtn)
         addressRow.addView(searchEnginePill)
         addressRow.addView(browserUrlBar)
         addressRow.addView(goBtn)
@@ -4940,6 +4949,24 @@ class MainActivity : AppCompatActivity() {
         vpnToolbarPill.addView(browserVpnChipIcon)
         vpnToolbarPill.addView(browserVpnChipLabel)
         toolbarInner.addView(vpnToolbarPill)
+
+        val searchSettingsBtn = KestrelIcons.createIconChip(
+            this, KestrelIcons.Brand.GOOGLE, "Search settings",
+            textHex = "#DAE0E7", bgHex = "#121C2D", strokeHex = "#26FFFFFF", iconSizeDp = 13
+        ) {
+            val names = arrayOf("Google SafeSearch", "Bing search settings", "DuckDuckGo settings", "Brave Search settings")
+            val urls = arrayOf("https://www.google.com/safesearch", "https://www.bing.com/account/general",
+                "https://duckduckgo.com/settings", "https://search.brave.com/settings")
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Search provider settings")
+                .setMessage("Settings are controlled by the search provider. Use a normal tab to save preferences; account, network or parental controls may lock SafeSearch.")
+                .setItems(names) { _, which -> navigateBrowserTo(urls[which]) }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+        }
+        toolbarInner.addView(searchSettingsBtn)
 
         // Toolbar Item 5: Home + Reload + Forward compact controls
         val homeToolbarBtn = KestrelIcons.createIconChip(
@@ -5824,6 +5851,9 @@ class MainActivity : AppCompatActivity() {
         activeBrowserTabId = target.id
         browserWebView = target.webView
         browserIncognitoMode = target.isIncognito
+        // Cookie acceptance is global to WebView, not per tab. Restore it when leaving
+        // a private tab so regular search preferences and sign-ins can be saved again.
+        CookieManager.getInstance().setAcceptCookie(!target.isIncognito)
         webPageJsScrollY = target.jsScrollY
 
         browserTabs.forEach { s ->

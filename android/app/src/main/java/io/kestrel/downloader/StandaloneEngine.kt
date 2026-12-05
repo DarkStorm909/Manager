@@ -10,6 +10,7 @@ import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -23,6 +24,7 @@ import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -3079,6 +3081,43 @@ object StandaloneEngine {
         val path: String,
         val sizeText: String
     )
+
+    /** Fetch magnet metadata only. Payload files are never downloaded during inspection. */
+    suspend fun inspectMagnetFiles(context: Context, magnet: String): List<TorrentEntryItem> = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        if (VpnProxyManager.isRequireVpnEnabled(appCtx) && !VpnProxyManager.isProtectedNow(appCtx)) return@withContext emptyList()
+        // aria2's peer/DHT traffic is not protected by an HTTP application proxy.
+        if (VpnProxyManager.resolveConfiguredProxyUrl(appCtx).isNotBlank()) return@withContext emptyList()
+        if (!ensureInitialized(appCtx)) return@withContext emptyList()
+        val binDir = File(appCtx.applicationInfo.nativeLibraryDir)
+        val aria = File(binDir, "libaria2c.so")
+        if (!aria.exists()) return@withContext emptyList()
+        val dir = File(appCtx.cacheDir, "magnet_inspect_${UUID.randomUUID()}")
+        if (!dir.mkdirs()) return@withContext emptyList()
+        var process: Process? = null
+        try {
+            val ariaLib = File(appCtx.noBackupFilesDir, "${YoutubeDL.baseName}/packages/aria2c/usr/lib")
+            val cmd = listOf(aria.absolutePath, "--dir=${dir.absolutePath}",
+                "--bt-metadata-only=true", "--bt-save-metadata=true", "--enable-dht=true",
+                "--enable-dht6=true", "--enable-peer-exchange=true", "--bt-stop-timeout=45",
+                "--bt-tracker=$PUBLIC_BT_TRACKERS", "--console-log-level=error", magnet)
+            val pb = ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(File(dir, "inspect.log"))
+            pb.environment()["LD_LIBRARY_PATH"] = "${ariaLib.absolutePath}:${binDir.absolutePath}"
+            pb.environment()["HOME"] = dir.absolutePath
+            process = pb.start()
+            if (!process.waitFor(60, TimeUnit.SECONDS)) return@withContext emptyList()
+            val torrent = dir.listFiles()?.firstOrNull { it.isFile && it.extension.equals("torrent", true) }
+                ?: return@withContext emptyList()
+            listTorrentFiles(appCtx, torrent.absolutePath)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            process?.let { if (it.isAlive) { it.destroy(); it.waitFor(2, TimeUnit.SECONDS); if (it.isAlive) it.destroyForcibly() } }
+            dir.deleteRecursively()
+        }
+    }
 
     /**
      * Lists every file & index inside a local `.torrent` file (or remote `.torrent` URL) using

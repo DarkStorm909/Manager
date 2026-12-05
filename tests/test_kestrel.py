@@ -1216,7 +1216,8 @@ def test_android_torrent_selection_and_pause_safeguards():
     engine = (root / "StandaloneEngine.kt").read_text()
     queue = (root / "DownloadQueueManager.kt").read_text()
     assert "showTorrentFilePickerDialog(entries, selectedTorrentIndicesSpec)" in activity
-    assert "Magnets download all files" in activity
+    assert "inspectMagnetFiles" in activity
+    assert '"--bt-metadata-only=true"' in engine
     assert 'cmd.add("--select-file=$selFiles")' in engine
     assert 'put("selectTorrentFileIndices", t.selectTorrentFileIndices ?: "")' in queue
     assert "catch (e: java.io.IOException)" in engine
