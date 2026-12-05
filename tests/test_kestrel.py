@@ -1166,3 +1166,21 @@ def test_android_brand_icons_keep_their_official_hues():
     # Google blue and Facebook blue must survive untouched by the reskin.
     assert "#4285F4" in block, "Google mark recoloured away from brand blue"
     assert "#1877F2" in block, "Facebook mark recoloured away from brand blue"
+
+
+def test_android_primary_ui_uses_crimson_with_readable_text():
+    activity = (ANDROID_SRC / "java/io/kestrel/downloader/MainActivity.kt").read_text()
+    primary = activity.split('val actionBtn = Button(this).apply {', 1)[1].split('val batchBtn', 1)[0]
+    assert '"#A80F2B", "#780B20"' in primary
+    assert 'setTextColor(Color.parseColor("#FFFFFF"))' in primary
+    nav = activity.split('private fun styleNavTab', 1)[1].split('// ===', 1)[0]
+    assert '"#A80F2B", "#780B20"' in nav
+    assert 'val fg = "#FFFFFF"' in nav
+
+
+def test_android_in_app_logo_is_updated():
+    import hashlib
+
+    logo = ANDROID_SRC / 'res/drawable-xxhdpi/kestrel_logo.png'
+    # Check that the old teal logo does not accidentally return.
+    assert hashlib.sha256(logo.read_bytes()).hexdigest() != '7aebe9fe683879d18f3d6076c67d9b7ffcbc05664d6f0630f16f246c3029c81a'

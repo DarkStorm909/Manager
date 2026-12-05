@@ -536,7 +536,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildStandaloneUi(): LinearLayout {
         val mainCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = verticalGradient("#0E0908", "#090605")
+            background = verticalGradient("#300A12", "#16080B")
         }
 
         // 1. Safe-Area Top Header Bar with Calligraphic Brand Emblem & Vector Action Icons
@@ -547,7 +547,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val logoCard = FrameLayout(this).apply {
-            background = gradientCard("#2B1E19", "#17100E", dp(15), KestrelIcons.STROKE_GOLD)
+            background = gradientCard("#171215", "#090809", dp(15), KestrelIcons.STROKE_SUBTLE)
             layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
                 marginEnd = dp(12)
             }
@@ -567,7 +567,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
         }
         val appTitle = TextView(this).apply {
-            text = KestrelIcons.buildCalligraphicBrandLine("Kestrel", "Atelier Edition")
+            text = KestrelIcons.buildCalligraphicBrandLine("Kestrel", "")
             textSize = 23f
             letterSpacing = 0.02f
         }
@@ -582,7 +582,7 @@ class MainActivity : AppCompatActivity() {
 
         fun createHeaderIconBtn(brand: KestrelIcons.Brand, tint: String, onClick: () -> Unit): FrameLayout {
             return FrameLayout(this).apply {
-                background = gradientCard("#281B17", "#18110E", dp(12), KestrelIcons.STROKE_GOLD)
+                background = gradientCard("#191417", "#0C0A0B", dp(12), KestrelIcons.STROKE_SUBTLE)
                 layoutParams = LinearLayout.LayoutParams(dp(39), dp(39)).apply { marginStart = dp(7) }
                 addView(
                     ImageView(this@MainActivity).apply {
@@ -595,7 +595,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val sidebarOpenBtn = FrameLayout(this).apply {
-            background = gradientCard("#2E201B", "#1A120F", dp(13), KestrelIcons.STROKE_GOLD)
+            background = gradientCard("#191417", "#0C0A0B", dp(13), KestrelIcons.STROKE_SUBTLE)
             layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) }
             addView(
                 ImageView(this@MainActivity).apply {
@@ -627,7 +627,7 @@ class MainActivity : AppCompatActivity() {
         // 2. Flagship Royal Glass Hero Composer Card
         heroCardView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#291C18", "#18100E", dp(22), KestrelIcons.STROKE_GOLD)
+            background = gradientCard("#59101F", "#280B11", dp(22), KestrelIcons.STROKE_SUBTLE)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         val heroCard = heroCardView
@@ -670,7 +670,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f
             maxLines = 2
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            background = roundedRect("#0F0A09", dp(14), "#2EE6C37A")
+            background = roundedRect("#130A0C", dp(14), "#55FF2E4C")
             setPadding(dp(14), dp(11), dp(14), dp(11))
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
                 marginEnd = dp(8)
@@ -682,7 +682,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12.5f
             typeface = KestrelIcons.editorialSerifBold
             setTextColor(Color.parseColor(KestrelIcons.GOLD_BRIGHT))
-            background = roundedRect("#30211C", dp(13), KestrelIcons.STROKE_GOLD)
+            background = roundedRect("#66132A", dp(13), KestrelIcons.STROKE_SUBTLE)
             setPadding(dp(14), dp(12), dp(14), dp(12))
             setOnClickListener {
                 val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -717,8 +717,8 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 13.5f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(14))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(14))
             setPadding(dp(12), dp(11), dp(12), dp(11))
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
                 marginEnd = dp(6)
@@ -798,8 +798,8 @@ class MainActivity : AppCompatActivity() {
             text = "Grab Link"
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(9))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(9))
             setPadding(dp(11), dp(6), dp(11), dp(6))
             setOnClickListener {
                 val u = lastPromptedClipboardUrl
@@ -824,7 +824,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            background = gradientCard("#291C18", "#1B1310", dp(14), KestrelIcons.STROKE_GOLD)
+            background = gradientCard("#4A0D19", "#210A0F", dp(14), KestrelIcons.STROKE_SUBTLE)
             setPadding(dp(14), dp(9), dp(14), dp(9))
         }
         val meterParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
@@ -853,7 +853,7 @@ class MainActivity : AppCompatActivity() {
         //    Queue | Browser | Files | Studio (All Tools) | PC/LAN
         val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = roundedRect("#1C1310", dp(15), KestrelIcons.STROKE_GOLD)
+            background = roundedRect("#250B11", dp(15), KestrelIcons.STROKE_SUBTLE)
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         navRowView = navRow
@@ -1072,9 +1072,9 @@ class MainActivity : AppCompatActivity() {
     private fun styleNavTab(view: TextView, active: Boolean) {
         val brand = view.tag as? KestrelIcons.Brand
         if (active) {
-            val fg = "#171104"
+            val fg = "#FFFFFF"
             view.setTextColor(Color.parseColor(fg))
-            view.background = horizontalGradient("#F8DFAA", "#D5A853", dp(11))
+            view.background = horizontalGradient("#A80F2B", "#780B20", dp(11))
             if (brand != null) {
                 view.setCompoundDrawablesWithIntrinsicBounds(
                     KestrelIcons.drawable(this, brand, 13, fg), null, null, null
@@ -1086,7 +1086,7 @@ class MainActivity : AppCompatActivity() {
             view.background = null
             if (brand != null) {
                 view.setCompoundDrawablesWithIntrinsicBounds(
-                    KestrelIcons.drawable(this, brand, 13, KestrelIcons.GOLD_PRIMARY), null, null, null
+                    KestrelIcons.drawable(this, brand, 13, KestrelIcons.TEXT_MUTED), null, null, null
                 )
             }
         }
@@ -1750,8 +1750,8 @@ class MainActivity : AppCompatActivity() {
             text = "Start Download"
             isAllCaps = false
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(14))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(14))
         }
         btnRow.addView(cancelBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(10) })
         btnRow.addView(startBtn, LinearLayout.LayoutParams(0, WRAP_CONTENT, 2f))
@@ -2905,8 +2905,8 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 14f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(14))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(14))
             setPadding(dp(16), dp(12), dp(16), dp(12))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 topMargin = dp(14)
@@ -3528,9 +3528,9 @@ class MainActivity : AppCompatActivity() {
                 text = label
                 textSize = 11.5f
                 typeface = KestrelIcons.editorialSerifBold
-                setTextColor(Color.parseColor(if (selected) "#161004" else "#CDC1A3"))
+                setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#CDC1A3"))
                 background = if (selected) {
-                    horizontalGradient("#F8DFAA", "#D5A853", dp(999))
+                    horizontalGradient("#A80F2B", "#780B20", dp(999))
                 } else {
                     roundedRect("#221714", dp(999), "#24E6C37A")
                 }
@@ -4552,8 +4552,8 @@ class MainActivity : AppCompatActivity() {
             text = "Go"
             textSize = 11.5f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(9))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(9))
             setPadding(dp(10), dp(7), dp(10), dp(7))
             setOnClickListener { navigateBrowserTo(browserUrlBar.text.toString()) }
         }
@@ -5782,8 +5782,8 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(12))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(12))
             setLeadingIcon(this, KestrelIcons.Brand.PLUS_NEW, "#161004", 14, 6)
             setOnClickListener {
                 sheet.dismiss()
@@ -6726,8 +6726,8 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 14f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(14))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(14))
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener {
                 val customRaw = customEndpointEdit.text.toString().trim()
@@ -9631,8 +9631,8 @@ class MainActivity : AppCompatActivity() {
             text = "Confirm Selected Torrent Files"
             isAllCaps = false
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(14))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(14))
             setOnClickListener {
                 if (selectedSet.isEmpty()) {
                     Toast.makeText(this@MainActivity, "Select at least one file", Toast.LENGTH_SHORT).show()
@@ -10014,8 +10014,8 @@ class MainActivity : AppCompatActivity() {
                 text = "Batch Download Selected Images"
                 isAllCaps = false
                 typeface = KestrelIcons.editorialSerifBold
-                setTextColor(Color.parseColor("#161004"))
-                background = horizontalGradient("#F8DFAA", "#D5A853", dp(14))
+                setTextColor(Color.parseColor("#FFFFFF"))
+                background = horizontalGradient("#A80F2B", "#780B20", dp(14))
                 setOnClickListener {
                     if (selectedUrls.isEmpty()) {
                         Toast.makeText(this@MainActivity, "Select at least 1 image", Toast.LENGTH_SHORT).show()
@@ -10114,8 +10114,8 @@ class MainActivity : AppCompatActivity() {
             text = "Save Custom Userscript & Reload"
             isAllCaps = false
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(14))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(14))
             setOnClickListener {
                 prefs().edit().putString("uscript_custom_js", customJsInput.text.toString().trim()).apply()
                 if (::browserWebView.isInitialized && currentBrowserPageUrl.isNotBlank()) browserWebView.reload()
@@ -10251,8 +10251,8 @@ class MainActivity : AppCompatActivity() {
                 text = "Lock & Activate Private Vault"
                 isAllCaps = false
                 typeface = KestrelIcons.editorialSerifBold
-                setTextColor(Color.parseColor("#161004"))
-                background = horizontalGradient("#F8DFAA", "#D5A853", dp(14))
+                setTextColor(Color.parseColor("#FFFFFF"))
+                background = horizontalGradient("#A80F2B", "#780B20", dp(14))
                 setOnClickListener {
                     val p = pinEdit.text.toString().trim()
                     if (p.length < 4) {
@@ -10289,8 +10289,8 @@ class MainActivity : AppCompatActivity() {
             text = "Unlock Vault"
             isAllCaps = false
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(14))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(14))
             setOnClickListener {
                 if (KestrelSuiteModules.verifyVaultPin(this@MainActivity, pinEdit.text.toString())) {
                     unlockSheet.dismiss()
@@ -10473,8 +10473,8 @@ class MainActivity : AppCompatActivity() {
             text = "Save Channel / Playlist to Watchlist"
             isAllCaps = false
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(13))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(13))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
             setOnClickListener {
                 val u = urlIn.text.toString().trim()
@@ -10525,8 +10525,8 @@ class MainActivity : AppCompatActivity() {
             text = "Export Full Backup to Kestrel Folder"
             isAllCaps = false
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#161004"))
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(14))
+            setTextColor(Color.parseColor("#FFFFFF"))
+            background = horizontalGradient("#A80F2B", "#780B20", dp(14))
             setLeadingIcon(this, KestrelIcons.Brand.UPLOAD_EXPORT, "#161004", 16, 7)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) }
             setOnClickListener {
