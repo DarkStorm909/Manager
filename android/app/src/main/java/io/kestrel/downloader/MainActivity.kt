@@ -1348,6 +1348,26 @@ class MainActivity : AppCompatActivity() {
             refreshProbeSummaryLabel()
         }
 
+        // Grey out quality tiers the probed source doesn't actually offer
+        // (e.g. only 360p returned) instead of letting the user pick a
+        // resolution that cannot be downloaded.
+        fun refreshQualityAvailability() {
+            val info = probedInfoRef ?: return
+            val maxH = info.maxHeight
+            if (maxH <= 0 || info.kind != TaskKind.MEDIA) return
+            qualityChipViews.forEach { (code, view) ->
+                val cap = code.toIntOrNull()
+                val enabled = cap == null || cap <= maxH
+                view.isEnabled = enabled
+                view.alpha = if (enabled) 1f else 0.35f
+            }
+            val selectedCap = selectedQuality.toIntOrNull()
+            if (selectedCap != null && selectedCap > maxH) {
+                selectedQuality = "best"
+                refreshQualitySelection()
+            }
+        }
+
         for (rowIdx in 0 until 2) {
             val qRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val slice = qualityOptions.subList(rowIdx * 4, (rowIdx + 1) * 4)
@@ -1781,6 +1801,7 @@ class MainActivity : AppCompatActivity() {
                     info.resumeDetail
                 )
                 refreshProbeSummaryLabel()
+                refreshQualityAvailability()
             }.onFailure {
                 val isIgNoCookie = StandaloneEngine.isInstagramUrl(rawUrl) && !StandaloneEngine.hasSavedCookies(this@MainActivity, "instagram")
                 val hint = if (isIgNoCookie) {
