@@ -1168,24 +1168,6 @@ def test_android_brand_icons_keep_their_official_hues():
     assert "#1877F2" in block, "Facebook mark recoloured away from brand blue"
 
 
-def test_frame_ancestors_defaults_to_loopback_only(client):
-    """Secure default: a hosted page must not be able to frame the app."""
-    csp = client.get("/").headers["content-security-policy"]
-    ancestors = csp.split("frame-ancestors", 1)[1]
-    assert "'self'" in ancestors
-    assert "localhost" in ancestors
-    assert "https://*" not in ancestors, "wildcard framing must not be the default"
-
-
-def test_frame_ancestors_accepts_a_configured_preview_origin(client, monkeypatch):
-    """A sandbox preview is a different origin; without this the UI goes blank."""
-    monkeypatch.setenv("KESTREL_FRAME_ANCESTORS", "https://*.e2b.app")
-    csp = client.get("/").headers["content-security-policy"]
-    ancestors = csp.split("frame-ancestors", 1)[1]
-    assert "https://*.e2b.app" in ancestors
-    assert "'self'" in ancestors, "adding an origin must not drop the defaults"
-
-
 def test_android_primary_ui_uses_crimson_with_readable_text():
     activity = (ANDROID_SRC / "java/io/kestrel/downloader/MainActivity.kt").read_text()
     primary = activity.split('val actionBtn = Button(this).apply {', 1)[1].split('val batchBtn', 1)[0]

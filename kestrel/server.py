@@ -308,44 +308,20 @@ async def health(request: Request) -> dict[str, Any]:
     }
 
 
-def _frame_ancestors() -> str:
-    """Origins permitted to embed the UI in an iframe.
-
-    Defaults to self plus loopback, which is what a local preview page needs.
-
-    A hosted preview (for example a sandbox proxy serving the app at
-    https://<port>-<id>.e2b.app) is a different origin, so the browser will
-    refuse to frame the app and the preview simply goes blank while the server
-    itself looks perfectly healthy. Set KESTREL_FRAME_ANCESTORS to the origin(s)
-    that must be allowed, space separated:
-
-        KESTREL_FRAME_ANCESTORS="https://*.e2b.app"
-
-    Kept opt-in rather than defaulting to https: so that an app exposing a LAN
-    server cannot be framed by any random site by accident.
-    """
-    extra = [
-        origin.strip()
-        for origin in os.getenv("KESTREL_FRAME_ANCESTORS", "").split()
-        if origin.strip()
-    ]
-    parts = ["'self'", "http://localhost:*", "http://127.0.0.1:*", *extra]
-    return " ".join(dict.fromkeys(parts))
-
-
 @app.middleware("http")
 async def security_headers(request: Request, call_next: Any) -> Any:
-    """CSP and friends. Nothing external is needed beyond an opt-in frame origin."""
+    """CSP and friends. Everything is local, so no external origins are needed."""
     response = await call_next(request)
-    # X-Frame-Options is intentionally not set to DENY: it cannot express an
-    # allow-list and would override the CSP frame-ancestors directive.
+    # frame-ancestors allows localhost/127.0.0.1 so the UI can be embedded in a
+    # local preview page; X-Frame-Options is intentionally not set to DENY,
+    # because it cannot express that exception and would win over the CSP.
     response.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; img-src 'self' data: https:; "
         "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
         "connect-src 'self' ws: wss:; media-src 'self' blob:; "
         "object-src 'none'; base-uri 'none'; "
-        f"frame-ancestors {_frame_ancestors()}",
+        "frame-ancestors 'self' http://localhost:* http://127.0.0.1:*",
     )
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     return response
