@@ -158,6 +158,7 @@ object DownloadQueueManager {
                         state = savedState,
                         progress = reconciledPct,
                         totalBytes = totBytes,
+                        reportedVideoHeight = o.optInt("reportedVideoHeight", 0).coerceIn(0, 16384),
                         downloadedBytes = dlBytes,
                         statusLine = if (savedState == DownloadState.PAUSED) "Paused - Tap Resume to continue" else "Saved",
                         outputPath = outPath,
@@ -189,6 +190,7 @@ object DownloadQueueManager {
                     put("title", t.title)
                     put("kind", t.kind.name)
                     put("quality", t.quality)
+                    put("reportedVideoHeight", t.reportedVideoHeight)
                     put("audioOnly", t.audioOnly)
                     put("audioFormat", t.audioFormat)
                     put("container", t.container)

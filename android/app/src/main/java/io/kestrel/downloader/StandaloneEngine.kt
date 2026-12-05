@@ -119,6 +119,8 @@ data class DownloadTask(
     @Volatile var downloadedBytes: Long = 0L,
     @Volatile var totalBytes: Long = 0L,
     @Volatile var streamIndex: Int = 0,
+    // Extractor-reported stream height, not independently verified output resolution.
+    @Volatile var reportedVideoHeight: Int = 0,
     @Volatile var etaSeconds: Long = -1L,
     @Volatile var peersText: String = "",
     @Volatile var statusLine: String = "Starting…",
@@ -1449,6 +1451,7 @@ object StandaloneEngine {
 
             if (!ytSuccess && isInstagramUrl(task.url) && (task.audioOnly || task.quality == "best")) {
                 // Automatic Instagram Anonymous GraphQL / Embed fallback when yt-dlp hits login/rate-limit!
+                task.reportedVideoHeight = 0 // The direct resolver does not report stream progress metadata.
                 task.statusLine = "Trying Kestrel Instagram direct resolver…"
                 onUpdate(task)
                 val ig = resolveInstagramAnonymously(task.url)
@@ -1916,6 +1919,7 @@ object StandaloneEngine {
         ytClientProfile: String = "default"
     ): Boolean {
         return try {
+            task.reportedVideoHeight = 0
             task.state = DownloadState.DOWNLOADING
             task.statusLine = if (task.downloadedBytes > 0L) "Resuming media stream…" else "Preparing media streams…"
             onUpdate(task)
@@ -1953,7 +1957,7 @@ object StandaloneEngine {
                 // Include fragment_index / fragment_count so HLS (.m3u8) & DASH chunked streams report exact percentage!
                 addOption(
                     "--progress-template",
-                    "download:__KPROG__|%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.fragment_index)s|%(progress.fragment_count)s"
+                    "download:__KPROG__|%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(info.height)s|%(info.vcodec)s|%(info.id)s"
                 )
 
                 when {
@@ -2115,6 +2119,7 @@ object StandaloneEngine {
                 return highWaterProgress
             }
 
+            var currentVideoId: String? = null
             activeYtDlpIds.add(task.id)
             val response = try {
                 YoutubeDL.getInstance().execute(
@@ -2145,6 +2150,15 @@ object StandaloneEngine {
                         val etaS = parts.getOrNull(5)?.toDoubleOrNull()?.toLong() ?: -1L
                         val fragIdx = parts.getOrNull(6)?.toDoubleOrNull()?.toLong() ?: -1L
                         val fragCnt = parts.getOrNull(7)?.toDoubleOrNull()?.toLong() ?: -1L
+                        val itemId = parts.getOrNull(10)?.trim()?.takeIf { it.isNotEmpty() && it != "NA" }
+                        if (itemId != null && currentVideoId != itemId) {
+                            currentVideoId = itemId
+                            task.reportedVideoHeight = 0
+                        }
+                        val codec = parts.getOrNull(9)?.trim()
+                        if (!task.audioOnly && !codec.equals("none", ignoreCase = true)) {
+                            task.reportedVideoHeight = VideoQuality.reportedVideoHeight(parts.getOrNull(8), codec) ?: 0
+                        }
 
                         // Detect rollover to next stream part (e.g. Video finished -> Audio starts at small dlB)
                         if (dlB >= 0L && currentPartDone > 1_048_576L && dlB < currentPartDone / 4) {

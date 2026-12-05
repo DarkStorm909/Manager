@@ -3291,6 +3291,7 @@ class MainActivity : AppCompatActivity() {
         var renderedState: DownloadState,
         val titleTv: TextView,
         val pctPillTv: TextView,
+        val streamQualityTv: TextView?,
         val availTv: TextView,
         val resTv: TextView,
         val metaTv: TextView,
@@ -3300,6 +3301,10 @@ class MainActivity : AppCompatActivity() {
 
     private var lastQueueStructureKey: String = ""
     private val activeTaskCardMap = HashMap<String, TaskCardRefs>()
+
+    private fun streamQualityLabel(task: DownloadTask): String =
+        if (task.reportedVideoHeight > 0) "Reported video stream: ${task.reportedVideoHeight}p"
+        else "Reported video stream: unknown"
 
     private fun formatTaskPercentBadge(task: DownloadTask): String {
         return when (task.state) {
@@ -3411,6 +3416,7 @@ class MainActivity : AppCompatActivity() {
                 val refs = activeTaskCardMap[task.id] ?: continue
                 if (refs.titleTv.text.toString() != task.title) refs.titleTv.text = task.title
                 refs.pctPillTv.text = formatTaskPercentBadge(task)
+                refs.streamQualityTv?.text = streamQualityLabel(task)
                 refs.metaTv.text = buildTaskMetaText(task)
                 val spdEta = buildTaskSpeedEtaText(task)
                 refs.speedEtaTv.text = spdEta
@@ -3762,6 +3768,17 @@ class MainActivity : AppCompatActivity() {
             topRow.addView(badgeTv)
             card.addView(topRow)
 
+            // The request badge above is not evidence of the selected stream's resolution.
+            val streamQualityTv = if (task.kind == TaskKind.MEDIA && !task.audioOnly) {
+                TextView(this).apply {
+                    text = streamQualityLabel(task)
+                    textSize = 11f
+                    setTextColor(Color.parseColor(KestrelIcons.TEXT_MUTED))
+                    setPadding(0, dp(5), 0, 0)
+                    card.addView(this)
+                }
+            } else null
+
             // Download Availability Status + Resume Support Status Pill Row!
             val statusCapRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -3921,6 +3938,7 @@ class MainActivity : AppCompatActivity() {
                 renderedState = task.state,
                 titleTv = titleTv,
                 pctPillTv = pctPillTv,
+                streamQualityTv = streamQualityTv,
                 availTv = availTv,
                 resTv = resTv,
                 metaTv = metaTv,

@@ -16,6 +16,14 @@ class VideoQualityTest {
         assertNull(VideoQuality.lowerHeight(4320, emptyList()))
     }
 
+    @Test fun onlyVideoFormatsWithKnownHeightAreReported() {
+        assertEquals(4320, VideoQuality.reportedVideoHeight("4320", "av01.0"))
+        assertNull(VideoQuality.reportedVideoHeight("NA", "av01.0"))
+        assertNull(VideoQuality.reportedVideoHeight("4320", "none"))
+        assertNull(VideoQuality.reportedVideoHeight("4320", "NA"))
+        assertNull(VideoQuality.reportedVideoHeight("0", "av01.0"))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun invalidQualityDoesNotFallBackSilently() {
         VideoQuality.formatSelector("invalid")
