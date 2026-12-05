@@ -1130,32 +1130,32 @@ def test_service_worker_cache_is_versioned(client):
 ANDROID_SRC = Path(__file__).resolve().parents[1] / "android/app/src/main"
 
 
-def test_android_app_uses_the_crimson_atelier_palette():
-    """The native app must carry the same brand colours as the web UI."""
+def test_android_app_uses_the_raven_palette():
+    """Native Android has its own crimson, midnight-navy and titanium palette."""
     icons = (ANDROID_SRC / "java/io/kestrel/downloader/KestrelIcons.kt").read_text()
     assert '"#FF2E4C"' in icons, "crimson accent missing from the Android palette"
-    assert '"#E9C46A"' in icons, "champagne gold missing from the Android palette"
-    assert '"#070506"' in icons, "obsidian ground missing from the Android palette"
+    assert '"#B9C8D9"' in icons, "titanium accent missing from the Android palette"
+    assert '"#050A14"' in icons, "midnight navy missing from the Android palette"
 
 
 def test_android_theme_xml_is_branded():
     themes = (ANDROID_SRC / "res/values/themes.xml").read_text()
     assert "#FF2E4C" in themes, "colorPrimary is not the crimson accent"
-    assert "#070506" in themes, "status/navigation bar is not obsidian"
+    assert "#050A14" in themes, "status/navigation bar is not midnight navy"
     # The old teal must not linger in the theme.
     assert "#84E6D0" not in themes.upper()
 
 
-def test_android_has_no_legacy_teal_or_navy_surviving():
-    """A single stale teal surface reads as a half-finished reskin."""
-    legacy = {"84E6D0", "9AF5E1", "7BE5D2", "05070D", "0C111E", "131B2E", "182238"}
+def test_android_has_no_legacy_teal_surviving():
+    """The new palette intentionally uses navy; it should not revive old teal."""
+    legacy = {"84E6D0", "9AF5E1", "7BE5D2"}
     offenders = []
     for kt in (ANDROID_SRC / "java/io/kestrel/downloader").glob("*.kt"):
         text = kt.read_text()
         for dead in legacy:
             if f"#{dead}" in text.upper():
                 offenders.append(f"{kt.name}: #{dead}")
-    assert not offenders, "legacy teal/navy colours remain: " + ", ".join(offenders)
+    assert not offenders, "legacy teal colours remain: " + ", ".join(offenders)
 
 
 def test_android_brand_icons_keep_their_official_hues():
@@ -1194,3 +1194,17 @@ def test_android_raven_edition_branding():
     assert 'getString(R.string.app_edition)' in activity
     assert 'About Kestrel Atelier' not in activity
     assert 'Kestrel Atelier Queue' not in activity
+
+
+def test_android_raven_palette_and_third_party_logo_assets():
+    icons = ANDROID_SRC / "java/io/kestrel/downloader/KestrelIcons.kt"
+    logos = ANDROID_SRC / "java/io/kestrel/downloader/BrandLogoPaths.kt"
+    text = icons.read_text()
+    brand_paths = logos.read_text()
+    assert 'const val BG_DEEP = "#050A14"' in text
+    assert 'const val CYAN_ACCENT = "#FF2E4C"' in text
+    assert 'const val GOLD_PRIMARY = "#B9C8D9"' in text
+    assert "BrandLogoPaths.get(brand)" in text
+    for name in ("YOUTUBE", "GITHUB", "INSTAGRAM", "TIKTOK", "X_TWITTER", "FACEBOOK", "REDDIT", "DUCKDUCKGO", "BRAVE", "BING"):
+        assert f"KestrelIcons.Brand.{name}" in brand_paths
+    assert '"#4285F4"' in text and '"#34A853"' in text
