@@ -1439,14 +1439,17 @@ object StandaloneEngine {
                             task.statusLine = "That profile only gave ${bestHeight}p - trying another extractor for ${task.quality}…"
                             onUpdate(task)
                         }
-                        bestFile?.let { bf ->
-                            val aside = File(targetDir, bf.name + ".keep${bestHeight}p")
-                            if (bf.renameTo(aside)) {
-                                bestFile = aside
-                            } else if (runCatching { bf.copyTo(aside, overwrite = true).exists() }.getOrDefault(false)) {
-                                bf.delete()
-                                bestFile = aside
+                        val currentBest = bestFile
+                        if (currentBest != null) {
+                            val aside = File(targetDir, currentBest.name + ".keep${bestHeight}p")
+                            var moved = false
+                            if (currentBest.renameTo(aside)) {
+                                moved = true
+                            } else if (runCatching { currentBest.copyTo(aside, overwrite = true).exists() }.getOrDefault(false)) {
+                                currentBest.delete()
+                                moved = true
                             }
+                            if (moved) bestFile = aside
                         }
                     }
                     // Reset so a "success" that resolves no file leaves actualHeight at 0
@@ -1472,13 +1475,19 @@ object StandaloneEngine {
                     // Unknown height (h <= 0, retriever failed): keep this file as
                     // best rather than deleting a possibly-good download.
                     if (f != null && f.exists() && (h <= 0 || h > bestHeight)) {
-                        if (bestFile != null && bestFile.absolutePath != f.absolutePath) {
-                            runCatching { bestFile?.delete() }
+                        bestFile?.let { existing ->
+                            if (existing.absolutePath != f.absolutePath) {
+                                runCatching { existing.delete() }
+                            }
                         }
                         bestFile = f
                         if (h > 0) bestHeight = h
-                    } else if (f != null && f.exists() && bestFile != null && f.absolutePath != bestFile.absolutePath) {
-                        runCatching { f.delete() }
+                    } else if (f != null && f.exists()) {
+                        bestFile?.let { existing ->
+                            if (f.absolutePath != existing.absolutePath) {
+                                runCatching { f.delete() }
+                            }
+                        }
                     }
                     // Unknown height (retriever failed): accept rather than loop blindly.
                     if (h <= 0 || bestHeight >= requestedCap) break
