@@ -68,9 +68,20 @@ jobs:
           Compress-Archive -Path "dist/Kestrel/*" -DestinationPath "Kestrel-PC-Universal.zip" -CompressionLevel Optimal
           Get-Item Kestrel-PC-Universal.zip | Select-Object Name, Length
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Kestrel-PC-Universal
-          path: Kestrel-PC-Universal.zip
-          if-no-files-found: error
+      # Publish straight to a Release: artifact storage quota on this
+      # account is exhausted, and release assets don't count against it.
+      - name: Publish PC release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "pc-v2.0.0"
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag Kestrel-PC-Universal.zip --clobber
+          } else {
+            gh release create $tag Kestrel-PC-Universal.zip `
+              --title "Kestrel PC 2.0.0 (Universal EXE)" `
+              --notes "Windows build: unzip, then double-click Kestrel.exe. yt-dlp, aria2c and ffmpeg are bundled inside - nothing else to install. Your downloads go to Downloads/Kestrel. Browser UI opens at http://127.0.0.1:8777"
+          }
+          gh release view $tag --json assets --jq '.assets[] | "\(.name) \(.size) bytes"'
