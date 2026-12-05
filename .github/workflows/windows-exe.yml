@@ -68,6 +68,17 @@ jobs:
           Compress-Archive -Path "dist/Kestrel/*" -DestinationPath "Kestrel-PC-Universal.zip" -CompressionLevel Optimal
           Get-Item Kestrel-PC-Universal.zip | Select-Object Name, Length
 
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer (Kestrel-Setup.exe)
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\Kestrel.iss
+          Copy-Item output\Kestrel-Setup.exe Kestrel-Setup.exe
+          Get-Item Kestrel-Setup.exe | Select-Object Name, Length
+
       # Publish straight to a Release: artifact storage quota on this
       # account is exhausted, and release assets don't count against it.
       - name: Publish PC release
@@ -76,7 +87,15 @@ jobs:
           tag_name: pc-v2.0.0
           name: Kestrel PC 2.0.0 (Universal EXE)
           body: |
-            Windows build: unzip, then double-click Kestrel.exe.
-            yt-dlp, aria2c and ffmpeg are bundled inside - nothing else to install.
-            Downloads go to Downloads/Kestrel. The browser UI opens at http://127.0.0.1:8777
-          files: Kestrel-PC-Universal.zip
+            **Kestrel-Setup.exe** (recommended): proper installer - wizard, Start Menu
+            shortcut, optional desktop icon, and an entry in Windows "Installed apps"
+            with an uninstaller. No admin rights needed. Uninstalling keeps your
+            downloads (Downloads\Kestrel) and settings.
+
+            **Kestrel-PC-Universal.zip**: portable build - unzip and double-click Kestrel.exe.
+
+            Both builds bundle yt-dlp, aria2c and ffmpeg - nothing else to install.
+            The browser UI opens automatically at http://127.0.0.1:8777
+          files: |
+            Kestrel-PC-Universal.zip
+            Kestrel-Setup.exe

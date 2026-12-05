@@ -39,4 +39,28 @@ for _env, _fname in (
 from kestrel.server import main  # noqa: E402
 
 if __name__ == "__main__":
+    # Open the UI in the default browser shortly after launch so the
+    # installed app feels like normal software (no manual URL typing).
+    # Pass --no-browser to suppress (stripped before Kestrel's argparse).
+    _no_browser = "--no-browser" in sys.argv
+    if _no_browser:
+        sys.argv = [a for a in sys.argv if a != "--no-browser"]
+    if not _no_browser:
+        import threading
+        import webbrowser
+
+        _port = os.getenv("KESTREL_PORT", "8777")
+        _args = sys.argv[1:]
+        if "--port" in _args:
+            _i = _args.index("--port")
+            if _i + 1 < len(_args):
+                _port = _args[_i + 1]
+
+        def _open_ui() -> None:
+            import time
+
+            time.sleep(1.5)
+            webbrowser.open(f"http://127.0.0.1:{_port}")
+
+        threading.Thread(target=_open_ui, daemon=True).start()
     main()
