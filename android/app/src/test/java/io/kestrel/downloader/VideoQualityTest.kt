@@ -24,6 +24,20 @@ class VideoQualityTest {
         assertNull(VideoQuality.reportedVideoHeight("0", "av01.0"))
     }
 
+    @Test fun videoOnlySelectorNeverFallsBackToMuxedVideo() {
+        assertEquals("bestvideo", VideoQuality.formatSelector("best", videoOnly = true))
+        assertEquals("bestvideo[height=1080]", VideoQuality.formatSelector("1080", videoOnly = true))
+    }
+
+    @Test fun validatesTrimTimes() {
+        assertEquals(30.5, VideoQuality.trimSeconds("30.5")!!, 0.001)
+        assertEquals(75.0, VideoQuality.trimSeconds("01:15")!!, 0.001)
+        assertEquals(3723.0, VideoQuality.trimSeconds("01:02:03")!!, 0.001)
+        assertNull(VideoQuality.trimSeconds("00:99"))
+        assertNull(VideoQuality.trimSeconds("nope"))
+        assertNull(VideoQuality.trimSeconds("-1"))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun invalidQualityDoesNotFallBackSilently() {
         VideoQuality.formatSelector("invalid")

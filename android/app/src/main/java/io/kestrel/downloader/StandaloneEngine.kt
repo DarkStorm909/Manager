@@ -59,6 +59,8 @@ data class ProbeResult(
     val suggestedExt: String?,
     val thumbnailUrl: String? = null,
     val qualityBytesMap: Map<String, Long> = emptyMap(),
+    val videoOnlyBytesMap: Map<String, Long> = emptyMap(),
+    val videoOnlyHeights: List<Int> = emptyList(),
     val availableVideoHeights: List<Int> = emptyList(),
     val audioBytes: Long = 0L,
     val infoHash: String? = null,
@@ -77,6 +79,7 @@ data class DownloadTask(
     val kind: TaskKind = TaskKind.MEDIA,
     val quality: String = "best",       // "best", "4320", "2160", "1440", "1080", "720", "480", "360"
     val audioOnly: Boolean = false,
+    val videoOnly: Boolean = false,
     val audioFormat: String = "mp3",    // "mp3", "m4a", "flac", "opus"
     val playlist: Boolean = false,
     val container: String = "mp4",      // "mp4" or "mkv"
@@ -1131,7 +1134,7 @@ object StandaloneEngine {
                         val vSz = if (bestV.fileSize > 0) bestV.fileSize else bestV.fileSizeApproximate
                         if (vSz <= 0L) return 0L
                         val hasAudioIncluded = bestV.acodec != null && bestV.acodec != "none"
-                        return if (hasAudioIncluded) vSz else (vSz + bestAudioBytes)
+                        return if (hasAudioIncluded) vSz else if (bestAudioBytes > 0L) vSz + bestAudioBytes else 0L
                     }
 
                     val qMap = mutableMapOf<String, Long>()
@@ -1142,6 +1145,18 @@ object StandaloneEngine {
                             val cSz = combinedSizeForCap(q)
                             if (cSz > 0L) qMap[q.toString()] = cSz
                         }
+                    }
+
+                    val videoOnlyFormats = fmts.filter { it.vcodec != null && it.vcodec != "none" && it.acodec == "none" && it.height > 0 }
+                    val videoOnlyHeights = videoOnlyFormats.map { it.height }.distinct().sortedDescending()
+                    val videoOnlyMap = mutableMapOf<String, Long>()
+                    for (height in videoOnlyHeights) {
+                        val size = videoOnlyFormats.filter { it.height == height }
+                            .maxOfOrNull { if (it.fileSize > 0) it.fileSize else it.fileSizeApproximate } ?: 0L
+                        if (size > 0) videoOnlyMap[height.toString()] = size
+                    }
+                    videoOnlyHeights.firstOrNull()?.let { height ->
+                        videoOnlyMap[height.toString()]?.let { videoOnlyMap["best"] = it }
                     }
 
                     val bytes = when {
@@ -1161,6 +1176,8 @@ object StandaloneEngine {
                         suggestedExt = info.ext,
                         thumbnailUrl = info.thumbnail?.takeIf { it.startsWith("http") },
                         qualityBytesMap = qMap,
+                        videoOnlyBytesMap = videoOnlyMap,
+                        videoOnlyHeights = videoOnlyHeights,
                         availableVideoHeights = heights,
                         audioBytes = bestAudioBytes,
                         availability = AvailabilityStatus.AVAILABLE,
@@ -1449,7 +1466,7 @@ object StandaloneEngine {
                 if (pauseFlag.get() || cancelFlag.get()) return@withContext
             }
 
-            if (!ytSuccess && isInstagramUrl(task.url) && (task.audioOnly || task.quality == "best")) {
+            if (!ytSuccess && isInstagramUrl(task.url) && (task.audioOnly || (!task.videoOnly && task.quality == "best"))) {
                 // Automatic Instagram Anonymous GraphQL / Embed fallback when yt-dlp hits login/rate-limit!
                 task.reportedVideoHeight = 0 // The direct resolver does not report stream progress metadata.
                 task.statusLine = "Trying Kestrel Instagram direct resolver…"
@@ -2059,7 +2076,7 @@ object StandaloneEngine {
                     addOption("--audio-format", af)
                     addOption("--audio-quality", "0")
                 } else {
-                    addOption("-f", VideoQuality.formatSelector(task.quality))
+                    addOption("-f", VideoQuality.formatSelector(task.quality, task.videoOnly))
                     val sortSpec = buildList {
                         if (task.quality != "best") add("res:${task.quality}") else add("res")
                         when (task.preferCodec.lowercase()) {
@@ -2089,7 +2106,7 @@ object StandaloneEngine {
             var currentPartDone = 0L
             var currentPartPct = 0f
             var knownFullTotal = task.totalBytes
-            val expectsDualStream = !task.audioOnly && !task.playlist
+            val expectsDualStream = !task.audioOnly && !task.videoOnly && !task.playlist
             var highWaterProgress = if (task.progress in 0f..99.5f) task.progress else 0f
             var lastSpeedSampleMs = System.currentTimeMillis()
             var lastSpeedSampleBytes = 0L

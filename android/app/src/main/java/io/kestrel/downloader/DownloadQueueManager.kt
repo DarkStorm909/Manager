@@ -124,6 +124,7 @@ object DownloadQueueManager {
                         kind = runCatching { TaskKind.valueOf(o.optString("kind")) }.getOrDefault(TaskKind.MEDIA),
                         quality = o.optString("quality", "best"),
                         audioOnly = o.optBoolean("audioOnly", false),
+                        videoOnly = o.optBoolean("videoOnly", false),
                         audioFormat = o.optString("audioFormat", prefs.getString("audio_format", "mp3") ?: "mp3"),
                         container = o.optString("container", prefs.getString("default_container", "mp4") ?: "mp4"),
                         connections = o.optInt("connections", prefs.getInt("parallel_connections", 8)).coerceIn(1, 32),
@@ -192,6 +193,7 @@ object DownloadQueueManager {
                     put("quality", t.quality)
                     put("reportedVideoHeight", t.reportedVideoHeight)
                     put("audioOnly", t.audioOnly)
+                    put("videoOnly", t.videoOnly)
                     put("audioFormat", t.audioFormat)
                     put("container", t.container)
                     put("connections", t.connections)
