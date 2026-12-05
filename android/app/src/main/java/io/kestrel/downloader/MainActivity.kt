@@ -321,13 +321,13 @@ class MainActivity : AppCompatActivity() {
         requestRuntimePermissionsIfNeeded()
 
         val root = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0D0908"))
+            setBackgroundColor(Color.parseColor("#06090F"))
         }
 
         standaloneView = buildStandaloneUi()
         sidebarDrawerView = buildToolsSidebarDrawer()
         mainDrawerLayout = DrawerLayout(this).apply {
-            setScrimColor(Color.parseColor("#B80A0706"))
+            setScrimColor(Color.parseColor("#B805070B"))
             drawerElevation = dp(18).toFloat()
             addView(standaloneView, DrawerLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(
@@ -538,7 +538,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildStandaloneUi(): LinearLayout {
         val mainCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = verticalGradient("#300A12", "#16080B")
+            background = verticalGradient("#12213A", "#050A14")
         }
 
         // 1. Safe-Area Top Header Bar with Calligraphic Brand Emblem & Vector Action Icons
@@ -570,6 +570,7 @@ class MainActivity : AppCompatActivity() {
         }
         val appTitle = TextView(this).apply {
             text = KestrelIcons.buildCalligraphicBrandLine("Kestrel", "")
+            contentDescription = getString(R.string.app_name)
             textSize = 23f
             letterSpacing = 0.02f
         }
@@ -580,6 +581,12 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor(KestrelIcons.GOLD_PRIMARY))
         }
         titleCol.addView(appTitle)
+        titleCol.addView(TextView(this).apply {
+            text = getString(R.string.app_edition)
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor(KestrelIcons.CYAN_ACCENT))
+        })
         titleCol.addView(engineBadge)
 
         fun createHeaderIconBtn(brand: KestrelIcons.Brand, tint: String, onClick: () -> Unit): FrameLayout {
@@ -629,7 +636,7 @@ class MainActivity : AppCompatActivity() {
         // 2. Flagship Royal Glass Hero Composer Card
         heroCardView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#59101F", "#280B11", dp(22), KestrelIcons.STROKE_SUBTLE)
+            background = gradientCard("#152A45", "#091426", dp(22), KestrelIcons.STROKE_SUBTLE)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         val heroCard = heroCardView
@@ -641,7 +648,7 @@ class MainActivity : AppCompatActivity() {
 
         // Calligraphic Hero Crest + Supported Engine Vector Capability Badges
         val crestTitle = TextView(this).apply {
-            text = "Universal Media, Torrent & Multi-Mirror Atelier"
+            text = "Universal Media, Torrent & Multi-Mirror Downloads"
             textSize = 11.5f
             typeface = KestrelIcons.calligraphicSerifItalic
             setTextColor(Color.parseColor(KestrelIcons.GOLD_PRIMARY))
@@ -656,8 +663,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(10))
         }
         capsRow.addView(miniVectorBadge(KestrelIcons.Brand.YOUTUBE, "8K Video & Audio", "#DF0626", "#22FF2E3B"))
-        capsRow.addView(miniVectorBadge(KestrelIcons.Brand.MIRROR_GLOBE, "32× Mirrors", "#EBCD86", "#1FEBCD86"))
-        capsRow.addView(miniVectorBadge(KestrelIcons.Brand.TORRENT_MAGNET, "Magnet · DHT", "#F6E9CA", "#22F1DBA8"))
+        capsRow.addView(miniVectorBadge(KestrelIcons.Brand.MIRROR_GLOBE, "32× Mirrors", "#AAB7C7", "#1FAAB7C7"))
+        capsRow.addView(miniVectorBadge(KestrelIcons.Brand.TORRENT_MAGNET, "Magnet · DHT", "#DADFE6", "#22C2CBD7"))
         heroCard.addView(capsRow)
 
         val inputRow = LinearLayout(this).apply {
@@ -667,8 +674,8 @@ class MainActivity : AppCompatActivity() {
 
         urlInput = EditText(this).apply {
             hint = "Paste Video URL, Magnet URI, InfoHash, or Mirror…"
-            setHintTextColor(Color.parseColor("#A38C58"))
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setHintTextColor(Color.parseColor("#647B97"))
+            setTextColor(Color.parseColor("#DADFE6"))
             textSize = 14f
             maxLines = 2
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -739,9 +746,9 @@ class MainActivity : AppCompatActivity() {
             this,
             KestrelIcons.Brand.BATCH_LAYERS,
             "Batch",
-            textHex = "#EFD79E",
-            bgHex = "#251916",
-            strokeHex = "#4DEBCD86",
+            textHex = "#BBC5D2",
+            bgHex = "#111B2A",
+            strokeHex = "#4DAAB7C7",
             iconSizeDp = 15
         ) { showBatchDownloadSheet() }.apply {
             setPadding(dp(12), dp(11), dp(12), dp(11))
@@ -752,9 +759,9 @@ class MainActivity : AppCompatActivity() {
             this,
             KestrelIcons.Brand.TORRENT_MAGNET,
             ".Torrent",
-            textHex = "#F6E9CA",
-            bgHex = "#261A16",
-            strokeHex = "#4DF1DBA8",
+            textHex = "#DADFE6",
+            bgHex = "#111B2B",
+            strokeHex = "#4DC2CBD7",
             iconSizeDp = 15
         ) { pickTorrentLauncher.launch("*/*") }.apply {
             setPadding(dp(12), dp(11), dp(12), dp(11))
@@ -769,7 +776,7 @@ class MainActivity : AppCompatActivity() {
             text = "Storage Vault: ${getSavedDownloadDir()}"
             textSize = 11f
             typeface = KestrelIcons.calligraphicSerifItalic
-            setTextColor(Color.parseColor("#C7B997"))
+            setTextColor(Color.parseColor("#9FADBF"))
             setPadding(dp(2), dp(9), dp(2), 0)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.MIDDLE
@@ -782,7 +789,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             visibility = View.GONE
-            background = roundedRect("#251A16", dp(12), KestrelIcons.STROKE_GOLD)
+            background = roundedRect("#111B2A", dp(12), KestrelIcons.STROKE_GOLD)
             setPadding(dp(12), dp(8), dp(10), dp(8))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 topMargin = dp(9)
@@ -793,7 +800,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 11.5f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(Color.parseColor("#FBE6B7"))
+            setTextColor(Color.parseColor("#D1D8E1"))
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
         }
         val clipGrabBtn = TextView(this).apply {
@@ -810,7 +817,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val clipDismissBtn = ImageView(this).apply {
-            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 15, "#BAA980"))
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 15, "#899BB1"))
             setPadding(dp(8), dp(4), dp(4), dp(4))
             setOnClickListener { clipboardBanner.visibility = View.GONE }
         }
@@ -844,7 +851,7 @@ class MainActivity : AppCompatActivity() {
             text = ""
             textSize = 11.5f
             gravity = Gravity.END
-            setTextColor(Color.parseColor("#F3E8CE"))
+            setTextColor(Color.parseColor("#DAE0E7"))
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(10) }
         }
         liveMeterBar.addView(liveMeterSpeedTv)
@@ -1083,7 +1090,7 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         } else {
-            val fg = "#C7B998"
+            val fg = "#A0AEBF"
             view.setTextColor(Color.parseColor(fg))
             view.background = null
             if (brand != null) {
@@ -1110,7 +1117,7 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#251A16", "#17100E", dp(26), "#33BE273D")
+            background = gradientCard("#111B2A", "#0B111A", dp(26), "#33BE273D")
             setPadding(dp(20), dp(16), dp(20), dp(26))
         }
 
@@ -1152,9 +1159,9 @@ class MainActivity : AppCompatActivity() {
             text = if (detectedKind == TaskKind.TORRENT) "Swarm Ready" else "Checking Availability…"
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
-            val initHex = if (detectedKind == TaskKind.TORRENT) "#F6E9CA" else "#C7B997"
+            val initHex = if (detectedKind == TaskKind.TORRENT) "#DADFE6" else "#9FADBF"
             setTextColor(Color.parseColor(initHex))
-            background = roundedRect("#271B17", dp(9), "#28FFFFFF")
+            background = roundedRect("#121C2C", dp(9), "#28FFFFFF")
             setPadding(dp(10), dp(6), dp(10), dp(6))
             setLeadingIcon(
                 this,
@@ -1168,9 +1175,9 @@ class MainActivity : AppCompatActivity() {
             text = if (detectedKind == TaskKind.TORRENT) "Resume Supported" else "Checking Resume…"
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
-            val initHex = if (detectedKind == TaskKind.TORRENT) "#E01634" else "#C7B997"
+            val initHex = if (detectedKind == TaskKind.TORRENT) "#E01634" else "#9FADBF"
             setTextColor(Color.parseColor(initHex))
-            background = roundedRect("#271B17", dp(9), "#28FFFFFF")
+            background = roundedRect("#121C2C", dp(9), "#28FFFFFF")
             setPadding(dp(10), dp(6), dp(10), dp(6))
             setLeadingIcon(
                 this,
@@ -1195,19 +1202,19 @@ class MainActivity : AppCompatActivity() {
                 AvailabilityStatus.AVAILABLE -> {
                     availabilityBadgeTv.text = availDetail.ifBlank { "Available Online" }
                     availabilityBadgeTv.setTextColor(Color.parseColor("#E01634"))
-                    availabilityBadgeTv.background = roundedRect("#211713", dp(9), "#4DBE273D")
+                    availabilityBadgeTv.background = roundedRect("#0F1725", dp(9), "#4DBE273D")
                     setLeadingIcon(availabilityBadgeTv, KestrelIcons.Brand.CHECK_VERIFIED, "#E01634", 13, 5)
                 }
                 AvailabilityStatus.SWARM_READY -> {
                     availabilityBadgeTv.text = availDetail.ifBlank { "Swarm Ready" }
-                    availabilityBadgeTv.setTextColor(Color.parseColor("#F6E9CA"))
-                    availabilityBadgeTv.background = roundedRect("#2B1E19", dp(9), "#4DF1DBA8")
-                    setLeadingIcon(availabilityBadgeTv, KestrelIcons.Brand.TORRENT_MAGNET, "#F6E9CA", 13, 5)
+                    availabilityBadgeTv.setTextColor(Color.parseColor("#DADFE6"))
+                    availabilityBadgeTv.background = roundedRect("#131F31", dp(9), "#4DC2CBD7")
+                    setLeadingIcon(availabilityBadgeTv, KestrelIcons.Brand.TORRENT_MAGNET, "#DADFE6", 13, 5)
                 }
                 AvailabilityStatus.LOGIN_REQUIRED -> {
                     availabilityBadgeTv.text = availDetail.ifBlank { "Sign-In Needed" }
                     availabilityBadgeTv.setTextColor(Color.parseColor("#FFD580"))
-                    availabilityBadgeTv.background = roundedRect("#2B2112", dp(9), "#4DFFD580")
+                    availabilityBadgeTv.background = roundedRect("#111B2C", dp(9), "#4DFFD580")
                     setLeadingIcon(availabilityBadgeTv, KestrelIcons.Brand.LOCK_KEY, "#FFD580", 13, 5)
                     availabilityBadgeTv.setOnClickListener {
                         sheet.dismiss()
@@ -1222,8 +1229,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 AvailabilityStatus.CHECKING -> {
                     availabilityBadgeTv.text = "Checking Availability…"
-                    availabilityBadgeTv.setTextColor(Color.parseColor("#C7B997"))
-                    setLeadingIcon(availabilityBadgeTv, KestrelIcons.Brand.CLOCK_WAIT, "#C7B997", 13, 5)
+                    availabilityBadgeTv.setTextColor(Color.parseColor("#9FADBF"))
+                    setLeadingIcon(availabilityBadgeTv, KestrelIcons.Brand.CLOCK_WAIT, "#9FADBF", 13, 5)
                 }
             }
 
@@ -1231,19 +1238,19 @@ class MainActivity : AppCompatActivity() {
                 ResumeCapability.SUPPORTED -> {
                     resumeBadgeTv.text = resDetail.ifBlank { "Resume Supported" }
                     resumeBadgeTv.setTextColor(Color.parseColor("#BE273D"))
-                    resumeBadgeTv.background = roundedRect("#211713", dp(9), "#4DBE273D")
+                    resumeBadgeTv.background = roundedRect("#0F1725", dp(9), "#4DBE273D")
                     setLeadingIcon(resumeBadgeTv, KestrelIcons.Brand.RETRY_CW, "#BE273D", 13, 5)
                 }
                 ResumeCapability.UNSUPPORTED -> {
                     resumeBadgeTv.text = resDetail.ifBlank { "No Resume Support" }
                     resumeBadgeTv.setTextColor(Color.parseColor("#FFBE76"))
-                    resumeBadgeTv.background = roundedRect("#2B1F12", dp(9), "#4DFFBE76")
+                    resumeBadgeTv.background = roundedRect("#111B2C", dp(9), "#4DFFBE76")
                     setLeadingIcon(resumeBadgeTv, KestrelIcons.Brand.ABOUT_INFO, "#FFBE76", 13, 5)
                 }
                 ResumeCapability.CHECKING -> {
                     resumeBadgeTv.text = "Checking Resume…"
-                    resumeBadgeTv.setTextColor(Color.parseColor("#C7B997"))
-                    setLeadingIcon(resumeBadgeTv, KestrelIcons.Brand.CLOCK_WAIT, "#C7B997", 13, 5)
+                    resumeBadgeTv.setTextColor(Color.parseColor("#9FADBF"))
+                    setLeadingIcon(resumeBadgeTv, KestrelIcons.Brand.CLOCK_WAIT, "#9FADBF", 13, 5)
                 }
             }
         }
@@ -1258,7 +1265,7 @@ class MainActivity : AppCompatActivity() {
         val previewThumbView = ImageView(this).apply {
             visibility = View.GONE
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = roundedRect("#120C0A", dp(14), "#28FFFFFF")
+            background = roundedRect("#080D14", dp(14), "#28FFFFFF")
             clipToOutline = true
         }
         root.addView(
@@ -1506,7 +1513,7 @@ class MainActivity : AppCompatActivity() {
         val proMediaPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            background = roundedRect("#1A120F", dp(14), KestrelIcons.STROKE_GOLD)
+            background = roundedRect("#0C121D", dp(14), KestrelIcons.STROKE_GOLD)
             setPadding(dp(12), dp(12), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
@@ -1624,14 +1631,14 @@ class MainActivity : AppCompatActivity() {
                 fun syncEngineToggle(tv: TextView) {
                     if (forceDirectMode) {
                         tv.text = "Engine: Direct + Mirrors (${getSavedConnections()}× Aria2c) — tap to switch to Video Extractor"
-                        setLeadingIcon(tv, KestrelIcons.Brand.BOLT_SPEED, "#EBCD86", 13, 5)
+                        setLeadingIcon(tv, KestrelIcons.Brand.BOLT_SPEED, "#AAB7C7", 13, 5)
                     } else {
                         tv.text = "Engine: Smart Media Extractor (yt-dlp + FFmpeg) — tap to force Direct + Mirrors"
-                        setLeadingIcon(tv, KestrelIcons.Brand.VIDEO_FILM, "#EBCD86", 13, 5)
+                        setLeadingIcon(tv, KestrelIcons.Brand.VIDEO_FILM, "#AAB7C7", 13, 5)
                     }
                 }
                 textSize = 11.5f
-                setTextColor(Color.parseColor("#EBCD86"))
+                setTextColor(Color.parseColor("#AAB7C7"))
                 setPadding(0, dp(4), 0, dp(10))
                 syncEngineToggle(this)
                 setOnClickListener {
@@ -1707,7 +1714,7 @@ class MainActivity : AppCompatActivity() {
         val netAdvBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            background = roundedRect("#1A120F", dp(14), "#26E6C37A")
+            background = roundedRect("#0C121D", dp(14), "#26A0AEC0")
             setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
         }
@@ -1742,20 +1749,30 @@ class MainActivity : AppCompatActivity() {
         root.addView(netAdvBox)
 
         // Selective Torrent File-Tree Picker (for .torrent files & remote .torrent URLs)
+        val isMagnet = localTorrentPath.isNullOrBlank() && StandaloneEngine.normalizeMagnetOrUrl(rawUrl).startsWith("magnet:?", true)
         var selectedTorrentIndicesSpec: String? = null
-        if (detectedKind == TaskKind.TORRENT && (!localTorrentPath.isNullOrBlank() || rawUrl.endsWith(".torrent", true))) {
+        if (detectedKind == TaskKind.TORRENT) {
             val torrentPickerBtn = createChoiceChip(
                 "Inspect & Select Specific Files Inside Torrent",
                 KestrelIcons.Brand.TORRENT_MAGNET
             ) {}
             torrentPickerBtn.setOnClickListener {
-                Toast.makeText(this@MainActivity, "Reading .torrent file tree…", Toast.LENGTH_SHORT).show()
+                if (isMagnet && getSavedProxyUrl().isNotBlank()) {
+                    Toast.makeText(this@MainActivity, "Magnet inspection is unavailable with an app proxy; use a system VPN or a .torrent file.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                torrentPickerBtn.isEnabled = false
+                Toast.makeText(this@MainActivity, if (isMagnet) "Fetching magnet metadata from peers (up to 60 seconds)…" else "Reading torrent file tree…", Toast.LENGTH_LONG).show()
                 uiScope.launch {
-                    val entries = StandaloneEngine.listTorrentFiles(this@MainActivity, localTorrentPath, rawUrl)
+                    val entries = try {
+                        if (isMagnet) StandaloneEngine.inspectMagnetFiles(this@MainActivity, StandaloneEngine.normalizeMagnetOrUrl(rawUrl))
+                        else StandaloneEngine.listTorrentFiles(this@MainActivity, localTorrentPath, rawUrl)
+                    } finally { torrentPickerBtn.isEnabled = true }
+                    if (!sheet.isShowing) return@launch
                     if (entries.isEmpty()) {
-                        Toast.makeText(this@MainActivity, "No multi-file index table found (all files will download)", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, "Could not inspect files. Check peers, network, VPN guard or proxy; selection unchanged.", Toast.LENGTH_SHORT).show()
                     } else {
-                        showTorrentFilePickerDialog(entries) { spec ->
+                        showTorrentFilePickerDialog(entries, selectedTorrentIndicesSpec) { spec ->
                             selectedTorrentIndicesSpec = spec
                             torrentPickerBtn.text = if (spec.isNullOrBlank()) {
                                 "All ${entries.size} Torrent Files Selected"
@@ -1812,8 +1829,8 @@ class MainActivity : AppCompatActivity() {
         val cancelBtn = Button(this).apply {
             text = "Cancel"
             isAllCaps = false
-            setTextColor(Color.parseColor("#CABD9D"))
-            background = roundedRect("#2A1D19", dp(14), "#22FFFFFF")
+            setTextColor(Color.parseColor("#A4B2C3"))
+            background = roundedRect("#131E30", dp(14), "#22FFFFFF")
             setOnClickListener { sheet.dismiss() }
         }
         val startBtn = Button(this).apply {
@@ -1866,7 +1883,7 @@ class MainActivity : AppCompatActivity() {
                     view.text = "$label\nSize unknown"
                 }
                 probeStatus.text = hint
-                probeStatus.setTextColor(Color.parseColor("#CABD9D"))
+                probeStatus.setTextColor(Color.parseColor("#A4B2C3"))
                 applyAvailabilityAndResumeUi(
                     if (isIgNoCookie) AvailabilityStatus.LOGIN_REQUIRED else AvailabilityStatus.AVAILABLE,
                     if (isIgNoCookie) "Sign-In Recommended" else "Ready Online",
@@ -2045,7 +2062,7 @@ class MainActivity : AppCompatActivity() {
         val sheet = BottomSheetDialog(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#251A16", "#17100E", dp(26), "#33BE273D")
+            background = gradientCard("#111B2A", "#0B111A", dp(26), "#33BE273D")
             setPadding(dp(20), dp(16), dp(20), dp(26))
         }
 
@@ -2061,7 +2078,7 @@ class MainActivity : AppCompatActivity() {
             text = "Batch Multi-Link Grabber"
             textSize = 18f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setTextColor(Color.parseColor("#DADFE6"))
             setLeadingIcon(this, KestrelIcons.Brand.BATCH_LAYERS, KestrelIcons.GOLD_BRIGHT, 18, 7)
         })
         root.addView(TextView(this).apply {
@@ -2106,8 +2123,8 @@ class MainActivity : AppCompatActivity() {
         val pasteClipBtn = Button(this).apply {
             text = "Paste Clipboard"
             isAllCaps = false
-            setTextColor(Color.parseColor("#EBE5D5"))
-            background = roundedRect("#2E201B", dp(14))
+            setTextColor(Color.parseColor("#DADFE6"))
+            background = roundedRect("#152134", dp(14))
             setOnClickListener {
                 val clip = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val txt = clip.primaryClip?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString().orEmpty()
@@ -2118,7 +2135,7 @@ class MainActivity : AppCompatActivity() {
             text = "Queue All Downloads"
             isAllCaps = false
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#140E0C"))
+            setTextColor(Color.parseColor("#090E17"))
             background = horizontalGradient("#E01634", "#B5172F", dp(14))
             setOnClickListener {
                 val links = batchInput.text.toString()
@@ -2188,7 +2205,7 @@ class MainActivity : AppCompatActivity() {
             val maxH = (resources.displayMetrics.heightPixels * 0.90f).toInt()
             val wrapper = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = gradientCard("#251A16", "#150E0C", dp(26), "#33BE273D")
+                background = gradientCard("#111B2A", "#090F18", dp(26), "#33BE273D")
                 layoutParams = FrameLayout.LayoutParams(MATCH_PARENT, maxH)
             }
             stickyHeader?.let { wrapper.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
@@ -2373,7 +2390,7 @@ class MainActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedRect("#1F1512", dp(13), "#1FFFFFFF")
+            background = roundedRect("#0E1623", dp(13), "#1FFFFFFF")
             setPadding(dp(13), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
         }
@@ -2385,7 +2402,7 @@ class MainActivity : AppCompatActivity() {
             text = title
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#EBE5D5"))
+            setTextColor(Color.parseColor("#DADFE6"))
             if (brand != null) {
                 setLeadingIcon(this, brand, KestrelIcons.GOLD_PRIMARY, 15, 6)
             }
@@ -2393,7 +2410,7 @@ class MainActivity : AppCompatActivity() {
         textCol.addView(TextView(this).apply {
             text = subtitle
             textSize = 11f
-            setTextColor(Color.parseColor("#BAA980"))
+            setTextColor(Color.parseColor("#899BB1"))
             setPadding(0, dp(2), 0, 0)
         })
         val pill = TextView(this).apply {
@@ -2406,12 +2423,12 @@ class MainActivity : AppCompatActivity() {
         fun syncPill() {
             if (current) {
                 pill.text = "ON"
-                pill.setTextColor(Color.parseColor("#140E0C"))
+                pill.setTextColor(Color.parseColor("#090E17"))
                 pill.background = horizontalGradient("#E01634", "#B5172F", dp(999))
             } else {
                 pill.text = "OFF"
-                pill.setTextColor(Color.parseColor("#C1B18B"))
-                pill.background = roundedRect("#2F201C", dp(999), "#26FFFFFF")
+                pill.setTextColor(Color.parseColor("#94A4B8"))
+                pill.background = roundedRect("#152236", dp(999), "#26FFFFFF")
             }
         }
         syncPill()
@@ -2434,7 +2451,7 @@ class MainActivity : AppCompatActivity() {
         val stickyHeader = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(14), dp(18), dp(10))
-            background = roundedRect("#251A16", dp(0))
+            background = roundedRect("#111B2A", dp(0))
         }
         val titleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2448,7 +2465,7 @@ class MainActivity : AppCompatActivity() {
             text = "Kestrel Advanced Settings"
             textSize = 19f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setTextColor(Color.parseColor("#DADFE6"))
             setLeadingIcon(this, KestrelIcons.Brand.SETTINGS, KestrelIcons.GOLD_BRIGHT, 18, 7)
         })
         titleCol.addView(TextView(this).apply {
@@ -2458,8 +2475,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(2), 0, 0)
         })
         val closeTopBtn = ImageView(this).apply {
-            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 16, "#E8DEC7"))
-            background = roundedRect("#34241F", dp(999), "#28FFFFFF")
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 16, "#D0D7DF"))
+            background = roundedRect("#18253B", dp(999), "#28FFFFFF")
             setPadding(dp(10), dp(10), dp(10), dp(10))
             setOnClickListener { sheet.dismiss() }
         }
@@ -2497,7 +2514,7 @@ class MainActivity : AppCompatActivity() {
         val cookieStatus = StandaloneEngine.hasSavedCookies(this) || connectedApps.isNotEmpty()
         val socialCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedRect("#1F1512", dp(15), "#26BE273D")
+            background = roundedRect("#0E1623", dp(15), "#26BE273D")
             setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) }
         }
@@ -2510,7 +2527,7 @@ class MainActivity : AppCompatActivity() {
                 "Sign in ONCE inside Kestrel to unlock YouTube, Drive, Instagram, Facebook, Threads, X, TikTok & Reddit across Browser & download engines."
             }
             textSize = 12f
-            setTextColor(Color.parseColor(if (cookieStatus) "#BE273D" else "#DAD0B8"))
+            setTextColor(Color.parseColor(if (cookieStatus) "#BE273D" else "#BEC8D4"))
             setPadding(0, 0, 0, dp(10))
             if (cookieStatus) {
                 setLeadingIcon(this, KestrelIcons.Brand.CHECK_VERIFIED, "#BE273D", 14, 6)
@@ -2522,9 +2539,9 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#140E0C"))
+            setTextColor(Color.parseColor("#090E17"))
             background = horizontalGradient("#E01634", "#CB112D", dp(11))
-            setLeadingIcon(this, KestrelIcons.Brand.ACCOUNT_SHIELD, "#140E0C", 14, 6)
+            setLeadingIcon(this, KestrelIcons.Brand.ACCOUNT_SHIELD, "#090E17", 14, 6)
             setOnClickListener {
                 sheet.dismiss()
                 showSocialAccountsSheet()
@@ -2534,8 +2551,8 @@ class MainActivity : AppCompatActivity() {
             text = "Import cookies.txt"
             isAllCaps = false
             textSize = 12f
-            setTextColor(Color.parseColor("#EBE5D5"))
-            background = roundedRect("#34241F", dp(11), "#28FFFFFF")
+            setTextColor(Color.parseColor("#DADFE6"))
+            background = roundedRect("#18253B", dp(11), "#28FFFFFF")
             setOnClickListener {
                 sheet.dismiss()
                 pickCookiesLauncher.launch("*/*")
@@ -2593,7 +2610,7 @@ class MainActivity : AppCompatActivity() {
         val bgCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedRect("#1F1512", dp(13), if (bgOk) "#33BE273D" else "#4DFFD580")
+            background = roundedRect("#0E1623", dp(13), if (bgOk) "#33BE273D" else "#4DFFD580")
             setPadding(dp(13), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
         }
@@ -2612,7 +2629,7 @@ class MainActivity : AppCompatActivity() {
         bgTextCol.addView(TextView(this).apply {
             text = "Keeps downloads running smoothly when Kestrel is swiped away or screen is locked"
             textSize = 11f
-            setTextColor(Color.parseColor("#BAA980"))
+            setTextColor(Color.parseColor("#899BB1"))
             setPadding(0, dp(2), 0, 0)
         })
         bgCard.addView(bgTextCol)
@@ -2826,9 +2843,9 @@ class MainActivity : AppCompatActivity() {
             text = "Clear Browser Cache"
             isAllCaps = false
             textSize = 11.5f
-            setTextColor(Color.parseColor("#EBE5D5"))
-            background = roundedRect("#30211C", dp(11), "#26FFFFFF")
-            setLeadingIcon(this, KestrelIcons.Brand.TRASH_DELETE, "#EBE5D5", 14, 5)
+            setTextColor(Color.parseColor("#DADFE6"))
+            background = roundedRect("#162236", dp(11), "#26FFFFFF")
+            setLeadingIcon(this, KestrelIcons.Brand.TRASH_DELETE, "#DADFE6", 14, 5)
             setOnClickListener {
                 if (::browserWebView.isInitialized) browserWebView.clearCache(true)
                 cacheDir.walkBottomUp().filter { it.isFile && it != cacheDir }.forEach { runCatching { it.delete() } }
@@ -2841,7 +2858,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#BE273D"))
-            background = roundedRect("#251916", dp(11), "#33BE273D")
+            background = roundedRect("#111B2A", dp(11), "#33BE273D")
             setLeadingIcon(this, KestrelIcons.Brand.PC_LAN, "#BE273D", 14, 5)
             setOnClickListener {
                 sheet.dismiss()
@@ -2860,7 +2877,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#BE273D"))
-            background = roundedRect("#241815", dp(12), "#4DBE273D")
+            background = roundedRect("#101A29", dp(12), "#4DBE273D")
             setLeadingIcon(this, KestrelIcons.Brand.REFRESH, "#BE273D", 15, 6)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
             setOnClickListener {
@@ -2879,9 +2896,9 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#EBCD86"))
-            background = roundedRect("#2B1E19", dp(12), "#4DEBCD86")
-            setLeadingIcon(this, KestrelIcons.Brand.DOWNLOAD_IMPORT, "#EBCD86", 15, 6)
+            setTextColor(Color.parseColor("#AAB7C7"))
+            background = roundedRect("#131F31", dp(12), "#4DAAB7C7")
+            setLeadingIcon(this, KestrelIcons.Brand.DOWNLOAD_IMPORT, "#AAB7C7", 15, 6)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(16) }
             setOnClickListener {
                 handleCheckForKestrelUpdate(onStartDownload = { sheet.dismiss() })
@@ -2900,17 +2917,17 @@ class MainActivity : AppCompatActivity() {
         val stickyFooter = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(20), dp(10), dp(20), dp(18))
-            background = roundedRect("#1A120F", dp(0))
+            background = roundedRect("#0C121D", dp(0))
         }
         val saveBtn = Button(this).apply {
             text = "Save All Settings"
             isAllCaps = false
             textSize = 14.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#140E0C"))
+            setTextColor(Color.parseColor("#090E17"))
             background = horizontalGradient("#E01634", "#B5172F", dp(14))
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            setLeadingIcon(this, KestrelIcons.Brand.CHECK_VERIFIED, "#140E0C", 16, 6)
+            setLeadingIcon(this, KestrelIcons.Brand.CHECK_VERIFIED, "#090E17", 16, 6)
             setOnClickListener {
                 val d = dirEdit.text.toString().trim().ifBlank { StandaloneEngine.defaultDownloadDir }
                 saveDownloadDir(d)
@@ -2997,12 +3014,12 @@ class MainActivity : AppCompatActivity() {
         val sheet = BottomSheetDialog(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#281C18", "#150E0C", dp(26), KestrelIcons.STROKE_GOLD)
+            background = gradientCard("#121D2E", "#090F18", dp(26), KestrelIcons.STROKE_GOLD)
             setPadding(dp(20), dp(16), dp(20), dp(28))
         }
 
         root.addView(
-            View(this).apply { background = roundedRect("#40E6C37A", dp(99)) },
+            View(this).apply { background = roundedRect("#40A0AEC0", dp(99)) },
             LinearLayout.LayoutParams(dp(42), dp(4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = dp(16)
@@ -3016,7 +3033,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(16))
         }
         val logoBox = FrameLayout(this).apply {
-            background = gradientCard("#2F201B", "#1A120F", dp(14), KestrelIcons.STROKE_GOLD)
+            background = gradientCard("#152135", "#0C121D", dp(14), KestrelIcons.STROKE_GOLD)
             layoutParams = LinearLayout.LayoutParams(dp(50), dp(50)).apply { marginEnd = dp(14) }
         }
         logoBox.addView(
@@ -3034,7 +3051,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
         }
         brandTextCol.addView(TextView(this).apply {
-            text = "About Kestrel Atelier"
+            text = "About ${getString(R.string.app_name)}"
             KestrelIcons.applyCalligraphicHeading(this, 21f, KestrelIcons.GOLD_BRIGHT)
         })
         val appVerLabel = runCatching {
@@ -3056,8 +3073,8 @@ class MainActivity : AppCompatActivity() {
             this,
             KestrelIcons.Brand.GITHUB,
             "Open Official Kestrel GitHub Repository",
-            textHex = "#F6E9CA",
-            bgHex = "#291C18",
+            textHex = "#DADFE6",
+            bgHex = "#131D2E",
             strokeHex = KestrelIcons.STROKE_GOLD,
             iconSizeDp = 16
         ) {
@@ -3103,7 +3120,7 @@ class MainActivity : AppCompatActivity() {
         developers.forEachIndexed { idx, (personName, phone) ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = roundedRect("#241815", dp(16), KestrelIcons.STROKE_GOLD)
+                background = roundedRect("#101A29", dp(16), KestrelIcons.STROKE_GOLD)
                 setPadding(dp(16), dp(14), dp(16), dp(14))
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                     if (idx < developers.lastIndex) bottomMargin = dp(10)
@@ -3131,9 +3148,9 @@ class MainActivity : AppCompatActivity() {
                 this,
                 KestrelIcons.Brand.PHONE_CALL,
                 "Call",
-                textHex = "#EBE5D5",
-                bgHex = "#31211D",
-                strokeHex = "#2EE6C37A",
+                textHex = "#DADFE6",
+                bgHex = "#162338",
+                strokeHex = "#2EA0AEC0",
                 iconSizeDp = 14
             ) {
                 runCatching { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))) }
@@ -3146,7 +3163,7 @@ class MainActivity : AppCompatActivity() {
                 this,
                 KestrelIcons.Brand.CHAT_WHATSAPP,
                 "WhatsApp",
-                textHex = "#161004",
+                textHex = "#070C13",
                 bgHex = KestrelIcons.GOLD_PRIMARY,
                 strokeHex = KestrelIcons.GOLD_BRIGHT,
                 iconSizeDp = 14
@@ -3155,7 +3172,7 @@ class MainActivity : AppCompatActivity() {
                 runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$digits"))) }
             }.apply {
                 gravity = Gravity.CENTER
-                background = horizontalGradient("#F8DFAA", "#D5A853", dp(11))
+                background = horizontalGradient("#C8D0DA", "#7F92A9", dp(11))
                 setPadding(dp(14), dp(9), dp(14), dp(9))
             }
 
@@ -3195,13 +3212,13 @@ class MainActivity : AppCompatActivity() {
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#130D0B"))
+            setBackgroundColor(Color.parseColor("#090D15"))
         }
 
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedRect("#211713", 0)
+            background = roundedRect("#0F1725", 0)
             setPadding(dp(14), dp(38), dp(14), dp(10))
         }
 
@@ -3220,12 +3237,12 @@ class MainActivity : AppCompatActivity() {
                 "Sign in below — Kestrel automatically syncs your session across Kestrel Browser, yt-dlp & Aria2c!"
             }
             connectedSummaryBar.setTextColor(
-                Color.parseColor(if (connectedCount > 0) "#E01634" else "#C7B997")
+                Color.parseColor(if (connectedCount > 0) "#E01634" else "#9FADBF")
             )
             setLeadingIcon(
                 connectedSummaryBar,
                 if (connectedCount > 0) KestrelIcons.Brand.CHECK_VERIFIED else KestrelIcons.Brand.ACCOUNT_SHIELD,
-                if (connectedCount > 0) "#E01634" else "#C7B997",
+                if (connectedCount > 0) "#E01634" else "#9FADBF",
                 14,
                 6
             )
@@ -3237,9 +3254,9 @@ class MainActivity : AppCompatActivity() {
                     this@MainActivity,
                     brandForAccountId(st.id),
                     badgeLbl,
-                    textHex = if (st.connected) KestrelIcons.EMERALD_OK else "#F3E8CE",
-                    bgHex = if (st.connected) "#201613" else "#281B17",
-                    strokeHex = if (st.connected) "#4DB52238" else "#26E6C37A",
+                    textHex = if (st.connected) KestrelIcons.EMERALD_OK else "#DAE0E7",
+                    bgHex = if (st.connected) "#0F1724" else "#121C2D",
+                    strokeHex = if (st.connected) "#4DB52238" else "#26A0AEC0",
                     iconSizeDp = 14
                 ) {
                     loginWeb.loadUrl(if (st.connected) st.homeUrl else st.loginUrl)
@@ -3266,7 +3283,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         val closeBtn = ImageView(this).apply {
-            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 18, "#CABD9D"))
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 18, "#A4B2C3"))
             setPadding(dp(10), dp(8), dp(12), dp(8))
             setOnClickListener {
                 uiScope.launch(Dispatchers.IO) {
@@ -3282,7 +3299,7 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#140E0C"))
+            setTextColor(Color.parseColor("#090E17"))
             background = horizontalGradient("#E01634", "#B5172F", dp(11))
             setPadding(dp(14), dp(8), dp(14), dp(8))
             setOnClickListener {
@@ -3321,7 +3338,7 @@ class MainActivity : AppCompatActivity() {
 
         connectedSummaryBar = TextView(this).apply {
             textSize = 11.5f
-            setBackgroundColor(Color.parseColor("#1D1411"))
+            setBackgroundColor(Color.parseColor("#0D1521"))
             setPadding(dp(14), dp(7), dp(14), dp(7))
         }
         refreshConnectedBanner()
@@ -3330,7 +3347,7 @@ class MainActivity : AppCompatActivity() {
         // Scrollable Ecosystem & App Switcher Bar with live Connected indicators!
         val siteScroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            setBackgroundColor(Color.parseColor("#1B1310"))
+            setBackgroundColor(Color.parseColor("#0C131F"))
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         siteScroll.addView(siteBar)
@@ -3596,7 +3613,7 @@ class MainActivity : AppCompatActivity() {
             val bgBanner = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = roundedRect("#1F1512", dp(13), "#4DFFD580")
+                background = roundedRect("#0E1623", dp(13), "#4DFFD580")
                 setPadding(dp(12), dp(9), dp(10), dp(9))
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                     bottomMargin = dp(9)
@@ -3605,8 +3622,8 @@ class MainActivity : AppCompatActivity() {
             bgBanner.addView(TextView(this).apply {
                 text = "Keep downloads alive when swiped away: Enable Unrestricted Background"
                 textSize = 11.5f
-                setTextColor(Color.parseColor("#FFE2A4"))
-                setLeadingIcon(this, KestrelIcons.Brand.SHIELD, "#FFE2A4", 14, 6)
+                setTextColor(Color.parseColor("#C8D1DB"))
+                setLeadingIcon(this, KestrelIcons.Brand.SHIELD, "#C8D1DB", 14, 6)
                 layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
             })
             bgBanner.addView(smallActionBtn("Allow", "#E01634", KestrelIcons.Brand.CHECK_VERIFIED) {
@@ -3619,11 +3636,11 @@ class MainActivity : AppCompatActivity() {
             val emptyCard = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                background = gradientCard("#261A16", "#150E0C", dp(22), KestrelIcons.STROKE_GOLD)
+                background = gradientCard("#111B2B", "#090F18", dp(22), KestrelIcons.STROKE_GOLD)
                 setPadding(dp(24), dp(36), dp(24), dp(36))
             }
             emptyCard.addView(TextView(this).apply {
-                text = "Kestrel Atelier Queue"
+                text = "Kestrel Raven Edition Queue"
                 textSize = 11.5f
                 typeface = KestrelIcons.calligraphicSerifItalic
                 gravity = Gravity.CENTER
@@ -3643,7 +3660,7 @@ class MainActivity : AppCompatActivity() {
                 textSize = 12f
                 gravity = Gravity.CENTER
                 setLineSpacing(dp(3).toFloat(), 1f)
-                setTextColor(Color.parseColor("#C7B998"))
+                setTextColor(Color.parseColor("#A0AEBF"))
                 setPadding(0, dp(10), 0, dp(14))
             })
 
@@ -3656,12 +3673,12 @@ class MainActivity : AppCompatActivity() {
                     this,
                     KestrelIcons.Brand.MIRROR_GLOBE,
                     "Open Browser",
-                    textHex = "#161004",
+                    textHex = "#070C13",
                     bgHex = KestrelIcons.GOLD_PRIMARY,
                     strokeHex = KestrelIcons.GOLD_BRIGHT,
                     iconSizeDp = 15
                 ) { switchTab(Tab.BROWSER) }.apply {
-                    background = horizontalGradient("#F8DFAA", "#D5A853", dp(12))
+                    background = horizontalGradient("#C8D0DA", "#7F92A9", dp(12))
                     setPadding(dp(15), dp(10), dp(15), dp(10))
                     layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(8) }
                 }
@@ -3672,7 +3689,7 @@ class MainActivity : AppCompatActivity() {
                     KestrelIcons.Brand.STUDIO_TOOLS,
                     "Command Studio",
                     textHex = KestrelIcons.GOLD_BRIGHT,
-                    bgHex = "#291C18",
+                    bgHex = "#131D2E",
                     strokeHex = KestrelIcons.STROKE_GOLD,
                     iconSizeDp = 15
                 ) { switchTab(Tab.STUDIO) }.apply {
@@ -3706,11 +3723,11 @@ class MainActivity : AppCompatActivity() {
                 text = label
                 textSize = 11.5f
                 typeface = KestrelIcons.editorialSerifBold
-                setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#CDC1A3"))
+                setTextColor(Color.parseColor(if (selected) "#FFFFFF" else "#AAB7C6"))
                 background = if (selected) {
                     horizontalGradient("#A80F2B", "#780B20", dp(999))
                 } else {
-                    roundedRect("#221714", dp(999), "#24E6C37A")
+                    roundedRect("#0F1827", dp(999), "#24A0AEC0")
                 }
                 setPadding(dp(13), dp(6), dp(13), dp(6))
                 layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
@@ -3728,7 +3745,7 @@ class MainActivity : AppCompatActivity() {
         if (activeTasks.isNotEmpty() || pausedTasks.isNotEmpty() || finishedTasks.isNotEmpty()) {
             val queueControlBar = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = roundedRect("#1C1311", dp(13), "#1FFFFFFF")
+                background = roundedRect("#0D1420", dp(13), "#1FFFFFFF")
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                     bottomMargin = dp(10)
@@ -3744,7 +3761,7 @@ class MainActivity : AppCompatActivity() {
                 text = summaryLabel
                 textSize = 11.5f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#C7B997"))
+                setTextColor(Color.parseColor("#9FADBF"))
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }
             })
             val qBtnScroll = android.widget.HorizontalScrollView(this).apply {
@@ -3764,12 +3781,12 @@ class MainActivity : AppCompatActivity() {
                 })
             }
             if (failedTasks.isNotEmpty()) {
-                qBtnRow.addView(smallActionBtn("Retry Failed", "#EBCD86", KestrelIcons.Brand.RETRY_CW) {
+                qBtnRow.addView(smallActionBtn("Retry Failed", "#AAB7C7", KestrelIcons.Brand.RETRY_CW) {
                     failedTasks.forEach { DownloadQueueManager.resumeTask(this, it) }
                 })
             }
             if (finishedTasks.isNotEmpty()) {
-                qBtnRow.addView(smallActionBtn("Clear Done", "#BAA980", KestrelIcons.Brand.TRASH_DELETE) {
+                qBtnRow.addView(smallActionBtn("Clear Done", "#899BB1", KestrelIcons.Brand.TRASH_DELETE) {
                     tasks.removeAll(finishedTasks.toSet())
                     persistTasks()
                     renderTasks(force = true)
@@ -3785,7 +3802,7 @@ class MainActivity : AppCompatActivity() {
                 text = "No downloads in this filter right now."
                 textSize = 13f
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#B19D6F"))
+                setTextColor(Color.parseColor("#7A8EA6"))
                 setPadding(dp(16), dp(32), dp(16), dp(32))
             })
             return
@@ -3794,14 +3811,14 @@ class MainActivity : AppCompatActivity() {
         for (task in visibleTasks) {
             val borderHex = when (task.state) {
                 DownloadState.ERROR -> "#4DE30E2E"
-                DownloadState.PAUSED -> "#4DE6C37A"
+                DownloadState.PAUSED -> "#4DA0AEC0"
                 DownloadState.COMPLETE -> "#4DB52238"
                 DownloadState.DOWNLOADING, DownloadState.MERGING -> KestrelIcons.STROKE_GOLD
-                else -> "#24E6C37A"
+                else -> "#24A0AEC0"
             }
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = gradientCard("#261A17", "#18100E", dp(18), borderHex)
+                background = gradientCard("#111B2C", "#0B111B", dp(18), borderHex)
                 setPadding(dp(15), dp(14), dp(15), dp(14))
             }
             val lp = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
@@ -3816,7 +3833,7 @@ class MainActivity : AppCompatActivity() {
             if (!task.thumbnailUrl.isNullOrBlank()) {
                 val thumbImg = ImageView(this).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    background = roundedRect("#0F0A09", dp(10), KestrelIcons.STROKE_GOLD)
+                    background = roundedRect("#070B11", dp(10), KestrelIcons.STROKE_GOLD)
                     clipToOutline = true
                     layoutParams = LinearLayout.LayoutParams(dp(56), dp(42)).apply { marginEnd = dp(10) }
                 }
@@ -3836,7 +3853,7 @@ class MainActivity : AppCompatActivity() {
                     else -> KestrelIcons.Brand.DOWNLOAD
                 }
                 val iconBox = FrameLayout(this).apply {
-                    background = roundedRect("#1F1512", dp(10), "#2EE6C37A")
+                    background = roundedRect("#0E1623", dp(10), "#2EA0AEC0")
                     layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(10) }
                     addView(
                         ImageView(this@MainActivity).apply {
@@ -3852,7 +3869,7 @@ class MainActivity : AppCompatActivity() {
                 text = task.title
                 textSize = 14f
                 typeface = KestrelIcons.editorialSerifBold
-                setTextColor(Color.parseColor("#F6E9CA"))
+                setTextColor(Color.parseColor("#DADFE6"))
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
@@ -3871,7 +3888,7 @@ class MainActivity : AppCompatActivity() {
                 typeface = Typeface.MONOSPACE
                 setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                 setTextColor(Color.parseColor(pctColor))
-                background = roundedRect("#2B1D19", dp(8), KestrelIcons.STROKE_GOLD)
+                background = roundedRect("#131F31", dp(8), KestrelIcons.STROKE_GOLD)
                 setPadding(dp(9), dp(4), dp(9), dp(4))
                 layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
             }
@@ -3888,8 +3905,8 @@ class MainActivity : AppCompatActivity() {
                 else -> "REQ ${task.quality}P"
             }
             val badgeColor = when (task.kind) {
-                TaskKind.TORRENT -> "#F1DBA8"
-                TaskKind.DIRECT -> "#EBCD86"
+                TaskKind.TORRENT -> "#C2CBD7"
+                TaskKind.DIRECT -> "#AAB7C7"
                 TaskKind.MEDIA -> "#BE273D"
             }
             val badgeTv = TextView(this).apply {
@@ -3934,19 +3951,19 @@ class MainActivity : AppCompatActivity() {
                 AvailabilityStatus.AVAILABLE -> CapBadgeSpec(
                     task.availabilityDetail.ifBlank { "Available" },
                     "#E01634",
-                    "#211713",
+                    "#0F1725",
                     KestrelIcons.Brand.CHECK_VERIFIED
                 )
                 AvailabilityStatus.SWARM_READY -> CapBadgeSpec(
                     task.availabilityDetail.ifBlank { "Swarm Ready" },
-                    "#F6E9CA",
-                    "#2B1E19",
+                    "#DADFE6",
+                    "#131F31",
                     KestrelIcons.Brand.TORRENT_MAGNET
                 )
                 AvailabilityStatus.LOGIN_REQUIRED -> CapBadgeSpec(
                     task.availabilityDetail.ifBlank { "Sign-In Needed" },
                     "#FFD580",
-                    "#2B2112",
+                    "#111B2C",
                     KestrelIcons.Brand.LOCK_KEY
                 )
                 AvailabilityStatus.UNAVAILABLE -> CapBadgeSpec(
@@ -3957,8 +3974,8 @@ class MainActivity : AppCompatActivity() {
                 )
                 AvailabilityStatus.CHECKING -> CapBadgeSpec(
                     if (task.state == DownloadState.COMPLETE) "Saved Offline" else "Checking Link…",
-                    if (task.state == DownloadState.COMPLETE) "#E01634" else "#C7B997",
-                    "#271B17",
+                    if (task.state == DownloadState.COMPLETE) "#E01634" else "#9FADBF",
+                    "#121C2C",
                     if (task.state == DownloadState.COMPLETE) KestrelIcons.Brand.CHECK_VERIFIED else KestrelIcons.Brand.CLOCK_WAIT
                 )
             }
@@ -3966,19 +3983,19 @@ class MainActivity : AppCompatActivity() {
                 ResumeCapability.SUPPORTED -> CapBadgeSpec(
                     "Resume Supported",
                     "#BE273D",
-                    "#211713",
+                    "#0F1725",
                     KestrelIcons.Brand.RETRY_CW
                 )
                 ResumeCapability.UNSUPPORTED -> CapBadgeSpec(
                     "No Resume Support",
                     "#FFBE76",
-                    "#2B1F12",
+                    "#111B2C",
                     KestrelIcons.Brand.ABOUT_INFO
                 )
                 ResumeCapability.CHECKING -> CapBadgeSpec(
                     if (task.kind == TaskKind.TORRENT) "Piece Resume" else "Resume Ready",
                     "#BE273D",
-                    "#271B17",
+                    "#121C2C",
                     KestrelIcons.Brand.RETRY_CW
                 )
             }
@@ -4024,7 +4041,7 @@ class MainActivity : AppCompatActivity() {
                         DownloadState.ERROR -> Color.parseColor("#E30E2E")
                         DownloadState.PAUSED -> Color.parseColor("#FFD580")
                         DownloadState.COMPLETE -> Color.parseColor("#E01634")
-                        else -> Color.parseColor("#DFD3B6")
+                        else -> Color.parseColor("#C0C9D5")
                     }
                 )
                 layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
@@ -4091,7 +4108,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
             }
-            actRow.addView(smallActionBtn("Link", "#BAA980", KestrelIcons.Brand.LINK_CHAIN) {
+            actRow.addView(smallActionBtn("Link", "#899BB1", KestrelIcons.Brand.LINK_CHAIN) {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("Download URL", task.url))
                 Toast.makeText(this, "Copied source link!", Toast.LENGTH_SHORT).show()
@@ -4128,7 +4145,7 @@ class MainActivity : AppCompatActivity() {
                 actRow.addView(smallActionBtn("Open", "#BE273D", KestrelIcons.Brand.PLAY_RESUME) {
                     openLocalFile(File(task.outputPath!!))
                 })
-                actRow.addView(smallActionBtn("Share", "#EBCD86", KestrelIcons.Brand.SHARE_SEND) {
+                actRow.addView(smallActionBtn("Share", "#AAB7C7", KestrelIcons.Brand.SHARE_SEND) {
                     shareLocalFile(File(task.outputPath!!))
                 })
             }
@@ -4140,7 +4157,7 @@ class MainActivity : AppCompatActivity() {
                 })
             }
             if (task.state in setOf(DownloadState.ERROR, DownloadState.CANCELED)) {
-                actRow.addView(smallActionBtn("Retry", "#EBCD86", KestrelIcons.Brand.RETRY_CW) {
+                actRow.addView(smallActionBtn("Retry", "#AAB7C7", KestrelIcons.Brand.RETRY_CW) {
                     if (task.downloadedBytes > 0L && task.state == DownloadState.ERROR) {
                         // Resume in-place keeping already downloaded .part/.aria2 bytes!
                         DownloadQueueManager.resumeTask(this, task)
@@ -4169,7 +4186,7 @@ class MainActivity : AppCompatActivity() {
                 })
             }
             if (task.state in setOf(DownloadState.COMPLETE, DownloadState.ERROR, DownloadState.CANCELED)) {
-                actRow.addView(smallActionBtn("Remove", "#BAA980", KestrelIcons.Brand.TRASH_DELETE) {
+                actRow.addView(smallActionBtn("Remove", "#899BB1", KestrelIcons.Brand.TRASH_DELETE) {
                     tasks.remove(task)
                     persistTasks()
                     renderTasks(force = true)
@@ -4224,7 +4241,7 @@ class MainActivity : AppCompatActivity() {
 
         val storageCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#241915", "#19110F", dp(16), "#2EBE273D")
+            background = gradientCard("#101A29", "#0B121D", dp(16), "#2EBE273D")
             setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) }
         }
@@ -4241,7 +4258,7 @@ class MainActivity : AppCompatActivity() {
             text = "${allFiles.size} Saved Files  ·  ${StandaloneEngine.formatBytes(totalUsedBytes)} Used$freeTxt"
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setTextColor(Color.parseColor("#DADFE6"))
             setPadding(0, dp(4), 0, dp(8))
         })
         val vaultQuickRow = LinearLayout(this).apply {
@@ -4253,7 +4270,7 @@ class MainActivity : AppCompatActivity() {
             "#E01634",
             KestrelIcons.Brand.WIFI_SIGNAL
         ) { showWifiFileDropSheet() })
-        vaultQuickRow.addView(smallActionBtn("Private Vault", "#F6E9CA", KestrelIcons.Brand.FINGERPRINT_VAULT) {
+        vaultQuickRow.addView(smallActionBtn("Private Vault", "#DADFE6", KestrelIcons.Brand.FINGERPRINT_VAULT) {
             showPrivateVaultSheet()
         })
         vaultQuickRow.addView(smallActionBtn("Backup", KestrelIcons.GOLD_BRIGHT, KestrelIcons.Brand.BACKUP_VAULT) {
@@ -4270,7 +4287,7 @@ class MainActivity : AppCompatActivity() {
         }
         val searchBox = styledInput(filesSearchQuery, "Search downloaded files…").apply {
             setSingleLine(true)
-            setLeadingIcon(this, KestrelIcons.Brand.SEARCH, "#BAA980", 15, 7)
+            setLeadingIcon(this, KestrelIcons.Brand.SEARCH, "#899BB1", 15, 7)
         }
         val searchGoBtn = smallActionBtn("Filter", "#E01634", KestrelIcons.Brand.SEARCH) {
             filesSearchQuery = searchBox.text.toString().trim()
@@ -4307,13 +4324,13 @@ class MainActivity : AppCompatActivity() {
         )
         cats.forEach { (code, label, catBrand) ->
             val sel = filesCategory == code
-            val fgHex = if (sel) "#140E0C" else "#C7B997"
+            val fgHex = if (sel) "#090E17" else "#9FADBF"
             catRow.addView(TextView(this).apply {
                 text = label
                 textSize = 11.5f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor(fgHex))
-                background = if (sel) horizontalGradient("#E01634", "#CB112D", dp(999)) else roundedRect("#211613", dp(999), "#20FFFFFF")
+                background = if (sel) horizontalGradient("#E01634", "#CB112D", dp(999)) else roundedRect("#0F1725", dp(999), "#20FFFFFF")
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 setLeadingIcon(this, catBrand, fgHex, 13, 5)
                 layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
@@ -4336,7 +4353,7 @@ class MainActivity : AppCompatActivity() {
             text = "Sort:"
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#BFAE87"))
+            setTextColor(Color.parseColor("#91A1B5"))
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(8) }
         })
         listOf(
@@ -4349,8 +4366,8 @@ class MainActivity : AppCompatActivity() {
                 text = lbl
                 textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor(if (sel) KestrelIcons.GOLD_BRIGHT else "#BFAE87"))
-                background = roundedRect(if (sel) "#33231E" else "#1E1512", dp(8), if (sel) KestrelIcons.STROKE_GOLD else "#1FFFFFFF")
+                setTextColor(Color.parseColor(if (sel) KestrelIcons.GOLD_BRIGHT else "#91A1B5"))
+                background = roundedRect(if (sel) "#17243A" else "#0E1622", dp(8), if (sel) KestrelIcons.STROKE_GOLD else "#1FFFFFFF")
                 setPadding(dp(10), dp(5), dp(10), dp(5))
                 layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
                 setOnClickListener {
@@ -4377,7 +4394,7 @@ class MainActivity : AppCompatActivity() {
             filesListLayout.addView(TextView(this).apply {
                 text = if (allFiles.isEmpty()) "No finished files in ${dir.absolutePath} yet." else "No matching files found."
                 textSize = 13.5f
-                setTextColor(Color.parseColor("#B19D6F"))
+                setTextColor(Color.parseColor("#7A8EA6"))
                 gravity = Gravity.CENTER
                 setPadding(dp(20), dp(36), dp(20), dp(36))
             })
@@ -4389,7 +4406,7 @@ class MainActivity : AppCompatActivity() {
             val (fileCat, fileBrand) = classifySavedFileCategory(file)
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = gradientCard("#241815", "#1A120F", dp(15), "#1FFFFFFF")
+                background = gradientCard("#101A29", "#0C121D", dp(15), "#1FFFFFFF")
                 setPadding(dp(14), dp(12), dp(14), dp(11))
                 setOnClickListener { openLocalFile(file) }
             }
@@ -4410,14 +4427,14 @@ class MainActivity : AppCompatActivity() {
                 text = file.name
                 textSize = 13.5f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#F6E9CA"))
+                setTextColor(Color.parseColor("#DADFE6"))
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             })
             infoCol.addView(TextView(this).apply {
                 text = "${StandaloneEngine.formatBytes(file.length())}  ·  ${sdf.format(java.util.Date(file.lastModified()))}"
                 textSize = 11.5f
-                setTextColor(Color.parseColor("#B19D6F"))
+                setTextColor(Color.parseColor("#7A8EA6"))
                 setPadding(0, dp(3), 0, dp(8))
             })
             top.addView(infoCol)
@@ -4439,16 +4456,16 @@ class MainActivity : AppCompatActivity() {
                     showFfmpegMediaStudioSheet(file)
                 })
             }
-            actRow.addView(smallActionBtn("Vault", "#F6E9CA", KestrelIcons.Brand.FINGERPRINT_VAULT) {
+            actRow.addView(smallActionBtn("Vault", "#DADFE6", KestrelIcons.Brand.FINGERPRINT_VAULT) {
                 val moved = KestrelSuiteModules.moveFileToPrivateVault(file, getSavedDownloadDir())
                 if (moved != null) {
                     Toast.makeText(this, "Moved '${file.name}' into Private Vault!", Toast.LENGTH_SHORT).show()
                     renderSavedFiles()
                 }
             })
-            actRow.addView(smallActionBtn("Share", "#EBCD86", KestrelIcons.Brand.SHARE_SEND) { shareLocalFile(file) })
+            actRow.addView(smallActionBtn("Share", "#AAB7C7", KestrelIcons.Brand.SHARE_SEND) { shareLocalFile(file) })
             actRow.addView(smallActionBtn("Rename", "#FFD580", KestrelIcons.Brand.EDIT_RENAME) { showRenameFileDialog(file) })
-            actRow.addView(smallActionBtn("Hash", "#F6E9CA", KestrelIcons.Brand.SHIELD) { showFileHashVerifierDialog(file) })
+            actRow.addView(smallActionBtn("Hash", "#DADFE6", KestrelIcons.Brand.SHIELD) { showFileHashVerifierDialog(file) })
             actRow.addView(smallActionBtn("Del", "#E30E2E", KestrelIcons.Brand.TRASH_DELETE) {
                 file.delete()
                 renderSavedFiles()
@@ -4468,14 +4485,14 @@ class MainActivity : AppCompatActivity() {
         val sheet = BottomSheetDialog(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#261A17", "#160F0D", dp(24), "#33BE273D")
+            background = gradientCard("#111B2C", "#0A1019", dp(24), "#33BE273D")
             setPadding(dp(20), dp(18), dp(20), dp(26))
         }
         root.addView(TextView(this).apply {
             text = "Rename Downloaded File"
             textSize = 17f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setTextColor(Color.parseColor("#DADFE6"))
             setPadding(0, 0, 0, dp(12))
             setLeadingIcon(this, KestrelIcons.Brand.EDIT_RENAME, KestrelIcons.GOLD_BRIGHT, 16, 7)
         })
@@ -4485,7 +4502,7 @@ class MainActivity : AppCompatActivity() {
             text = "Save New Name"
             isAllCaps = false
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#140E0C"))
+            setTextColor(Color.parseColor("#090E17"))
             background = horizontalGradient("#E01634", "#B5172F", dp(13))
             setOnClickListener {
                 val raw = StandaloneEngine.sanitizeFileName(nameIn.text.toString().trim(), "")
@@ -4552,14 +4569,14 @@ class MainActivity : AppCompatActivity() {
             val sheet = BottomSheetDialog(this@MainActivity)
             val root = LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                background = gradientCard("#261A17", "#160F0D", dp(24), "#33BE273D")
+                background = gradientCard("#111B2C", "#0A1019", dp(24), "#33BE273D")
                 setPadding(dp(20), dp(18), dp(20), dp(26))
             }
             root.addView(TextView(this@MainActivity).apply {
                 text = "File Integrity Checksum"
                 textSize = 17.5f
                 typeface = KestrelIcons.editorialSerifBold
-                setTextColor(Color.parseColor("#F6E9CA"))
+                setTextColor(Color.parseColor("#DADFE6"))
                 setLeadingIcon(this, KestrelIcons.Brand.SHIELD, KestrelIcons.GOLD_BRIGHT, 17, 7)
             })
             root.addView(TextView(this@MainActivity).apply {
@@ -4573,8 +4590,8 @@ class MainActivity : AppCompatActivity() {
                 text = hashes.first
                 textSize = 11.5f
                 typeface = Typeface.MONOSPACE
-                setTextColor(Color.parseColor("#EBE5D5"))
-                background = roundedRect("#130D0B", dp(10), "#24FFFFFF")
+                setTextColor(Color.parseColor("#DADFE6"))
+                background = roundedRect("#090D15", dp(10), "#24FFFFFF")
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 setOnClickListener {
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -4588,8 +4605,8 @@ class MainActivity : AppCompatActivity() {
                 text = hashes.second
                 textSize = 11.5f
                 typeface = Typeface.MONOSPACE
-                setTextColor(Color.parseColor("#EBE5D5"))
-                background = roundedRect("#130D0B", dp(10), "#24FFFFFF")
+                setTextColor(Color.parseColor("#DADFE6"))
+                background = roundedRect("#090D15", dp(10), "#24FFFFFF")
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 setOnClickListener {
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -4600,7 +4617,7 @@ class MainActivity : AppCompatActivity() {
             root.addView(TextView(this@MainActivity).apply {
                 text = "Tap either hash above to copy & verify against your mirror / ISO / APK publisher."
                 textSize = 11f
-                setTextColor(Color.parseColor("#BAA980"))
+                setTextColor(Color.parseColor("#899BB1"))
                 setPadding(0, dp(10), 0, 0)
             })
             sheet.setContentView(root)
@@ -4658,14 +4675,14 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setBackgroundColor(Color.parseColor("#0E0908"))
+            setBackgroundColor(Color.parseColor("#060A10"))
         }
 
         // 1. Clean, Spacious Browser Top Address Row (Sidebar · Back · Search Engine · Spacious URL Input · Reload/Go · + New Tab · Tab Switcher)
         val addressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = gradientCard("#241915", "#17100E", dp(14), KestrelIcons.STROKE_GOLD)
+            background = gradientCard("#101A29", "#0B111A", dp(14), KestrelIcons.STROKE_GOLD)
             setPadding(dp(7), dp(5), dp(7), dp(5))
         }
         browserTopChrome = addressRow
@@ -4677,15 +4694,22 @@ class MainActivity : AppCompatActivity() {
 
         val sidebarBtn = ImageView(this).apply {
             setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.SIDEBAR_MENU, 17, KestrelIcons.GOLD_BRIGHT))
-            background = roundedRect("#2F201B", dp(9), KestrelIcons.STROKE_GOLD)
+            background = roundedRect("#152135", dp(9), KestrelIcons.STROKE_GOLD)
             setPadding(dp(7), dp(7), dp(7), dp(7))
             setOnClickListener { openToolsSidebar() }
         }
 
         val backBtn = ImageView(this).apply {
-            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.ARROW_BACK, 17, "#F6E9CA"))
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.ARROW_BACK, 17, "#DADFE6"))
             setPadding(dp(6), dp(6), dp(4), dp(6))
             setOnClickListener { if (::browserWebView.isInitialized && browserWebView.canGoBack()) browserWebView.goBack() }
+        }
+
+        val homeAddressBtn = ImageView(this).apply {
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.HOME, 17, "#DADFE6"))
+            contentDescription = "Browser home"
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setOnClickListener { loadBrowserHomeStartPage() }
         }
 
         // Tappable Vector Search Engine Selector Pill (Google | DuckDuckGo | Brave | Bing | YouTube)
@@ -4700,7 +4724,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 iv.setImageDrawable(KestrelIcons.drawable(this@MainActivity, brand, 16))
             }
-            background = roundedRect("#2F201B", dp(9), "#33E6C37A")
+            background = roundedRect("#152135", dp(9), "#33A0AEC0")
             setPadding(dp(6), dp(6), dp(6), dp(6))
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(2) }
             syncEngineBadge(this)
@@ -4722,13 +4746,13 @@ class MainActivity : AppCompatActivity() {
 
         browserUrlBar = EditText(this).apply {
             hint = "Search or enter URL / magnet…"
-            setHintTextColor(Color.parseColor("#AD9866"))
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setHintTextColor(Color.parseColor("#7287A1"))
+            setTextColor(Color.parseColor("#DADFE6"))
             textSize = 13f
             setSingleLine(true)
             maxLines = 1
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            background = roundedRect("#0F0A09", dp(10), "#2CE6C37A")
+            background = roundedRect("#070B11", dp(10), "#2CA0AEC0")
             setPadding(dp(11), dp(8), dp(11), dp(8))
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
                 marginStart = dp(6)
@@ -4752,7 +4776,7 @@ class MainActivity : AppCompatActivity() {
 
         val newTabQuickBtn = ImageView(this).apply {
             setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.PLUS_NEW, 16, "#E01634"))
-            background = roundedRect("#251916", dp(9), "#40E01634")
+            background = roundedRect("#111B2A", dp(9), "#40E01634")
             setPadding(dp(7), dp(7), dp(7), dp(7))
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(5) }
             setOnClickListener {
@@ -4769,7 +4793,7 @@ class MainActivity : AppCompatActivity() {
         val tabsSwitcherBtn = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = roundedRect("#2F201B", dp(9), KestrelIcons.STROKE_GOLD)
+            background = roundedRect("#152135", dp(9), KestrelIcons.STROKE_GOLD)
             setPadding(dp(8), dp(6), dp(8), dp(6))
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(5) }
             setOnClickListener { showBrowserTabsSheet() }
@@ -4788,6 +4812,7 @@ class MainActivity : AppCompatActivity() {
 
         addressRow.addView(sidebarBtn)
         addressRow.addView(backBtn)
+        addressRow.addView(homeAddressBtn)
         addressRow.addView(searchEnginePill)
         addressRow.addView(browserUrlBar)
         addressRow.addView(goBtn)
@@ -4812,7 +4837,7 @@ class MainActivity : AppCompatActivity() {
         val bookmarkToolbarPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedRect("#281B17", dp(10), "#33E6C37A")
+            background = roundedRect("#121C2D", dp(10), "#33A0AEC0")
             setPadding(dp(10), dp(6), dp(10), dp(6))
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
             setOnClickListener {
@@ -4829,7 +4854,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         browserStarBtn = ImageView(this).apply {
-            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.STAR_OUTLINE, 14, "#F3D393"))
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.STAR_OUTLINE, 14, "#B7C2CF"))
             layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(5) }
         }
         browserBookmarkChipIcon = browserStarBtn
@@ -4837,7 +4862,7 @@ class MainActivity : AppCompatActivity() {
             text = "Bookmarks"
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setTextColor(Color.parseColor("#DADFE6"))
         }
         bookmarkToolbarPill.addView(browserStarBtn)
         bookmarkToolbarPill.addView(browserBookmarkChipLabel)
@@ -4847,7 +4872,7 @@ class MainActivity : AppCompatActivity() {
         val adBlockToolbarPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedRect("#1E1411", dp(10), "#40B52238")
+            background = roundedRect("#0D1522", dp(10), "#40B52238")
             setPadding(dp(10), dp(6), dp(10), dp(6))
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
             setOnClickListener {
@@ -4876,7 +4901,7 @@ class MainActivity : AppCompatActivity() {
         val desktopToolbarPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedRect("#281B17", dp(10), "#2CE6C37A")
+            background = roundedRect("#121C2D", dp(10), "#2CA0AEC0")
             setPadding(dp(10), dp(6), dp(10), dp(6))
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
             setOnClickListener {
@@ -4909,7 +4934,7 @@ class MainActivity : AppCompatActivity() {
         val vpnToolbarPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedRect("#291C18", dp(10), "#40EBCD86")
+            background = roundedRect("#131D2E", dp(10), "#40AAB7C7")
             setPadding(dp(10), dp(6), dp(10), dp(6))
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
             setOnClickListener { showVpnHubSheet() }
@@ -4925,14 +4950,32 @@ class MainActivity : AppCompatActivity() {
         vpnToolbarPill.addView(browserVpnChipLabel)
         toolbarInner.addView(vpnToolbarPill)
 
+        val searchSettingsBtn = KestrelIcons.createIconChip(
+            this, KestrelIcons.Brand.GOOGLE, "Search settings",
+            textHex = "#DAE0E7", bgHex = "#121C2D", strokeHex = "#26FFFFFF", iconSizeDp = 13
+        ) {
+            val names = arrayOf("Google SafeSearch", "Bing search settings", "DuckDuckGo settings", "Brave Search settings")
+            val urls = arrayOf("https://www.google.com/safesearch", "https://www.bing.com/account/general",
+                "https://duckduckgo.com/settings", "https://search.brave.com/settings")
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Search provider settings")
+                .setMessage("Settings are controlled by the search provider. Use a normal tab to save preferences; account, network or parental controls may lock SafeSearch.")
+                .setItems(names) { _, which -> navigateBrowserTo(urls[which]) }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
+        }
+        toolbarInner.addView(searchSettingsBtn)
+
         // Toolbar Item 5: Home + Reload + Forward compact controls
         val homeToolbarBtn = KestrelIcons.createIconChip(
             this,
             KestrelIcons.Brand.HOME,
             "Start",
-            textHex = "#F8DFAA",
-            bgHex = "#281B17",
-            strokeHex = "#2CE6C37A",
+            textHex = "#C8D0DA",
+            bgHex = "#121C2D",
+            strokeHex = "#2CA0AEC0",
             iconSizeDp = 13
         ) { loadBrowserHomeStartPage() }.apply {
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
@@ -4943,8 +4986,8 @@ class MainActivity : AppCompatActivity() {
             this,
             KestrelIcons.Brand.REFRESH,
             "Reload",
-            textHex = "#F5E9CC",
-            bgHex = "#281B17",
+            textHex = "#DAE0E7",
+            bgHex = "#121C2D",
             strokeHex = "#26FFFFFF",
             iconSizeDp = 13
         ) {
@@ -4956,8 +4999,8 @@ class MainActivity : AppCompatActivity() {
         toolbarInner.addView(reloadToolbarBtn)
 
         val fwdToolbarBtn = ImageView(this).apply {
-            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.ARROW_FWD, 15, "#F6E9CA"))
-            background = roundedRect("#281B17", dp(10), "#26FFFFFF")
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.ARROW_FWD, 15, "#DADFE6"))
+            background = roundedRect("#121C2D", dp(10), "#26FFFFFF")
             setPadding(dp(8), dp(7), dp(8), dp(7))
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
             setOnClickListener { if (::browserWebView.isInitialized && browserWebView.canGoForward()) browserWebView.goForward() }
@@ -4969,9 +5012,9 @@ class MainActivity : AppCompatActivity() {
             this,
             KestrelIcons.Brand.READER_BOOK,
             "Reader",
-            textHex = "#F6E9CA",
-            bgHex = "#251916",
-            strokeHex = "#40F1DBA8",
+            textHex = "#DADFE6",
+            bgHex = "#111B2A",
+            strokeHex = "#40C2CBD7",
             iconSizeDp = 13
         ) { toggleBrowserReaderMode() }.apply {
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
@@ -4983,7 +5026,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.BOLT_SPEED,
             "Speed",
             textHex = "#E01634",
-            bgHex = "#1F1512",
+            bgHex = "#0E1623",
             strokeHex = "#40E01634",
             iconSizeDp = 13
         ) { cycleWebpageVideoPlaybackSpeed() }.apply {
@@ -4995,8 +5038,8 @@ class MainActivity : AppCompatActivity() {
             this,
             KestrelIcons.Brand.DOC_FILE,
             "Save PDF",
-            textHex = "#F6E9CA",
-            bgHex = "#281B17",
+            textHex = "#DADFE6",
+            bgHex = "#121C2D",
             strokeHex = "#26FFFFFF",
             iconSizeDp = 13
         ) { exportCurrentWebpageAsPdf() }.apply {
@@ -5009,7 +5052,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.HEADPHONES_BG,
             "BG Audio",
             textHex = "#BE273D",
-            bgHex = "#1F1512",
+            bgHex = "#0E1623",
             strokeHex = "#40BE273D",
             iconSizeDp = 13
         ) { toggleBrowserBackgroundAudio() }.apply {
@@ -5021,9 +5064,9 @@ class MainActivity : AppCompatActivity() {
             this,
             KestrelIcons.Brand.PIP_WINDOW,
             "PiP Float",
-            textHex = "#EBCD86",
-            bgHex = "#281B17",
-            strokeHex = "#40EBCD86",
+            textHex = "#AAB7C7",
+            bgHex = "#121C2D",
+            strokeHex = "#40AAB7C7",
             iconSizeDp = 13
         ) { enterBrowserVideoPipMode() }.apply {
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
@@ -5035,7 +5078,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.IMAGE_PIC,
             "Images",
             textHex = "#FFD580",
-            bgHex = "#1E1910",
+            bgHex = "#0D1521",
             strokeHex = "#40FFD580",
             iconSizeDp = 13
         ) { showWebpageImageGallerySheet() }.apply {
@@ -5047,9 +5090,9 @@ class MainActivity : AppCompatActivity() {
             this,
             KestrelIcons.Brand.CODE_SCRIPT,
             "Scripts",
-            textHex = "#F6E9CA",
-            bgHex = "#241815",
-            strokeHex = "#40F1DBA8",
+            textHex = "#DADFE6",
+            bgHex = "#101A29",
+            strokeHex = "#40C2CBD7",
             iconSizeDp = 13
         ) { showUserscriptsAndSiteShieldSheet() }.apply {
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
@@ -5075,7 +5118,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.FULLSCREEN,
             "Fullscreen",
             textHex = KestrelIcons.GOLD_BRIGHT,
-            bgHex = "#2F201B",
+            bgHex = "#152135",
             strokeHex = KestrelIcons.STROKE_GOLD,
             iconSizeDp = 13
         ) {
@@ -5088,7 +5131,7 @@ class MainActivity : AppCompatActivity() {
 
         browserMenuBtn = ImageView(this).apply {
             setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.MENU_DOTS, 15, KestrelIcons.GOLD_BRIGHT))
-            background = roundedRect("#2F201B", dp(10), KestrelIcons.STROKE_GOLD)
+            background = roundedRect("#152135", dp(10), KestrelIcons.STROKE_GOLD)
             setPadding(dp(8), dp(7), dp(8), dp(7))
             setOnClickListener { showBrowserHubSheet() }
         }
@@ -5123,9 +5166,9 @@ class MainActivity : AppCompatActivity() {
                 this,
                 qa.brand,
                 qa.label,
-                textHex = "#F5E9CC",
-                bgHex = "#241915",
-                strokeHex = "#24E6C37A",
+                textHex = "#DAE0E7",
+                bgHex = "#101A29",
+                strokeHex = "#24A0AEC0",
                 iconSizeDp = 14
             ) {
                 navigateBrowserTo(qa.url)
@@ -5150,7 +5193,7 @@ class MainActivity : AppCompatActivity() {
         // 4. SwipeRefreshLayout + Multi-Tab WebView Host + Floating IDM Grabber Pill Frame
         val webFrame = FrameLayout(this)
         browserWebViewHost = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0F0A09"))
+            setBackgroundColor(Color.parseColor("#070B11"))
         }
 
         // Wrap Multi-Tab WebView Host inside SwipeRefreshLayout for native Pull-Down-to-Refresh at top of page
@@ -5160,7 +5203,7 @@ class MainActivity : AppCompatActivity() {
                 Color.parseColor(KestrelIcons.GOLD_PRIMARY),
                 Color.parseColor(KestrelIcons.CYAN_ACCENT)
             )
-            setProgressBackgroundColorSchemeColor(Color.parseColor("#281B17"))
+            setProgressBackgroundColorSchemeColor(Color.parseColor("#121C2D"))
             setDistanceToTriggerSync(dp(116))
             setOnChildScrollUpCallback { _, _ ->
                 if (!::browserWebView.isInitialized) {
@@ -5201,7 +5244,7 @@ class MainActivity : AppCompatActivity() {
             typeface = KestrelIcons.editorialSerifBold
             visibility = View.GONE
             setTextColor(Color.parseColor(KestrelIcons.GOLD_BRIGHT))
-            background = roundedRect("#DD1F1512", dp(999), KestrelIcons.STROKE_GOLD)
+            background = roundedRect("#DD0E1623", dp(999), KestrelIcons.STROKE_GOLD)
             elevation = dp(8).toFloat()
             setPadding(dp(13), dp(8), dp(13), dp(8))
             setLeadingIcon(this, KestrelIcons.Brand.CANCEL_STOP, KestrelIcons.GOLD_BRIGHT, 13, 5)
@@ -5217,20 +5260,20 @@ class MainActivity : AppCompatActivity() {
         grabberFloatingPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = horizontalGradient("#F8DFAA", "#D5A853", dp(999))
+            background = horizontalGradient("#C8D0DA", "#7F92A9", dp(999))
             elevation = dp(8).toFloat()
             setPadding(dp(14), dp(9), dp(15), dp(9))
             setOnClickListener { showGrabbedStreamsSheet() }
         }
         grabberFloatingPill.addView(ImageView(this).apply {
-            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.DOWNLOAD, 15, "#161004"))
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.DOWNLOAD, 15, "#070C13"))
             layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(6) }
         })
         grabberFloatingText = TextView(this).apply {
             text = "Download Media"
             textSize = 12.5f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#161004"))
+            setTextColor(Color.parseColor("#070C13"))
         }
         grabberFloatingPill.addView(grabberFloatingText)
 
@@ -5291,11 +5334,11 @@ class MainActivity : AppCompatActivity() {
                     this,
                     KestrelIcons.Brand.SHIELD_ADBLOCK,
                     14,
-                    if (adOn) KestrelIcons.EMERALD_OK else "#BAA980"
+                    if (adOn) KestrelIcons.EMERALD_OK else "#899BB1"
                 )
             )
             browserAdBlockChipLabel.text = if (adOn) "AdBlock ON" else "AdBlock OFF"
-            browserAdBlockChipLabel.setTextColor(Color.parseColor(if (adOn) "#DA1E3A" else "#C7B997"))
+            browserAdBlockChipLabel.setTextColor(Color.parseColor(if (adOn) "#DA1E3A" else "#9FADBF"))
         }
         if (::browserDesktopChipIcon.isInitialized && ::browserDesktopChipLabel.isInitialized) {
             val desk = getSavedDesktopBrowserMode()
@@ -5304,11 +5347,11 @@ class MainActivity : AppCompatActivity() {
                     this,
                     if (desk) KestrelIcons.Brand.PC_LAN else KestrelIcons.Brand.MOBILE_PHONE,
                     14,
-                    if (desk) KestrelIcons.GOLD_BRIGHT else "#D8CDB4"
+                    if (desk) KestrelIcons.GOLD_BRIGHT else "#BBC5D1"
                 )
             )
             browserDesktopChipLabel.text = if (desk) "Desktop ON" else "Desktop"
-            browserDesktopChipLabel.setTextColor(Color.parseColor(if (desk) KestrelIcons.GOLD_BRIGHT else "#F5E9CC"))
+            browserDesktopChipLabel.setTextColor(Color.parseColor(if (desk) KestrelIcons.GOLD_BRIGHT else "#DAE0E7"))
         }
         if (::browserTabsCountTv.isInitialized) {
             browserTabsCountTv.text = browserTabs.size.coerceAtLeast(1).toString()
@@ -5323,13 +5366,13 @@ class MainActivity : AppCompatActivity() {
             val tint = when {
                 active -> KestrelIcons.EMERALD_OK
                 snap.requireVpnGuard -> "#FFD580"
-                else -> "#EBCD86"
+                else -> "#AAB7C7"
             }
             browserVpnChipIcon.setImageDrawable(
                 KestrelIcons.drawable(this, KestrelIcons.Brand.VPN_SHIELD, 14, tint)
             )
             browserVpnChipLabel.text = snap.badgeLabel
-            browserVpnChipLabel.setTextColor(Color.parseColor(if (active) "#DA1E3A" else "#F6E9CA"))
+            browserVpnChipLabel.setTextColor(Color.parseColor(if (active) "#DA1E3A" else "#DADFE6"))
         }
         refreshSidebarDynamicBadges()
     }
@@ -5340,7 +5383,7 @@ class MainActivity : AppCompatActivity() {
             sidebarVpnSubtitleTv.text = snap.statusSummary
             sidebarVpnSubtitleTv.setTextColor(
                 Color.parseColor(
-                    if (snap.systemVpnActive || snap.tunnelProxyEnabled) "#DA1E3A" else "#C7B997"
+                    if (snap.systemVpnActive || snap.tunnelProxyEnabled) "#DA1E3A" else "#9FADBF"
                 )
             )
         }
@@ -5376,7 +5419,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.apply {
-            setBackgroundColor(Color.parseColor("#0F0A09"))
+            setBackgroundColor(Color.parseColor("#070B11"))
             isVerticalScrollBarEnabled = true
             isHorizontalScrollBarEnabled = false
             isFocusable = true
@@ -5808,6 +5851,9 @@ class MainActivity : AppCompatActivity() {
         activeBrowserTabId = target.id
         browserWebView = target.webView
         browserIncognitoMode = target.isIncognito
+        // Cookie acceptance is global to WebView, not per tab. Restore it when leaving
+        // a private tab so regular search preferences and sign-ins can be saved again.
+        CookieManager.getInstance().setAcceptCookie(!target.isIncognito)
         webPageJsScrollY = target.jsScrollY
 
         browserTabs.forEach { s ->
@@ -5976,7 +6022,7 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#FFFFFF"))
             background = horizontalGradient("#A80F2B", "#780B20", dp(12))
-            setLeadingIcon(this, KestrelIcons.Brand.PLUS_NEW, "#161004", 14, 6)
+            setLeadingIcon(this, KestrelIcons.Brand.PLUS_NEW, "#070C13", 14, 6)
             setOnClickListener {
                 sheet.dismiss()
                 if (currentTab != Tab.BROWSER) switchTab(Tab.BROWSER)
@@ -5988,9 +6034,9 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#F6E9CA"))
-            background = roundedRect("#291C18", dp(12), "#4DF1DBA8")
-            setLeadingIcon(this, KestrelIcons.Brand.INCOGNITO_MASK, "#F6E9CA", 14, 6)
+            setTextColor(Color.parseColor("#DADFE6"))
+            background = roundedRect("#131D2E", dp(12), "#4DC2CBD7")
+            setLeadingIcon(this, KestrelIcons.Brand.INCOGNITO_MASK, "#DADFE6", 14, 6)
             setOnClickListener {
                 sheet.dismiss()
                 if (currentTab != Tab.BROWSER) switchTab(Tab.BROWSER)
@@ -6045,7 +6091,7 @@ class MainActivity : AppCompatActivity() {
                         KestrelIcons.brandForKey(pUrl),
                         pTitle.take(18),
                         textHex = KestrelIcons.GOLD_BRIGHT,
-                        bgHex = "#2F201B",
+                        bgHex = "#152135",
                         strokeHex = KestrelIcons.STROKE_GOLD,
                         iconSizeDp = 14
                     ) {
@@ -6064,18 +6110,18 @@ class MainActivity : AppCompatActivity() {
                 val isCurrent = tab.id == activeBrowserTabId
                 val stroke = when {
                     isCurrent -> KestrelIcons.GOLD_PRIMARY
-                    tab.isIncognito -> "#55F1DBA8"
+                    tab.isIncognito -> "#55C2CBD7"
                     else -> "#24FFFFFF"
                 }
                 val bgTop = when {
-                    isCurrent -> "#362520"
-                    tab.isIncognito -> "#251916"
-                    else -> "#241915"
+                    isCurrent -> "#19273D"
+                    tab.isIncognito -> "#111B2A"
+                    else -> "#101A29"
                 }
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = gradientCard(bgTop, "#17100E", dp(15), stroke)
+                    background = gradientCard(bgTop, "#0B111A", dp(15), stroke)
                     setPadding(dp(12), dp(11), dp(10), dp(11))
                     layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
                     setOnClickListener {
@@ -6109,14 +6155,14 @@ class MainActivity : AppCompatActivity() {
                     typeface = Typeface.DEFAULT_BOLD
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(Color.parseColor(if (isCurrent) KestrelIcons.GOLD_BRIGHT else "#F6E9CA"))
+                    setTextColor(Color.parseColor(if (isCurrent) KestrelIcons.GOLD_BRIGHT else "#DADFE6"))
                 })
                 metaCol.addView(TextView(this).apply {
                     text = badgePrefix + tab.pageUrl.ifBlank { "kestrel://home" }
                     textSize = 11f
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.MIDDLE
-                    setTextColor(Color.parseColor(if (tab.isIncognito) "#F5E6C2" else "#BFAE87"))
+                    setTextColor(Color.parseColor(if (tab.isIncognito) "#D4DBE3" else "#91A1B5"))
                     setPadding(0, dp(2), 0, 0)
                 })
                 card.addView(metaCol)
@@ -6129,7 +6175,7 @@ class MainActivity : AppCompatActivity() {
                                 this@MainActivity,
                                 KestrelIcons.Brand.PIN_TACK,
                                 15,
-                                if (isPinned) KestrelIcons.GOLD_BRIGHT else "#B19D6F"
+                                if (isPinned) KestrelIcons.GOLD_BRIGHT else "#7A8EA6"
                             )
                         )
                         setPadding(dp(8), dp(8), dp(8), dp(8))
@@ -6179,7 +6225,7 @@ class MainActivity : AppCompatActivity() {
     private fun buildToolsSidebarDrawer(): LinearLayout {
         val drawerRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = verticalGradient("#1D1411", "#0E0A08")
+            background = verticalGradient("#0D1521", "#060A10")
             isClickable = true
             isFocusable = true
         }
@@ -6191,7 +6237,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18), dp(14), dp(14), dp(12))
         }
         val logoFrame = FrameLayout(this).apply {
-            background = gradientCard("#2F201B", "#18100E", dp(13), KestrelIcons.STROKE_GOLD)
+            background = gradientCard("#152135", "#0B111B", dp(13), KestrelIcons.STROKE_GOLD)
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(11) }
             addView(
                 ImageView(this@MainActivity).apply {
@@ -6209,17 +6255,17 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
         }
         brandCol.addView(TextView(this).apply {
-            text = KestrelIcons.buildCalligraphicBrandLine("Kestrel", "v${BuildConfig.VERSION_NAME}")
+            text = KestrelIcons.buildCalligraphicBrandLine("Kestrel", getString(R.string.app_edition))
             textSize = 19f
         })
         brandCol.addView(TextView(this).apply {
-            text = "Organized Command & Tools Sidebar"
+            text = "Tools · v${BuildConfig.VERSION_NAME}"
             textSize = 11f
             typeface = KestrelIcons.calligraphicSerifItalic
             setTextColor(Color.parseColor(KestrelIcons.GOLD_PRIMARY))
         })
         val closeDrawerBtn = ImageView(this).apply {
-            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 16, "#C7B997"))
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 16, "#9FADBF"))
             setPadding(dp(8), dp(8), dp(8), dp(8))
             setOnClickListener { closeToolsSidebar() }
         }
@@ -6229,7 +6275,7 @@ class MainActivity : AppCompatActivity() {
         drawerRoot.addView(hdr)
 
         drawerRoot.addView(
-            View(this).apply { setBackgroundColor(Color.parseColor("#24E6C37A")) },
+            View(this).apply { setBackgroundColor(Color.parseColor("#24A0AEC0")) },
             LinearLayout.LayoutParams(MATCH_PARENT, dp(1))
         )
 
@@ -6261,7 +6307,7 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = roundedRect("#251A16", dp(13), "#1FFFFFFF")
+                background = roundedRect("#111B2A", dp(13), "#1FFFFFFF")
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }
                 setOnClickListener {
@@ -6281,7 +6327,7 @@ class MainActivity : AppCompatActivity() {
                 text = title
                 textSize = 13f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#F6E9CA"))
+                setTextColor(Color.parseColor("#DADFE6"))
             })
             if (subtitle != null || subtitleRefReceiver != null) {
                 val subTv = TextView(this).apply {
@@ -6289,7 +6335,7 @@ class MainActivity : AppCompatActivity() {
                     textSize = 11f
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(Color.parseColor("#BFAE87"))
+                    setTextColor(Color.parseColor("#91A1B5"))
                     setPadding(0, dp(2), 0, 0)
                 }
                 subtitleRefReceiver?.invoke(subTv)
@@ -6305,7 +6351,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.VPN_SHIELD,
             "VPN & Proxy Tunnel Hub",
             "Checking VPN status…",
-            tintHex = "#EBCD86",
+            tintHex = "#AAB7C7",
             subtitleRefReceiver = { sidebarVpnSubtitleTv = it }
         ) { showVpnHubSheet() }
 
@@ -6324,7 +6370,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.INCOGNITO_MASK,
             "Open Private / Incognito Tab",
             "Zero history & isolated session tab",
-            tintHex = "#F6E9CA"
+            tintHex = "#DADFE6"
         ) {
             switchTab(Tab.BROWSER)
             createNewBrowserTab(initialUrl = null, incognito = true, switchToIt = true)
@@ -6352,7 +6398,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.READER_BOOK,
             "Distraction-Free Reader Mode",
             "Clean editorial article view with dark typography",
-            tintHex = "#F6E9CA"
+            tintHex = "#DADFE6"
         ) {
             switchTab(Tab.BROWSER)
             toggleBrowserReaderMode()
@@ -6379,7 +6425,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.DOC_FILE,
             "Save Webpage as Offline PDF",
             "Export current article or receipt via Android Print",
-            tintHex = "#F6E9CA"
+            tintHex = "#DADFE6"
         ) {
             switchTab(Tab.BROWSER)
             exportCurrentWebpageAsPdf()
@@ -6397,7 +6443,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.PIP_WINDOW,
             "Picture-in-Picture Floating Video",
             "Pop webpage video into Android floating mini-window",
-            tintHex = "#EBCD86"
+            tintHex = "#AAB7C7"
         ) {
             switchTab(Tab.BROWSER)
             enterBrowserVideoPipMode()
@@ -6406,7 +6452,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.CODE_SCRIPT,
             "Userscripts & Per-Site Shield",
             "Anti-App-Banner, Force Copy, Custom JS & Burn Site Data",
-            tintHex = "#F6E9CA"
+            tintHex = "#DADFE6"
         ) {
             switchTab(Tab.BROWSER)
             showUserscriptsAndSiteShieldSheet()
@@ -6451,7 +6497,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.SEARCH,
             "Scan Webpage for All Links",
             "Extract all magnets, mirrors & direct files",
-            tintHex = "#EBCD86"
+            tintHex = "#AAB7C7"
         ) {
             if (currentTab != Tab.BROWSER) switchTab(Tab.BROWSER)
             scanWebpageForDownloadLinks()
@@ -6460,13 +6506,13 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.BATCH_LAYERS,
             "Batch Multi-URL Downloader",
             "Queue dozens of video or mirror links at once",
-            tintHex = "#EFD79E"
+            tintHex = "#BBC5D2"
         ) { showBatchDownloadSheet() }
         addDrawerItem(
             KestrelIcons.Brand.TORRENT_MAGNET,
             "Open .Torrent File (Selective Picker)",
             "Choose exact episodes/files inside any .torrent swarm",
-            tintHex = "#F6E9CA"
+            tintHex = "#DADFE6"
         ) { pickTorrentLauncher.launch("*/*") }
         addDrawerItem(
             KestrelIcons.Brand.WIFI_SIGNAL,
@@ -6478,13 +6524,13 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.FINGERPRINT_VAULT,
             "Private PIN / Biometric Vault",
             "Lock & hide sensitive downloads from public gallery",
-            tintHex = "#F6E9CA"
+            tintHex = "#DADFE6"
         ) { showPrivateVaultSheet() }
         addDrawerItem(
             KestrelIcons.Brand.BACKUP_VAULT,
             "Full Kestrel Backup & Restore",
             "Export or restore Bookmarks, Settings, Queue & Cookies",
-            tintHex = "#F8DFAA"
+            tintHex = "#C8D0DA"
         ) { showBackupAndRestoreSheet() }
         addDrawerItem(
             KestrelIcons.Brand.STUDIO_TOOLS,
@@ -6505,7 +6551,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.PC_LAN,
             "PC / LAN Companion Server",
             "Connect remote Kestrel desktop queue",
-            tintHex = "#EBCD86"
+            tintHex = "#AAB7C7"
         ) { switchTab(Tab.REMOTE) }
         addDrawerItem(
             KestrelIcons.Brand.SETTINGS,
@@ -6523,7 +6569,7 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.Brand.ABOUT_INFO,
             "About Kestrel & Developer Contact",
             "Architecture & Muhammad Rehan / Muhammad Adnan",
-            tintHex = "#F6E9CA"
+            tintHex = "#DADFE6"
         ) { showAboutUsSheet() }
 
         scroll.addView(col)
@@ -6557,7 +6603,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         titleRow.addView(ImageView(this).apply {
-            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.VPN_SHIELD, 22, "#EBCD86"))
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.VPN_SHIELD, 22, "#AAB7C7"))
             layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(10) }
         })
         titleRow.addView(TextView(this).apply {
@@ -6579,10 +6625,10 @@ class MainActivity : AppCompatActivity() {
         val statusCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = gradientCard(
-                if (protectedNow) "#211713" else "#2B1D19",
-                "#17100E",
+                if (protectedNow) "#0F1725" else "#131F31",
+                "#0B111A",
                 dp(16),
-                if (protectedNow) "#55B52238" else "#38EBCD86"
+                if (protectedNow) "#55B52238" else "#38AAB7C7"
             )
             setPadding(dp(15), dp(13), dp(15), dp(13))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) }
@@ -6598,7 +6644,7 @@ class MainActivity : AppCompatActivity() {
         val liveDetailTv = TextView(this).apply {
             text = snap.statusSummary
             textSize = 12.5f
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setTextColor(Color.parseColor("#DADFE6"))
             setPadding(0, dp(5), 0, dp(10))
         }
         val sysBtnsRow = LinearLayout(this).apply {
@@ -6609,9 +6655,9 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#140E0C"))
+            setTextColor(Color.parseColor("#090E17"))
             background = horizontalGradient("#E01634", "#CB112D", dp(11))
-            setLeadingIcon(this, KestrelIcons.Brand.SETTINGS, "#140E0C", 14, 5)
+            setLeadingIcon(this, KestrelIcons.Brand.SETTINGS, "#090E17", 14, 5)
             setOnClickListener {
                 VpnProxyManager.openSystemVpnSettings(this@MainActivity)
             }
@@ -6622,7 +6668,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor(KestrelIcons.GOLD_BRIGHT))
-            background = roundedRect("#2F201B", dp(11), KestrelIcons.STROKE_GOLD)
+            background = roundedRect("#152135", dp(11), KestrelIcons.STROKE_GOLD)
             setLeadingIcon(this, KestrelIcons.Brand.MIRROR_GLOBE, KestrelIcons.GOLD_BRIGHT, 14, 5)
             setOnClickListener {
                 sheet.dismiss()
@@ -6675,7 +6721,7 @@ class MainActivity : AppCompatActivity() {
             root.addView(TextView(this).apply {
                 text = "No third-party VPN app detected yet (supports WireGuard, Proton VPN, Orbot, 1.1.1.1 WARP, Mullvad, OpenVPN, v2rayNG). Use Android VPN Settings above or enable Kestrel's built-in SOCKS5/HTTP Tunnel below."
                 textSize = 11.5f
-                setTextColor(Color.parseColor("#C7B997"))
+                setTextColor(Color.parseColor("#9FADBF"))
                 setPadding(dp(2), 0, dp(2), dp(12))
             })
         } else {
@@ -6683,7 +6729,7 @@ class MainActivity : AppCompatActivity() {
                 val appRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = roundedRect("#251A16", dp(13), "#2CE6C37A")
+                    background = roundedRect("#111B2A", dp(13), "#2CA0AEC0")
                     setPadding(dp(12), dp(10), dp(12), dp(10))
                     layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(7) }
                 }
@@ -6699,12 +6745,12 @@ class MainActivity : AppCompatActivity() {
                     text = app.name
                     textSize = 13f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.parseColor("#F6E9CA"))
+                    setTextColor(Color.parseColor("#DADFE6"))
                 })
                 colMeta.addView(TextView(this).apply {
                     text = app.subtitle
                     textSize = 11f
-                    setTextColor(Color.parseColor("#BFAE87"))
+                    setTextColor(Color.parseColor("#91A1B5"))
                 })
                 appRow.addView(colMeta)
                 appRow.addView(smallActionBtn("Open VPN", "#E01634", KestrelIcons.Brand.ARROW_FWD) {
@@ -6759,7 +6805,7 @@ class MainActivity : AppCompatActivity() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     background = roundedRect(
-                        if (sel) "#34241F" else "#1F1512",
+                        if (sel) "#18253B" else "#0E1623",
                         dp(12),
                         if (sel) KestrelIcons.GOLD_PRIMARY else "#22FFFFFF"
                     )
@@ -6777,11 +6823,11 @@ class MainActivity : AppCompatActivity() {
                     text = preset.label
                     textSize = 12.5f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.parseColor(if (sel) KestrelIcons.GOLD_BRIGHT else "#F6E9CA"))
+                    setTextColor(Color.parseColor(if (sel) KestrelIcons.GOLD_BRIGHT else "#DADFE6"))
                     setLeadingIcon(
                         this,
                         if (sel) KestrelIcons.Brand.CHECK_VERIFIED else KestrelIcons.Brand.VPN_SHIELD,
-                        if (sel) KestrelIcons.GOLD_BRIGHT else "#EBCD86",
+                        if (sel) KestrelIcons.GOLD_BRIGHT else "#AAB7C7",
                         14,
                         6
                     )
@@ -6789,7 +6835,7 @@ class MainActivity : AppCompatActivity() {
                 row.addView(TextView(this).apply {
                     text = preset.description
                     textSize = 11f
-                    setTextColor(Color.parseColor("#BFAE87"))
+                    setTextColor(Color.parseColor("#91A1B5"))
                     setPadding(0, dp(3), 0, 0)
                 })
                 presetContainer.addView(row)
@@ -6804,7 +6850,7 @@ class MainActivity : AppCompatActivity() {
         val probeResultTv = TextView(this).apply {
             text = "Tip: Tap 'Test Endpoint' to verify local Orbot/V2Ray/Clash or remote proxy reachability."
             textSize = 11.5f
-            setTextColor(Color.parseColor("#BFAE87"))
+            setTextColor(Color.parseColor("#91A1B5"))
             setPadding(dp(2), dp(2), dp(2), dp(10))
         }
         val testEndpointBtn = Button(this).apply {
@@ -6812,9 +6858,9 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#EBCD86"))
-            background = roundedRect("#291C18", dp(11), "#40EBCD86")
-            setLeadingIcon(this, KestrelIcons.Brand.BOLT_SPEED, "#EBCD86", 14, 6)
+            setTextColor(Color.parseColor("#AAB7C7"))
+            background = roundedRect("#131D2E", dp(11), "#40AAB7C7")
+            setLeadingIcon(this, KestrelIcons.Brand.BOLT_SPEED, "#AAB7C7", 14, 6)
             setOnClickListener {
                 val targetUrl = when (chosenPresetId) {
                     "custom" -> customEndpointEdit.text.toString().trim()
@@ -6849,7 +6895,7 @@ class MainActivity : AppCompatActivity() {
         val dohStatusTv = TextView(this).apply {
             text = "Test a DNS-over-HTTPS provider. This setting does not change DNS for browser or downloads."
             textSize = 11.5f
-            setTextColor(Color.parseColor("#BFAE87"))
+            setTextColor(Color.parseColor("#91A1B5"))
             setPadding(dp(2), dp(2), dp(2), dp(8))
         }
         fun renderDohRows() {
@@ -6858,7 +6904,7 @@ class MainActivity : AppCompatActivity() {
                 val sel = chosenDohId == p.id
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = roundedRect(if (sel) "#2F201C" else "#1F1512", dp(12), if (sel) "#BB253B" else "#22FFFFFF")
+                    background = roundedRect(if (sel) "#152236" else "#0E1623", dp(12), if (sel) "#BB253B" else "#22FFFFFF")
                     setPadding(dp(12), dp(9), dp(12), dp(9))
                     layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }
                     setOnClickListener {
@@ -6871,13 +6917,13 @@ class MainActivity : AppCompatActivity() {
                     text = p.label
                     textSize = 12.5f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.parseColor(if (sel) "#E01634" else "#F6E9CA"))
-                    setLeadingIcon(this, KestrelIcons.Brand.DNS_CLOUD, if (sel) "#E01634" else "#EBCD86", 14, 6)
+                    setTextColor(Color.parseColor(if (sel) "#E01634" else "#DADFE6"))
+                    setLeadingIcon(this, KestrelIcons.Brand.DNS_CLOUD, if (sel) "#E01634" else "#AAB7C7", 14, 6)
                 })
                 row.addView(TextView(this).apply {
                     text = p.description
                     textSize = 11f
-                    setTextColor(Color.parseColor("#BFAE87"))
+                    setTextColor(Color.parseColor("#91A1B5"))
                     setPadding(0, dp(2), 0, 0)
                 })
                 dohContainer.addView(row)
@@ -6891,7 +6937,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#E01634"))
-            background = roundedRect("#1F1512", dp(11), "#40E01634")
+            background = roundedRect("#0E1623", dp(11), "#40E01634")
             setLeadingIcon(this, KestrelIcons.Brand.DNS_CLOUD, "#E01634", 14, 6)
             setOnClickListener {
                 val ep = VpnProxyManager.dohProviders.firstOrNull { it.id == chosenDohId }?.endpointUrl.orEmpty()
@@ -7011,18 +7057,18 @@ class MainActivity : AppCompatActivity() {
               <title>Connection Notice</title>
               <style>
                 *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}
-                body{background:radial-gradient(circle at 50% 0%,#33231E 0%,#0E0908 72%);color:#F6E9CA;min-height:100vh;padding:28px 18px;display:flex;align-items:center;justify-content:center}
-                .card{max-width:440px;width:100%;background:#231815;border:1px solid rgba(230,195,122,.36);border-radius:20px;padding:22px 18px;text-align:center}
-                .h{font-family:Georgia,serif;font-size:20px;font-weight:700;color:#FBE6B7;margin-bottom:8px}
-                .p{font-size:12.5px;color:#D0C4A7;line-height:1.5;margin-bottom:10px}
-                .code{font-family:monospace;font-size:11px;color:#E30E2E;background:#120C0A;padding:8px 10px;border-radius:10px;word-break:break-all;margin-bottom:16px}
+                body{background:radial-gradient(circle at 50% 0%,#17243A 0%,#060A10 72%);color:#DADFE6;min-height:100vh;padding:28px 18px;display:flex;align-items:center;justify-content:center}
+                .card{max-width:440px;width:100%;background:#101928;border:1px solid rgba(230,195,122,.36);border-radius:20px;padding:22px 18px;text-align:center}
+                .h{font-family:Georgia,serif;font-size:20px;font-weight:700;color:#D1D8E1;margin-bottom:8px}
+                .p{font-size:12.5px;color:#AEBAC9;line-height:1.5;margin-bottom:10px}
+                .code{font-family:monospace;font-size:11px;color:#E30E2E;background:#080D14;padding:8px 10px;border-radius:10px;word-break:break-all;margin-bottom:16px}
                 .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
                 .btn{display:inline-block;padding:10px 15px;border-radius:12px;text-decoration:none;font-size:12.5px;font-weight:700}
-                .pri{background:linear-gradient(90deg,#F8DFAA,#D5A853);color:#161004}
-                .secb{background:#31211D;color:#F5E9CC;border:1px solid rgba(230,195,122,.3)}
+                .pri{background:linear-gradient(90deg,#C8D0DA,#7F92A9);color:#070C13}
+                .secb{background:#162338;color:#DAE0E7;border:1px solid rgba(230,195,122,.3)}
                 .sec{font-size:11.5px;font-weight:700;color:#BE273D;margin:16px 0 8px}
                 .alts{display:flex;flex-direction:column;gap:7px}
-                .abtn{display:block;padding:10px;background:#2C1E1A;border:1px solid rgba(124,196,245,.32);border-radius:11px;color:#E01634;text-decoration:none;font-size:12.5px;font-weight:700}
+                .abtn{display:block;padding:10px;background:#141F32;border:1px solid rgba(124,196,245,.32);border-radius:11px;color:#E01634;text-decoration:none;font-size:12.5px;font-weight:700}
               </style>
             </head>
             <body>
@@ -7069,7 +7115,7 @@ class MainActivity : AppCompatActivity() {
               var paragraphs = clone.querySelectorAll('h1, h2, h3, p, li, blockquote, pre');
               var htmlParts = [];
               var titleTxt = (document.querySelector('h1') ? document.querySelector('h1').innerText : document.title) || document.title;
-              htmlParts.push('<h1 style="font-family:Georgia,serif;font-size:24px;line-height:1.3;color:#FBE6B7;margin-bottom:16px">' +
+              htmlParts.push('<h1 style="font-family:Georgia,serif;font-size:24px;line-height:1.3;color:#D1D8E1;margin-bottom:16px">' +
                 titleTxt.replace(/</g,'&lt;') + '</h1>');
               for (var j = 0; j < paragraphs.length; j++) {
                 var t = (paragraphs[j].innerText || '').trim();
@@ -7077,24 +7123,24 @@ class MainActivity : AppCompatActivity() {
                 var tag = paragraphs[j].tagName.toLowerCase();
                 var safe = t.replace(/</g,'&lt;').replace(/>/g,'&gt;');
                 if (tag === 'h2' || tag === 'h3') {
-                  htmlParts.push('<h2 style="font-family:Georgia,serif;font-size:19px;color:#E6C37A;margin:22px 0 10px">' + safe + '</h2>');
+                  htmlParts.push('<h2 style="font-family:Georgia,serif;font-size:19px;color:#A0AEC0;margin:22px 0 10px">' + safe + '</h2>');
                 } else if (tag === 'blockquote') {
-                  htmlParts.push('<blockquote style="border-left:3px solid #E6C37A;padding-left:12px;color:#F5E5BF;margin:14px 0;font-style:italic">' + safe + '</blockquote>');
+                  htmlParts.push('<blockquote style="border-left:3px solid #A0AEC0;padding-left:12px;color:#D3D9E1;margin:14px 0;font-style:italic">' + safe + '</blockquote>');
                 } else {
-                  htmlParts.push('<p style="margin:0 0 15px;font-size:17px;line-height:1.72;color:#F6E9CA">' + safe + '</p>');
+                  htmlParts.push('<p style="margin:0 0 15px;font-size:17px;line-height:1.72;color:#DADFE6">' + safe + '</p>');
                 }
               }
               if (htmlParts.length <= 1) {
-                var fallbackText = (root.innerText || '').trim().replace(/</g,'&lt;').replace(/\n{2,}/g, '</p><p style="margin:0 0 15px;font-size:17px;line-height:1.72;color:#F6E9CA">');
-                htmlParts.push('<p style="margin:0 0 15px;font-size:17px;line-height:1.72;color:#F6E9CA">' + fallbackText + '</p>');
+                var fallbackText = (root.innerText || '').trim().replace(/</g,'&lt;').replace(/\n{2,}/g, '</p><p style="margin:0 0 15px;font-size:17px;line-height:1.72;color:#DADFE6">');
+                htmlParts.push('<p style="margin:0 0 15px;font-size:17px;line-height:1.72;color:#DADFE6">' + fallbackText + '</p>');
               }
               var ov = document.createElement('div');
               ov.id = '__kestrel_reader_overlay';
-              ov.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#150E0C;color:#F6E9CA;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:22px 18px 80px;font-family:Georgia,serif';
+              ov.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#090F18;color:#DADFE6;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:22px 18px 80px;font-family:Georgia,serif';
               ov.innerHTML = '<div style="max-width:680px;margin:0 auto">' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;padding-bottom:10px;border-bottom:1px solid rgba(230,195,122,0.28)">' +
                 '<span style="font-family:sans-serif;font-size:11.5px;font-weight:700;letter-spacing:0.8px;color:#E01634">KESTREL READER VIEW</span>' +
-                '<button id="__kestrel_reader_close" style="background:#32221E;color:#FBE6B7;border:1px solid rgba(230,195,122,0.4);padding:6px 13px;border-radius:999px;font-family:sans-serif;font-size:12px;font-weight:700">Exit Reader</button>' +
+                '<button id="__kestrel_reader_close" style="background:#172439;color:#D1D8E1;border:1px solid rgba(230,195,122,0.4);padding:6px 13px;border-radius:999px;font-family:sans-serif;font-size:12px;font-weight:700">Exit Reader</button>' +
                 '</div>' + htmlParts.join('') + '</div>';
               document.body.appendChild(ov);
               document.getElementById('__kestrel_reader_close').onclick = function() {
@@ -7175,7 +7221,7 @@ class MainActivity : AppCompatActivity() {
         val sheet = BottomSheetDialog(this)
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedRect("#201613", dp(20), KestrelIcons.STROKE_GOLD)
+            background = roundedRect("#0F1724", dp(20), KestrelIcons.STROKE_GOLD)
             setPadding(dp(18), dp(16), dp(18), dp(22))
         }
         val hdr = LinearLayout(this).apply {
@@ -7192,7 +7238,7 @@ class MainActivity : AppCompatActivity() {
             text = "Find in Webpage"
             textSize = 16.5f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setTextColor(Color.parseColor("#DADFE6"))
             setLeadingIcon(this, KestrelIcons.Brand.SEARCH, KestrelIcons.GOLD_BRIGHT, 16, 7)
             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
         })
@@ -7241,7 +7287,7 @@ class MainActivity : AppCompatActivity() {
             browserWebView.clearMatches()
             sheet.dismiss()
         })
-        navRow.addView(smallActionBtn("Keep & Close", "#F6E9CA", KestrelIcons.Brand.CHECK_VERIFIED) {
+        navRow.addView(smallActionBtn("Keep & Close", "#DADFE6", KestrelIcons.Brand.CHECK_VERIFIED) {
             sheet.dismiss()
         })
         col.addView(navRow)
@@ -7281,7 +7327,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 """<a class="tile" href="$safeU"><span class="ico">$itemSvg</span>$safeT</a>"""
             }
-            """<div class="sec">Saved Bookmarks <a href="kestrel://bookmarks" style="float:right;color:#E6C37A;text-decoration:none">Manage ›</a></div><div class="grid">$items</div>"""
+            """<div class="sec">Saved Bookmarks <a href="kestrel://bookmarks" style="float:right;color:#A0AEC0;text-decoration:none">Manage ›</a></div><div class="grid">$items</div>"""
         }
 
         val svgGoogle = KestrelIcons.inlineBrandDataImg(this, KestrelIcons.Brand.GOOGLE, 14)
@@ -7305,8 +7351,8 @@ class MainActivity : AppCompatActivity() {
         val svgShield = KestrelIcons.inlineBrandDataImg(this, KestrelIcons.Brand.ACCOUNT_SHIELD, 15)
         val svgHist = KestrelIcons.inlineBrandDataImg(this, KestrelIcons.Brand.HISTORY, 15)
         val svgStar = KestrelIcons.inlineBrandDataImg(this, KestrelIcons.Brand.BOOKMARK, 15)
-        val svgTabs = KestrelIcons.inlineBrandDataImg(this, KestrelIcons.Brand.TABS_STACK, 15, "#FBE5B6")
-        val svgVpn = KestrelIcons.inlineBrandDataImg(this, KestrelIcons.Brand.VPN_SHIELD, 15, "#EBCD86")
+        val svgTabs = KestrelIcons.inlineBrandDataImg(this, KestrelIcons.Brand.TABS_STACK, 15, "#D1D8E0")
+        val svgVpn = KestrelIcons.inlineBrandDataImg(this, KestrelIcons.Brand.VPN_SHIELD, 15, "#AAB7C7")
         val vpnBadge = VpnProxyManager.snapshot(this).badgeLabel
 
         val html = """
@@ -7322,31 +7368,31 @@ class MainActivity : AppCompatActivity() {
                 *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif}
                 svg{forced-color-adjust:none}
                 html,body{overflow-y:auto!important;-webkit-overflow-scrolling:touch;touch-action:pan-y}
-                body{background:radial-gradient(circle at 50% 0%,#362520 0%,#0E0908 68%);color:#F6E9CA;min-height:100vh;padding:18px 15px 104px}
+                body{background:radial-gradient(circle at 50% 0%,#19273D 0%,#060A10 68%);color:#DADFE6;min-height:100vh;padding:18px 15px 104px}
                 .hero{text-align:center;margin:4px 0 15px}
-                .crest{font-family:Georgia,'Palatino Linotype','Times New Roman',serif;font-style:italic;font-size:11.5px;letter-spacing:.14em;color:#E6C37A;text-transform:uppercase;margin-bottom:3px}
-                .title{font-family:Georgia,'Palatino Linotype','Times New Roman',serif;font-style:italic;font-size:27px;font-weight:700;letter-spacing:.02em;background:linear-gradient(90deg,#FBE5B6,#D7A956,#FBE5B6);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-                .sub{font-size:11.5px;color:#C7B998;margin-top:4px}
-                .sbox{background:linear-gradient(180deg,#281B17,#1A120F);border:1px solid rgba(230,195,122,.38);border-radius:20px;padding:13px;box-shadow:0 14px 34px rgba(0,0,0,.55)}
+                .crest{font-family:Georgia,'Palatino Linotype','Times New Roman',serif;font-style:italic;font-size:11.5px;letter-spacing:.14em;color:#A0AEC0;text-transform:uppercase;margin-bottom:3px}
+                .title{font-family:Georgia,'Palatino Linotype','Times New Roman',serif;font-style:italic;font-size:27px;font-weight:700;letter-spacing:.02em;background:linear-gradient(90deg,#D1D8E0,#8294AB,#D1D8E0);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+                .sub{font-size:11.5px;color:#A0AEBF;margin-top:4px}
+                .sbox{background:linear-gradient(180deg,#121C2D,#0C121D);border:1px solid rgba(159,182,210,.38);border-radius:20px;padding:13px;box-shadow:0 14px 34px rgba(0,0,0,.55)}
                 .row{display:flex;gap:8px}
-                input{flex:1;background:#0E0908;border:1px solid rgba(230,195,122,.22);border-radius:13px;padding:11px 13px;color:#fff;font-size:14px;outline:none}
-                input:focus{border-color:#E6C37A}
-                button{background:linear-gradient(90deg,#F8DFAA,#D5A853);color:#171104;border:0;border-radius:13px;padding:0 17px;font-family:Georgia,serif;font-weight:700;font-size:13.5px}
+                input{flex:1;background:#060A10;border:1px solid rgba(159,182,210,.22);border-radius:13px;padding:11px 13px;color:#fff;font-size:14px;outline:none}
+                input:focus{border-color:#A0AEC0}
+                button{background:linear-gradient(90deg,#C1122F,#7C0A1E);color:#FFFFFF;border:0;border-radius:13px;padding:0 17px;font-family:Georgia,serif;font-weight:700;font-size:13.5px}
                 .engs{display:flex;gap:6px;overflow-x:auto;margin-top:11px;padding-bottom:2px}
-                .epill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;font-size:11.5px;font-weight:700;background:#291C18;color:#D8CDB4;border:1px solid rgba(255,255,255,.08);white-space:nowrap}
-                .epill.active{background:rgba(230,195,122,.18);color:#FBE5B6;border-color:#E6C37A}
-                .vault{margin:13px 0;padding:12px;border-radius:16px;background:rgba(16,23,39,.92);border:1px solid rgba(230,195,122,.30)}
-                .vhdr{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;font-weight:700;color:#F8DFAA;margin-bottom:9px}
+                .epill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;font-size:11.5px;font-weight:700;background:#131D2E;color:#BBC5D1;border:1px solid rgba(255,255,255,.08);white-space:nowrap}
+                .epill.active{background:rgba(159,182,210,.18);color:#D1D8E0;border-color:#A0AEC0}
+                .vault{margin:13px 0;padding:12px;border-radius:16px;background:rgba(16,23,39,.92);border:1px solid rgba(159,182,210,.30)}
+                .vhdr{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;font-weight:700;color:#C8D0DA;margin-bottom:9px}
                 .vhdr span{display:inline-flex;align-items:center;gap:6px}
-                .vhdr a{color:#EBCD86;text-decoration:none;font-size:11px}
+                .vhdr a{color:#AAB7C7;text-decoration:none;font-size:11px}
                 .accts{display:flex;gap:7px;overflow-x:auto;padding-bottom:2px}
-                .acct{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;font-size:11px;font-weight:600;background:#261A17;color:#CDC0A1;border:1px solid rgba(255,255,255,.09);text-decoration:none;white-space:nowrap}
+                .acct{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;font-size:11px;font-weight:600;background:#111B2C;color:#A9B6C5;border:1px solid rgba(255,255,255,.09);text-decoration:none;white-space:nowrap}
                 .acct.ok{background:rgba(104,227,184,.13);color:#DA1E3A;border-color:rgba(104,227,184,.42)}
                 .qbar{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:4px}
-                .qbtn{display:flex;align-items:center;justify-content:center;gap:5px;padding:10px 4px;background:#241815;border:1px solid rgba(230,195,122,.22);border-radius:13px;color:#F0E7D0;text-decoration:none;font-size:11px;font-weight:700;text-align:center}
-                .sec{font-family:Georgia,'Palatino Linotype',serif;font-style:italic;font-size:12.5px;font-weight:700;letter-spacing:.04em;color:#E6C37A;margin:16px 2px 9px}
+                .qbtn{display:flex;align-items:center;justify-content:center;gap:5px;padding:10px 4px;background:#101A29;border:1px solid rgba(159,182,210,.22);border-radius:13px;color:#DADFE6;text-decoration:none;font-size:11px;font-weight:700;text-align:center}
+                .sec{font-family:Georgia,'Palatino Linotype',serif;font-style:italic;font-size:12.5px;font-weight:700;letter-spacing:.04em;color:#A0AEC0;margin:16px 2px 9px}
                 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
-                .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:13px 6px;background:linear-gradient(180deg,#281B17,#1C1310);border:1px solid rgba(230,195,122,.18);border-radius:15px;color:#F6E9CA;text-decoration:none;font-size:11px;font-weight:600;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+                .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:13px 6px;background:linear-gradient(180deg,#121C2D,#0D141F);border:1px solid rgba(159,182,210,.18);border-radius:15px;color:#DADFE6;text-decoration:none;font-size:11px;font-weight:600;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
                 .ico{display:flex;align-items:center;justify-content:center;height:26px}
               </style>
             </head>
@@ -7468,7 +7514,7 @@ class MainActivity : AppCompatActivity() {
                 this,
                 if (starred) KestrelIcons.Brand.STAR_FILLED else KestrelIcons.Brand.STAR_OUTLINE,
                 14,
-                if (starred) "#FFD580" else "#F3D393"
+                if (starred) "#FFD580" else "#B7C2CF"
             )
         )
         if (::browserBookmarkChipLabel.isInitialized) {
@@ -7477,7 +7523,7 @@ class MainActivity : AppCompatActivity() {
                 starred -> "Bookmarked"
                 else -> "Bookmark"
             }
-            browserBookmarkChipLabel.setTextColor(Color.parseColor(if (starred) "#FFD580" else "#F6E9CA"))
+            browserBookmarkChipLabel.setTextColor(Color.parseColor(if (starred) "#FFD580" else "#DADFE6"))
         }
     }
 
@@ -7663,7 +7709,7 @@ class MainActivity : AppCompatActivity() {
         val stickyHeader = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(16), dp(8))
-            background = roundedRect("#251A16", 0)
+            background = roundedRect("#111B2A", 0)
         }
         val hdrRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -7677,7 +7723,7 @@ class MainActivity : AppCompatActivity() {
             text = "Kestrel Browser Hub"
             textSize = 18f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setTextColor(Color.parseColor("#DADFE6"))
             setLeadingIcon(this, KestrelIcons.Brand.MIRROR_GLOBE, KestrelIcons.GOLD_BRIGHT, 17, 7)
         })
         titleCol.addView(TextView(this).apply {
@@ -7689,8 +7735,8 @@ class MainActivity : AppCompatActivity() {
             setLeadingIcon(this, KestrelIcons.Brand.SHIELD_ADBLOCK, "#BE273D", 13, 5)
         })
         val closeBtn = ImageView(this).apply {
-            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 16, "#E8DEC7"))
-            background = roundedRect("#34241F", dp(999), "#28FFFFFF")
+            setImageDrawable(KestrelIcons.drawable(this@MainActivity, KestrelIcons.Brand.CANCEL_STOP, 16, "#D0D7DF"))
+            background = roundedRect("#18253B", dp(999), "#28FFFFFF")
             setPadding(dp(10), dp(10), dp(10), dp(10))
             setOnClickListener { sheet.dismiss() }
         }
@@ -7700,7 +7746,7 @@ class MainActivity : AppCompatActivity() {
 
         val tabStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = roundedRect("#1C1311", dp(12), "#1FFFFFFF")
+            background = roundedRect("#0D1420", dp(12), "#1FFFFFFF")
             setPadding(dp(4), dp(4), dp(4), dp(4))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) }
         }
@@ -7729,9 +7775,9 @@ class MainActivity : AppCompatActivity() {
                             isAllCaps = false
                             textSize = 12.5f
                             typeface = Typeface.DEFAULT_BOLD
-                            setTextColor(Color.parseColor("#140E0C"))
+                            setTextColor(Color.parseColor("#090E17"))
                             background = horizontalGradient("#E01634", "#B5172F", dp(12))
-                            setLeadingIcon(this, if (isStarred) KestrelIcons.Brand.STAR_FILLED else KestrelIcons.Brand.STAR_OUTLINE, "#140E0C", 15, 6)
+                            setLeadingIcon(this, if (isStarred) KestrelIcons.Brand.STAR_FILLED else KestrelIcons.Brand.STAR_OUTLINE, "#090E17", 15, 6)
                             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
                             setOnClickListener {
                                 toggleCurrentPageBookmark()
@@ -7743,7 +7789,7 @@ class MainActivity : AppCompatActivity() {
                         bodyCol.addView(TextView(this).apply {
                             text = "No bookmarks yet. Tap the Star icon in the address bar on any site to save it here!"
                             textSize = 12.5f
-                            setTextColor(Color.parseColor("#BAA980"))
+                            setTextColor(Color.parseColor("#899BB1"))
                             setPadding(dp(6), dp(24), dp(6), dp(24))
                         })
                     } else {
@@ -7751,7 +7797,7 @@ class MainActivity : AppCompatActivity() {
                             val row = LinearLayout(this).apply {
                                 orientation = LinearLayout.HORIZONTAL
                                 gravity = Gravity.CENTER_VERTICAL
-                                background = roundedRect("#221714", dp(13), "#22FFFFFF")
+                                background = roundedRect("#0F1827", dp(13), "#22FFFFFF")
                                 setPadding(dp(13), dp(10), dp(10), dp(10))
                                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
                                 setOnClickListener {
@@ -7777,14 +7823,14 @@ class MainActivity : AppCompatActivity() {
                                 typeface = Typeface.DEFAULT_BOLD
                                 maxLines = 1
                                 ellipsize = TextUtils.TruncateAt.END
-                                setTextColor(Color.parseColor("#F6E9CA"))
+                                setTextColor(Color.parseColor("#DADFE6"))
                             })
                             info.addView(TextView(this).apply {
                                 text = bm.url
                                 textSize = 11f
                                 maxLines = 1
                                 ellipsize = TextUtils.TruncateAt.MIDDLE
-                                setTextColor(Color.parseColor("#B19D6F"))
+                                setTextColor(Color.parseColor("#7A8EA6"))
                             })
                             row.addView(info)
                             row.addView(smallActionBtn("Del", "#E30E2E", KestrelIcons.Brand.TRASH_DELETE) {
@@ -7822,7 +7868,7 @@ class MainActivity : AppCompatActivity() {
                         bodyCol.addView(TextView(this).apply {
                             text = if (browserIncognitoMode) "Incognito Mode is active — history is not recorded." else "Your browsing history is empty."
                             textSize = 12.5f
-                            setTextColor(Color.parseColor("#BAA980"))
+                            setTextColor(Color.parseColor("#899BB1"))
                             setPadding(dp(6), dp(24), dp(6), dp(24))
                         })
                     } else {
@@ -7831,7 +7877,7 @@ class MainActivity : AppCompatActivity() {
                             val row = LinearLayout(this).apply {
                                 orientation = LinearLayout.HORIZONTAL
                                 gravity = Gravity.CENTER_VERTICAL
-                                background = roundedRect("#221714", dp(13), "#1FFFFFFF")
+                                background = roundedRect("#0F1827", dp(13), "#1FFFFFFF")
                                 setPadding(dp(13), dp(10), dp(10), dp(10))
                                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(7) }
                                 setOnClickListener {
@@ -7850,17 +7896,17 @@ class MainActivity : AppCompatActivity() {
                                 typeface = Typeface.DEFAULT_BOLD
                                 maxLines = 1
                                 ellipsize = TextUtils.TruncateAt.END
-                                setTextColor(Color.parseColor("#EBE5D5"))
+                                setTextColor(Color.parseColor("#DADFE6"))
                             })
                             info.addView(TextView(this).apply {
                                 text = "${sdf.format(java.util.Date(h.visitedAt))}  ·  ${h.url}"
                                 textSize = 10.5f
                                 maxLines = 1
                                 ellipsize = TextUtils.TruncateAt.END
-                                setTextColor(Color.parseColor("#B19D6F"))
+                                setTextColor(Color.parseColor("#7A8EA6"))
                             })
                             row.addView(info)
-                            row.addView(smallActionBtn("", "#BAA980", KestrelIcons.Brand.CANCEL_STOP) {
+                            row.addView(smallActionBtn("", "#899BB1", KestrelIcons.Brand.CANCEL_STOP) {
                                 browserHistory.remove(h)
                                 saveBrowserHistory()
                                 renderHubTab(1)
@@ -7876,8 +7922,8 @@ class MainActivity : AppCompatActivity() {
                             "• Meta (Instagram / Threads / Facebook) uses separate security cookies — tap Connect next to Instagram below once, and Kestrel keeps you logged in across both Browser & Reels/Story downloads!"
                         textSize = 11.5f
                         setLineSpacing(dp(2).toFloat(), 1f)
-                        setTextColor(Color.parseColor("#C7B997"))
-                        background = roundedRect("#1E1512", dp(13), "#28BE273D")
+                        setTextColor(Color.parseColor("#9FADBF"))
+                        background = roundedRect("#0E1622", dp(13), "#28BE273D")
                         setPadding(dp(12), dp(10), dp(12), dp(10))
                         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
                     })
@@ -7886,7 +7932,7 @@ class MainActivity : AppCompatActivity() {
                     statuses.forEach { st ->
                         val card = LinearLayout(this).apply {
                             orientation = LinearLayout.VERTICAL
-                            background = roundedRect("#221714", dp(14), if (st.connected) KestrelIcons.STROKE_GOLD else "#20FFFFFF")
+                            background = roundedRect("#0F1827", dp(14), if (st.connected) KestrelIcons.STROKE_GOLD else "#20FFFFFF")
                             setPadding(dp(13), dp(11), dp(13), dp(11))
                             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
                         }
@@ -7902,14 +7948,14 @@ class MainActivity : AppCompatActivity() {
                             text = st.title
                             textSize = 13.5f
                             typeface = KestrelIcons.editorialSerifBold
-                            setTextColor(Color.parseColor("#F6E9CA"))
+                            setTextColor(Color.parseColor("#DADFE6"))
                             layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
                         })
                         top.addView(TextView(this).apply {
                             text = if (st.connected) "Connected" else "Not Signed In"
                             textSize = 11f
                             typeface = Typeface.DEFAULT_BOLD
-                            val stHex = if (st.connected) KestrelIcons.EMERALD_OK else "#BAA980"
+                            val stHex = if (st.connected) KestrelIcons.EMERALD_OK else "#899BB1"
                             setTextColor(Color.parseColor(stHex))
                             if (st.connected) {
                                 setLeadingIcon(this, KestrelIcons.Brand.CHECK_VERIFIED, stHex, 12, 4)
@@ -7919,7 +7965,7 @@ class MainActivity : AppCompatActivity() {
                         card.addView(TextView(this).apply {
                             text = st.detail
                             textSize = 11f
-                            setTextColor(Color.parseColor("#C7B998"))
+                            setTextColor(Color.parseColor("#A0AEBF"))
                             setPadding(0, dp(4), 0, dp(8))
                         })
                         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -7957,9 +8003,9 @@ class MainActivity : AppCompatActivity() {
                         text = "Import cookies.txt"
                         isAllCaps = false
                         textSize = 12f
-                        setTextColor(Color.parseColor("#EBE5D5"))
-                        background = roundedRect("#31221D", dp(11), "#28FFFFFF")
-                        setLeadingIcon(this, KestrelIcons.Brand.DOWNLOAD_IMPORT, "#EBE5D5", 14, 5)
+                        setTextColor(Color.parseColor("#DADFE6"))
+                        background = roundedRect("#162338", dp(11), "#28FFFFFF")
+                        setLeadingIcon(this, KestrelIcons.Brand.DOWNLOAD_IMPORT, "#DADFE6", 14, 5)
                         setOnClickListener {
                             sheet.dismiss()
                             pickCookiesLauncher.launch("*/*")
@@ -7970,7 +8016,7 @@ class MainActivity : AppCompatActivity() {
                         isAllCaps = false
                         textSize = 12f
                         setTextColor(Color.parseColor("#BE273D"))
-                        background = roundedRect("#251916", dp(11), "#33BE273D")
+                        background = roundedRect("#111B2A", dp(11), "#33BE273D")
                         setLeadingIcon(this, KestrelIcons.Brand.UPLOAD_EXPORT, "#BE273D", 14, 5)
                         setOnClickListener {
                             val count = StandaloneEngine.exportWebViewCookiesToFile(this@MainActivity)
@@ -8001,7 +8047,7 @@ class MainActivity : AppCompatActivity() {
                         isAllCaps = false
                         textSize = 12.5f
                         typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(Color.parseColor("#140E0C"))
+                        setTextColor(Color.parseColor("#090E17"))
                         background = horizontalGradient("#E01634", "#B5172F", dp(11))
                         setOnClickListener {
                             val q = findInput.text.toString().trim()
@@ -8073,8 +8119,8 @@ class MainActivity : AppCompatActivity() {
                             gravity = Gravity.START or Gravity.CENTER_VERTICAL
                             textSize = 12.5f
                             typeface = Typeface.DEFAULT_BOLD
-                            setTextColor(Color.parseColor("#EBE5D5"))
-                            background = roundedRect("#241915", dp(12), "#22FFFFFF")
+                            setTextColor(Color.parseColor("#DADFE6"))
+                            background = roundedRect("#101A29", dp(12), "#22FFFFFF")
                             setPadding(dp(14), dp(11), dp(14), dp(11))
                             setLeadingIcon(this, actBrand, KestrelIcons.GOLD_PRIMARY, 16, 9)
                             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
@@ -8290,12 +8336,12 @@ class MainActivity : AppCompatActivity() {
 
                 var btn = document.createElement('div');
                 btn.setAttribute('data-kestrel-idm', '1');
-                btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:none;stroke:#130D0B;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round" d="M12 3.5v11.5M7.5 10.8L12 15.3l4.5-4.5M4.5 19.5h15"/></svg><span>Download Video</span>';
+                btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" style="display:inline-block;vertical-align:middle;flex-shrink:0"><path style="fill:none;stroke:#090D15;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round" d="M12 3.5v11.5M7.5 10.8L12 15.3l4.5-4.5M4.5 19.5h15"/></svg><span>Download Video</span>';
                 btn.style.cssText = [
                   'position:fixed',
                   'z-index:2147483647',
                   'background:linear-gradient(90deg,#E01634,#B5172F)',
-                  'color:#130D0B',
+                  'color:#090D15',
                   'font-family:-apple-system,BlinkMacSystemFont,Roboto,sans-serif',
                   'font-size:12px',
                   'font-weight:800',
@@ -8478,7 +8524,7 @@ class MainActivity : AppCompatActivity() {
         val sheet = BottomSheetDialog(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#261A17", "#160F0D", dp(26), "#33BE273D")
+            background = gradientCard("#111B2C", "#0A1019", dp(26), "#33BE273D")
             setPadding(dp(20), dp(16), dp(20), dp(26))
         }
 
@@ -8494,7 +8540,7 @@ class MainActivity : AppCompatActivity() {
             text = "IDM Video & Stream Grabber"
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setTextColor(Color.parseColor("#DADFE6"))
         })
         root.addView(TextView(this).apply {
             text = "Tap any detected video or stream below — no link copying needed"
@@ -8506,7 +8552,7 @@ class MainActivity : AppCompatActivity() {
         // Primary Option: Extract Current Webpage Video (yt-dlp 8K/4K/MP3)
         val pageCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedRect("#231815", dp(16), "#4DBE273D")
+            background = roundedRect("#101928", dp(16), "#4DBE273D")
             setPadding(dp(14), dp(13), dp(14), dp(13))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 bottomMargin = dp(14)
@@ -8533,13 +8579,13 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(Color.parseColor("#EBE5D5"))
+            setTextColor(Color.parseColor("#DADFE6"))
             setPadding(0, dp(4), 0, dp(2))
         })
         pageCard.addView(TextView(this).apply {
             text = "Best for YouTube, Instagram, TikTok, X, Vimeo, Reddit & 1,800+ video sites"
             textSize = 11f
-            setTextColor(Color.parseColor("#BAA980"))
+            setTextColor(Color.parseColor("#899BB1"))
         })
         root.addView(pageCard)
 
@@ -8549,8 +8595,8 @@ class MainActivity : AppCompatActivity() {
             root.addView(TextView(this).apply {
                 text = "Press Play on any embedded website video — Kestrel automatically sniffs hidden MP4 / HLS (.m3u8) streams and pops a 'Download Video' button right on top of the video!"
                 textSize = 12f
-                setTextColor(Color.parseColor("#BAA980"))
-                background = roundedRect("#1E1411", dp(14), "#1FFFFFFF")
+                setTextColor(Color.parseColor("#899BB1"))
+                background = roundedRect("#0D1522", dp(14), "#1FFFFFFF")
                 setPadding(dp(14), dp(12), dp(14), dp(12))
             })
         } else {
@@ -8558,7 +8604,7 @@ class MainActivity : AppCompatActivity() {
                 val sCard = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = roundedRect("#211613", dp(14), "#24FFFFFF")
+                    background = roundedRect("#0F1725", dp(14), "#24FFFFFF")
                     setPadding(dp(13), dp(11), dp(13), dp(11))
                     layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                         bottomMargin = dp(8)
@@ -8586,14 +8632,14 @@ class MainActivity : AppCompatActivity() {
                     typeface = Typeface.DEFAULT_BOLD
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                    setTextColor(Color.parseColor("#EBE5D5"))
+                    setTextColor(Color.parseColor("#DADFE6"))
                 })
                 infoCol.addView(TextView(this).apply {
                     text = stream.url
                     textSize = 10.5f
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.MIDDLE
-                    setTextColor(Color.parseColor("#B19D6F"))
+                    setTextColor(Color.parseColor("#7A8EA6"))
                     setPadding(0, dp(2), 0, 0)
                 })
 
@@ -8601,7 +8647,7 @@ class MainActivity : AppCompatActivity() {
                     text = "Grab"
                     textSize = 12f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.parseColor("#140E0C"))
+                    setTextColor(Color.parseColor("#090E17"))
                     background = horizontalGradient("#E01634", "#B5172F", dp(10))
                     setPadding(dp(13), dp(7), dp(13), dp(7))
                 }
@@ -8618,10 +8664,10 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#F6E9CA"))
-            background = roundedRect("#2A1D19", dp(14), "#4DF1DBA8")
+            setTextColor(Color.parseColor("#DADFE6"))
+            background = roundedRect("#131E30", dp(14), "#4DC2CBD7")
             setPadding(dp(14), dp(11), dp(14), dp(11))
-            setLeadingIcon(this, KestrelIcons.Brand.TORRENT_MAGNET, "#F6E9CA", 16, 7)
+            setLeadingIcon(this, KestrelIcons.Brand.TORRENT_MAGNET, "#DADFE6", 16, 7)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 topMargin = dp(12)
             }
@@ -8688,14 +8734,14 @@ class MainActivity : AppCompatActivity() {
         val sheet = BottomSheetDialog(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#261A17", "#160F0D", dp(26), "#33BE273D")
+            background = gradientCard("#111B2C", "#0A1019", dp(26), "#33BE273D")
             setPadding(dp(20), dp(16), dp(20), dp(26))
         }
         root.addView(TextView(this).apply {
             text = "Found ${links.size} Links on Page"
             textSize = 17.5f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setTextColor(Color.parseColor("#DADFE6"))
             setLeadingIcon(this, KestrelIcons.Brand.TORRENT_MAGNET, KestrelIcons.GOLD_BRIGHT, 17, 7)
         })
         root.addView(TextView(this).apply {
@@ -8713,9 +8759,9 @@ class MainActivity : AppCompatActivity() {
                 isAllCaps = false
                 textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#140E0C"))
+                setTextColor(Color.parseColor("#090E17"))
                 background = horizontalGradient("#E01634", "#B5172F", dp(12))
-                setLeadingIcon(this, KestrelIcons.Brand.BOLT_SPEED, "#140E0C", 14, 6)
+                setLeadingIcon(this, KestrelIcons.Brand.BOLT_SPEED, "#090E17", 14, 6)
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
                 setOnClickListener {
                     sheet.dismiss()
@@ -8740,7 +8786,7 @@ class MainActivity : AppCompatActivity() {
             val isMag = url.startsWith("magnet:?", true)
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = roundedRect("#211613", dp(13), if (isMag) "#38F1DBA8" else "#24FFFFFF")
+                background = roundedRect("#0F1725", dp(13), if (isMag) "#38C2CBD7" else "#24FFFFFF")
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
                 setOnClickListener {
@@ -8752,7 +8798,7 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
             }
-            val linkHex = if (isMag) "#F6E9CA" else "#EBE5D5"
+            val linkHex = if (isMag) "#DADFE6" else "#DADFE6"
             card.addView(TextView(this).apply {
                 text = (if (isMag) "MAGNET · " else "FILE · ") +
                     (label.ifBlank { StandaloneEngine.guessTitleFromUrl(url) })
@@ -8774,7 +8820,7 @@ class MainActivity : AppCompatActivity() {
                 textSize = 10.5f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.MIDDLE
-                setTextColor(Color.parseColor("#B19D6F"))
+                setTextColor(Color.parseColor("#7A8EA6"))
                 setPadding(0, dp(2), 0, 0)
             })
             root.addView(card)
@@ -8802,7 +8848,7 @@ class MainActivity : AppCompatActivity() {
         // Studio Hero Crest Card
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#2E201B", "#1B1310", dp(22), KestrelIcons.STROKE_GOLD)
+            background = gradientCard("#152134", "#0C131F", dp(22), KestrelIcons.STROKE_GOLD)
             setPadding(dp(18), dp(16), dp(18), dp(16))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
         }
@@ -8824,7 +8870,7 @@ class MainActivity : AppCompatActivity() {
                 "Torrents: ${tasks.count { it.kind == TaskKind.TORRENT }}  ·  " +
                 "Connected Accounts: $connectedCount/7"
             textSize = 11.5f
-            setTextColor(Color.parseColor("#D8CDB4"))
+            setTextColor(Color.parseColor("#BBC5D1"))
         })
         col.addView(hero)
 
@@ -8836,7 +8882,7 @@ class MainActivity : AppCompatActivity() {
         ): LinearLayout {
             return LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = gradientCard("#261A17", "#18100E", dp(19), "#2EE6C37A")
+                background = gradientCard("#111B2C", "#0B111B", dp(19), "#2EA0AEC0")
                 setPadding(dp(16), dp(14), dp(16), dp(14))
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(11) }
 
@@ -8859,7 +8905,7 @@ class MainActivity : AppCompatActivity() {
                 tCol.addView(TextView(this@MainActivity).apply {
                     text = subtitle
                     textSize = 11.5f
-                    setTextColor(Color.parseColor("#C7B997"))
+                    setTextColor(Color.parseColor("#9FADBF"))
                     setPadding(0, dp(2), 0, 0)
                 })
                 hdr.addView(tCol)
@@ -8879,8 +8925,8 @@ class MainActivity : AppCompatActivity() {
                             this@MainActivity,
                             ico,
                             lbl,
-                            textHex = "#F6E9CA",
-                            bgHex = "#2F201B",
+                            textHex = "#DADFE6",
+                            bgHex = "#152135",
                             strokeHex = KestrelIcons.STROKE_GOLD,
                             iconSizeDp = 15,
                             onClick = act
@@ -9091,7 +9137,7 @@ class MainActivity : AppCompatActivity() {
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradientCard("#271B17", "#19110F", dp(22), "#33BE273D")
+            background = gradientCard("#121C2C", "#0B121D", dp(22), "#33BE273D")
             setPadding(dp(18), dp(18), dp(18), dp(18))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
                 bottomMargin = dp(12)
@@ -9102,13 +9148,13 @@ class MainActivity : AppCompatActivity() {
             text = "Kestrel PC / LAN Remote Server"
             textSize = 18f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setTextColor(Color.parseColor("#DADFE6"))
             setLeadingIcon(this, KestrelIcons.Brand.PC_LAN, KestrelIcons.GOLD_BRIGHT, 18, 7)
         })
         card.addView(TextView(this).apply {
             text = "Control Kestrel running on your Windows / macOS / Linux PC over Wi-Fi LAN, or run locally via Termux."
             textSize = 12f
-            setTextColor(Color.parseColor("#BAA980"))
+            setTextColor(Color.parseColor("#899BB1"))
             setPadding(0, dp(4), 0, dp(14))
         })
 
@@ -9139,7 +9185,7 @@ class MainActivity : AppCompatActivity() {
                     textSize = 11f
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(Color.parseColor("#BE273D"))
-                    background = roundedRect("#241915", dp(999), "#33BE273D")
+                    background = roundedRect("#101A29", dp(999), "#33BE273D")
                     setPadding(dp(11), dp(6), dp(11), dp(6))
                     setLeadingIcon(this, presetBrand, "#BE273D", 12, 5)
                     layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(6) }
@@ -9156,8 +9202,8 @@ class MainActivity : AppCompatActivity() {
         pcStatusTv = TextView(this).apply {
             text = "Status: Enter your PC's IP:8777 above to test or launch remote UI"
             textSize = 12f
-            setTextColor(Color.parseColor("#C7B997"))
-            background = roundedRect("#160F0D", dp(12), "#1FFFFFFF")
+            setTextColor(Color.parseColor("#9FADBF"))
+            background = roundedRect("#0A1019", dp(12), "#1FFFFFFF")
             setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) }
         }
@@ -9169,9 +9215,9 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 12.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#EBCD86"))
-            background = roundedRect("#2B1E19", dp(13), "#4DEBCD86")
-            setLeadingIcon(this, KestrelIcons.Brand.SEARCH, "#EBCD86", 14, 5)
+            setTextColor(Color.parseColor("#AAB7C7"))
+            background = roundedRect("#131F31", dp(13), "#4DAAB7C7")
+            setLeadingIcon(this, KestrelIcons.Brand.SEARCH, "#AAB7C7", 14, 5)
             setOnClickListener {
                 val raw = normalizeServerUrl(pcServerInput.text.toString())
                 pcServerInput.setText(raw)
@@ -9214,9 +9260,9 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#140E0C"))
+            setTextColor(Color.parseColor("#090E17"))
             background = horizontalGradient("#E01634", "#B5172F", dp(13))
-            setLeadingIcon(this, KestrelIcons.Brand.PLAY_RESUME, "#140E0C", 14, 6)
+            setLeadingIcon(this, KestrelIcons.Brand.PLAY_RESUME, "#090E17", 14, 6)
             setOnClickListener {
                 val raw = normalizeServerUrl(pcServerInput.text.toString())
                 pcServerInput.setText(raw)
@@ -9234,14 +9280,14 @@ class MainActivity : AppCompatActivity() {
         // Quick PC Setup Guide Card
         val guideCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedRect("#1F1512", dp(18), "#1FFFFFFF")
+            background = roundedRect("#0E1623", dp(18), "#1FFFFFFF")
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         guideCard.addView(TextView(this).apply {
             text = "How to Start Kestrel LAN Server on Your PC"
             textSize = 13.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#EBE5D5"))
+            setTextColor(Color.parseColor("#DADFE6"))
             setLeadingIcon(this, KestrelIcons.Brand.BOLT_SPEED, KestrelIcons.GOLD_PRIMARY, 14, 6)
         })
         val cmdStr = "kestrel --host 0.0.0.0 --port 8777 --remote"
@@ -9274,11 +9320,11 @@ class MainActivity : AppCompatActivity() {
     private fun buildRemoteWebViewContainer(): FrameLayout {
         val frame = FrameLayout(this).apply {
             visibility = View.GONE
-            setBackgroundColor(Color.parseColor("#0D0908"))
+            setBackgroundColor(Color.parseColor("#06090F"))
         }
 
         webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#0D0908"))
+            setBackgroundColor(Color.parseColor("#06090F"))
             CookieManager.getInstance().setAcceptCookie(true)
             settings.apply {
                 javaScriptEnabled = true
@@ -9347,10 +9393,10 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#EBE5D5"))
-            background = roundedRect("#2C1E1A", dp(999), "#38FFFFFF")
+            setTextColor(Color.parseColor("#DADFE6"))
+            background = roundedRect("#141F32", dp(999), "#38FFFFFF")
             setPadding(dp(13), dp(6), dp(13), dp(6))
-            setLeadingIcon(this, KestrelIcons.Brand.ARROW_BACK, "#EBE5D5", 13, 5)
+            setLeadingIcon(this, KestrelIcons.Brand.ARROW_BACK, "#DADFE6", 13, 5)
             layoutParams = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(8) }
             setOnClickListener {
                 remoteContainer.visibility = View.GONE
@@ -9362,7 +9408,7 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             textSize = 11.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#140E0C"))
+            setTextColor(Color.parseColor("#090E17"))
             background = horizontalGradient("#E01634", "#B5172F", dp(999))
             setPadding(dp(13), dp(6), dp(13), dp(6))
             setOnClickListener { switchTab(Tab.DOWNLOADS) }
@@ -9398,10 +9444,10 @@ class MainActivity : AppCompatActivity() {
         return EditText(this).apply {
             setText(initial)
             hint = hintText
-            setHintTextColor(Color.parseColor("#9C8654"))
-            setTextColor(Color.parseColor("#F6E9CA"))
+            setHintTextColor(Color.parseColor("#607690"))
+            setTextColor(Color.parseColor("#DADFE6"))
             textSize = 13.5f
-            background = roundedRect("#0F0A09", dp(13), "#2EE6C37A")
+            background = roundedRect("#070B11", dp(13), "#2EA0AEC0")
             setPadding(dp(13), dp(11), dp(13), dp(11))
         }
     }
@@ -9443,10 +9489,10 @@ class MainActivity : AppCompatActivity() {
     private fun styleChoiceChip(view: TextView, selected: Boolean) {
         if (selected) {
             view.setTextColor(Color.parseColor(KestrelIcons.GOLD_BRIGHT))
-            view.background = roundedRect("#29E6C37A", dp(12), KestrelIcons.GOLD_PRIMARY)
+            view.background = roundedRect("#29A0AEC0", dp(12), KestrelIcons.GOLD_PRIMARY)
         } else {
-            view.setTextColor(Color.parseColor("#CDC1A3"))
-            view.background = roundedRect("#241915", dp(12), "#22FFFFFF")
+            view.setTextColor(Color.parseColor("#AAB7C6"))
+            view.background = roundedRect("#101A29", dp(12), "#22FFFFFF")
         }
     }
 
@@ -9462,7 +9508,7 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor(hexColor))
-            background = roundedRect("#2D1F1A", dp(10), "#28E6C37A")
+            background = roundedRect("#142033", dp(10), "#28A0AEC0")
             setPadding(dp(11), dp(7), dp(11), dp(7))
             if (brand != null) {
                 if (label.isEmpty()) {
@@ -9584,7 +9630,7 @@ class MainActivity : AppCompatActivity() {
         if (found == lastPromptedClipboardUrl || tasks.any { it.url == found }) return
         lastPromptedClipboardUrl = found
         clipboardBannerUrlTv.text = "Copied link: $found"
-        setLeadingIcon(clipboardBannerUrlTv, KestrelIcons.Brand.LINK_CHAIN, "#FBE6B7", 14, 6)
+        setLeadingIcon(clipboardBannerUrlTv, KestrelIcons.Brand.LINK_CHAIN, "#D1D8E1", 14, 6)
         clipboardBanner.visibility = View.VISIBLE
     }
 
@@ -9740,6 +9786,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showTorrentFilePickerDialog(
         entries: List<StandaloneEngine.TorrentEntryItem>,
+        initialSelection: String?,
         onChosen: (String?) -> Unit
     ) {
         val sheet = BottomSheetDialog(this)
@@ -9752,7 +9799,12 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.applyCalligraphicHeading(this, 18f, KestrelIcons.GOLD_BRIGHT)
             setLeadingIcon(this, KestrelIcons.Brand.TORRENT_MAGNET, KestrelIcons.GOLD_BRIGHT, 18, 7)
         })
-        val selectedSet = entries.map { it.index }.toMutableSet()
+        val selectedSet = if (initialSelection.isNullOrBlank()) {
+            entries.map { it.index }.toMutableSet()
+        } else {
+            val previous = initialSelection.split(",").mapNotNull { it.toIntOrNull() }.toSet()
+            entries.map { it.index }.filter { it in previous }.toMutableSet()
+        }
         val listCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(6), dp(20), dp(18))
@@ -9761,11 +9813,11 @@ class MainActivity : AppCompatActivity() {
         fun syncChecks() {
             rowChecks.forEach { (idx, tv) ->
                 val on = idx in selectedSet
-                tv.setTextColor(Color.parseColor(if (on) "#DA1E3A" else "#B19D6F"))
+                tv.setTextColor(Color.parseColor(if (on) "#DA1E3A" else "#7A8EA6"))
                 setLeadingIcon(
                     tv,
                     if (on) KestrelIcons.Brand.CHECK_VERIFIED else KestrelIcons.Brand.PLUS_NEW,
-                    if (on) "#DA1E3A" else "#B19D6F",
+                    if (on) "#DA1E3A" else "#7A8EA6",
                     14,
                     6
                 )
@@ -9784,11 +9836,17 @@ class MainActivity : AppCompatActivity() {
             syncChecks()
         })
         stickyHeader.addView(quickRow)
+        stickyHeader.addView(TextView(this).apply {
+            text = "Unselected files are skipped, not deleted. Shared pieces may require some extra data."
+            textSize = 11f
+            setTextColor(Color.parseColor("#AAB8C9"))
+            setPadding(0, dp(6), 0, 0)
+        })
 
         entries.forEach { item ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = roundedRect("#241915", dp(12), "#22FFFFFF")
+                background = roundedRect("#101A29", dp(12), "#22FFFFFF")
                 setPadding(dp(12), dp(9), dp(12), dp(9))
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }
                 setOnClickListener {
@@ -9875,7 +9933,7 @@ class MainActivity : AppCompatActivity() {
         val statusTv = TextView(this).apply {
             text = "Tap any offline FFmpeg studio action below — zero re-downloading required."
             textSize = 12f
-            setTextColor(Color.parseColor("#D0C4A7"))
+            setTextColor(Color.parseColor("#AEBAC9"))
             setPadding(0, 0, 0, dp(12))
         }
         root.addView(statusTv)
@@ -9919,8 +9977,8 @@ class MainActivity : AppCompatActivity() {
                 isAllCaps = false
                 textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#F6E9CA"))
-                background = roundedRect("#2B1E19", dp(12), KestrelIcons.STROKE_GOLD)
+                setTextColor(Color.parseColor("#DADFE6"))
+                background = roundedRect("#131F31", dp(12), KestrelIcons.STROKE_GOLD)
                 setPadding(dp(14), dp(10), dp(14), dp(10))
                 setLeadingIcon(this, ico, KestrelIcons.GOLD_BRIGHT, 15, 7)
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(7) }
@@ -9946,7 +10004,7 @@ class MainActivity : AppCompatActivity() {
             text = file.name
             textSize = 15.5f
             typeface = KestrelIcons.editorialSerifBold
-            setTextColor(Color.parseColor("#FBE6B7"))
+            setTextColor(Color.parseColor("#D1D8E1"))
             setLeadingIcon(this, if (isVideo) KestrelIcons.Brand.VIDEO_FILM else KestrelIcons.Brand.HEADPHONES_BG, KestrelIcons.GOLD_BRIGHT, 17, 7)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) }
         })
@@ -9963,7 +10021,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val vFrame = FrameLayout(this).apply {
-                background = roundedRect("#0B0706", dp(14), KestrelIcons.STROKE_GOLD)
+                background = roundedRect("#05080C", dp(14), KestrelIcons.STROKE_GOLD)
                 layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(230)).apply { bottomMargin = dp(12) }
                 addView(videoView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
             }
@@ -9973,7 +10031,7 @@ class MainActivity : AppCompatActivity() {
             ctrlRow.addView(smallActionBtn("Play / Pause", "#E01634", KestrelIcons.Brand.PLAY_RESUME) {
                 if (videoView.isPlaying) videoView.pause() else videoView.start()
             })
-            ctrlRow.addView(smallActionBtn("PiP Float", "#EBCD86", KestrelIcons.Brand.PIP_WINDOW) {
+            ctrlRow.addView(smallActionBtn("PiP Float", "#AAB7C7", KestrelIcons.Brand.PIP_WINDOW) {
                 enterBrowserVideoPipMode()
             })
             ctrlRow.addView(smallActionBtn("External Player", KestrelIcons.GOLD_BRIGHT, KestrelIcons.Brand.FULLSCREEN) {
@@ -10171,13 +10229,13 @@ class MainActivity : AppCompatActivity() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = roundedRect("#241915", dp(13), "#24FFFFFF")
+                    background = roundedRect("#101A29", dp(13), "#24FFFFFF")
                     setPadding(dp(10), dp(8), dp(10), dp(8))
                     layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(7) }
                 }
                 val thumb = ImageView(this).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    background = roundedRect("#0F0A09", dp(8), KestrelIcons.STROKE_GOLD)
+                    background = roundedRect("#070B11", dp(8), KestrelIcons.STROKE_GOLD)
                     layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(10) }
                 }
                 loadThumbnailInto(imgUrl, thumb, showWhenLoaded = false)
@@ -10186,13 +10244,13 @@ class MainActivity : AppCompatActivity() {
                     val tail = Uri.parse(imgUrl).lastPathSegment?.take(34).orEmpty().ifBlank { "Image_${idx + 1}" }
                     text = "$tail  ($dim)"
                     textSize = 12f
-                    setTextColor(Color.parseColor("#F6E9CA"))
+                    setTextColor(Color.parseColor("#DADFE6"))
                     setLeadingIcon(this, KestrelIcons.Brand.CHECK_VERIFIED, "#DA1E3A", 14, 5)
                     layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
                 }
                 row.setOnClickListener {
                     val on = if (imgUrl in selectedUrls) { selectedUrls.remove(imgUrl); false } else { selectedUrls.add(imgUrl); true }
-                    setLeadingIcon(labelTv, if (on) KestrelIcons.Brand.CHECK_VERIFIED else KestrelIcons.Brand.PLUS_NEW, if (on) "#DA1E3A" else "#B19D6F", 14, 5)
+                    setLeadingIcon(labelTv, if (on) KestrelIcons.Brand.CHECK_VERIFIED else KestrelIcons.Brand.PLUS_NEW, if (on) "#DA1E3A" else "#7A8EA6", 14, 5)
                 }
                 row.addView(labelTv)
                 listCol.addView(row)
@@ -10248,7 +10306,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(TextView(this).apply {
             text = "Userscripts & Per-Site Shield"
             KestrelIcons.applyCalligraphicHeading(this, 18.5f, KestrelIcons.GOLD_BRIGHT)
-            setLeadingIcon(this, KestrelIcons.Brand.CODE_SCRIPT, "#F6E9CA", 18, 7)
+            setLeadingIcon(this, KestrelIcons.Brand.CODE_SCRIPT, "#DADFE6", 18, 7)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) }
         })
 
@@ -10354,7 +10412,7 @@ class MainActivity : AppCompatActivity() {
         val subTv = TextView(this).apply {
             text = "Stream or download your Kestrel Saved Files on any PC, Mac, iPhone, or Smart TV on the same Wi-Fi — zero cables, zero cloud."
             textSize = 12f
-            setTextColor(Color.parseColor("#C7B997"))
+            setTextColor(Color.parseColor("#9FADBF"))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) }
         }
         root.addView(subTv)
@@ -10367,7 +10425,7 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.MONOSPACE
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#DA1E3A"))
-            background = roundedRect("#1E1512", dp(12), KestrelIcons.STROKE_GOLD)
+            background = roundedRect("#0E1622", dp(12), KestrelIcons.STROKE_GOLD)
             setPadding(dp(14), dp(11), dp(14), dp(11))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(14) }
         }
@@ -10384,8 +10442,8 @@ class MainActivity : AppCompatActivity() {
             badgeImg.visibility = View.GONE // The decorative badge is not a scannable QR code.
             urlBoxTv.text = if (running) "LIVE ON WI-FI:\n$url" else "Server Offline · Tap Start Below\n($url)"
             toggleBtn.text = if (running) "Stop Wi-Fi File Drop Server" else "Start Wi-Fi File Drop Server"
-            toggleBtn.setTextColor(Color.parseColor(if (running) "#FA2948" else "#161004"))
-            toggleBtn.background = if (running) roundedRect("#691925", dp(14), "#55E30E2E") else horizontalGradient("#F8DFAA", "#D5A853", dp(14))
+            toggleBtn.setTextColor(Color.parseColor(if (running) "#FA2948" else "#070C13"))
+            toggleBtn.background = if (running) roundedRect("#691925", dp(14), "#55E30E2E") else horizontalGradient("#C8D0DA", "#7F92A9", dp(14))
         }
 
         toggleBtn.setOnClickListener {
@@ -10426,12 +10484,12 @@ class MainActivity : AppCompatActivity() {
             col.addView(TextView(this).apply {
                 text = "Create Private Vault PIN"
                 KestrelIcons.applyCalligraphicHeading(this, 18.5f, KestrelIcons.GOLD_BRIGHT)
-                setLeadingIcon(this, KestrelIcons.Brand.FINGERPRINT_VAULT, "#F6E9CA", 18, 7)
+                setLeadingIcon(this, KestrelIcons.Brand.FINGERPRINT_VAULT, "#DADFE6", 18, 7)
             })
             col.addView(TextView(this).apply {
                 text = "Files are hidden from Gallery but are not encrypted; other apps with file access may read them. Do not use for sensitive files."
                 textSize = 12f
-                setTextColor(Color.parseColor("#C7B997"))
+                setTextColor(Color.parseColor("#9FADBF"))
                 setPadding(0, dp(6), 0, dp(12))
             })
             val pinEdit = styledInput("", "Enter 4–8 digit Vault PIN").apply {
@@ -10469,7 +10527,7 @@ class MainActivity : AppCompatActivity() {
         col.addView(TextView(this).apply {
             text = "Unlock Kestrel Private Vault"
             KestrelIcons.applyCalligraphicHeading(this, 18.5f, KestrelIcons.GOLD_BRIGHT)
-            setLeadingIcon(this, KestrelIcons.Brand.FINGERPRINT_VAULT, "#F6E9CA", 18, 7)
+            setLeadingIcon(this, KestrelIcons.Brand.FINGERPRINT_VAULT, "#DADFE6", 18, 7)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) }
         })
         val pinEdit = styledInput("", "Enter Vault PIN").apply {
@@ -10515,14 +10573,14 @@ class MainActivity : AppCompatActivity() {
             root.addView(TextView(this).apply {
                 text = "Your Private Vault is empty.\nTap 'Vault' on any file in the Saved Files tab to hide & lock it here!"
                 textSize = 12.5f
-                setTextColor(Color.parseColor("#C7B997"))
+                setTextColor(Color.parseColor("#9FADBF"))
                 setPadding(dp(4), dp(18), dp(4), dp(18))
             })
         } else {
             vFiles.forEach { vf ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = roundedRect("#261A17", dp(13), KestrelIcons.STROKE_GOLD)
+                    background = roundedRect("#111B2C", dp(13), KestrelIcons.STROKE_GOLD)
                     setPadding(dp(13), dp(10), dp(13), dp(10))
                     layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }
                 }
@@ -10530,7 +10588,7 @@ class MainActivity : AppCompatActivity() {
                     text = "${vf.name}  ·  ${StandaloneEngine.formatBytes(vf.length())}"
                     textSize = 13f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.parseColor("#F6E9CA"))
+                    setTextColor(Color.parseColor("#DADFE6"))
                 })
                 val act = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -10592,7 +10650,7 @@ class MainActivity : AppCompatActivity() {
                 feedsBox.addView(TextView(this).apply {
                     text = "Add any YouTube channel, playlist, or media feed above to check new uploads in 1 tap."
                     textSize = 12f
-                    setTextColor(Color.parseColor("#BFAE87"))
+                    setTextColor(Color.parseColor("#91A1B5"))
                     setPadding(0, dp(6), 0, dp(10))
                 })
             } else {
@@ -10600,7 +10658,7 @@ class MainActivity : AppCompatActivity() {
                     val card = LinearLayout(this).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        background = roundedRect("#251A16", dp(12), "#24FFFFFF")
+                        background = roundedRect("#111B2A", dp(12), "#24FFFFFF")
                         setPadding(dp(12), dp(9), dp(10), dp(9))
                         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }
                     }
@@ -10608,7 +10666,7 @@ class MainActivity : AppCompatActivity() {
                         text = nm
                         textSize = 13f
                         typeface = Typeface.DEFAULT_BOLD
-                        setTextColor(Color.parseColor("#F6E9CA"))
+                        setTextColor(Color.parseColor("#DADFE6"))
                         layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f)
                     })
                     card.addView(smallActionBtn("Check Latest", "#E01634", KestrelIcons.Brand.REFRESH) {
@@ -10632,7 +10690,7 @@ class MainActivity : AppCompatActivity() {
                                     val r = LinearLayout(this@MainActivity).apply {
                                         orientation = LinearLayout.HORIZONTAL
                                         gravity = Gravity.CENTER_VERTICAL
-                                        background = roundedRect("#1E1512", dp(11), KestrelIcons.STROKE_GOLD)
+                                        background = roundedRect("#0E1622", dp(11), KestrelIcons.STROKE_GOLD)
                                         setPadding(dp(11), dp(8), dp(10), dp(8))
                                         layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) }
                                     }
@@ -10640,7 +10698,7 @@ class MainActivity : AppCompatActivity() {
                                         text = itItem.title
                                         textSize = 12f
                                         maxLines = 2
-                                        setTextColor(Color.parseColor("#F6E9CA"))
+                                        setTextColor(Color.parseColor("#DADFE6"))
                                         layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
                                     })
                                     r.addView(smallActionBtn("Grab", KestrelIcons.GOLD_BRIGHT, KestrelIcons.Brand.DOWNLOAD) {
@@ -10709,7 +10767,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(TextView(this).apply {
             text = "Backup is unencrypted and may contain login cookies. Store and share it carefully. Some data may not be included."
             textSize = 12f
-            setTextColor(Color.parseColor("#C7B997"))
+            setTextColor(Color.parseColor("#9FADBF"))
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(16) }
         })
 
@@ -10719,7 +10777,7 @@ class MainActivity : AppCompatActivity() {
             typeface = KestrelIcons.editorialSerifBold
             setTextColor(Color.parseColor("#FFFFFF"))
             background = horizontalGradient("#A80F2B", "#780B20", dp(14))
-            setLeadingIcon(this, KestrelIcons.Brand.UPLOAD_EXPORT, "#161004", 16, 7)
+            setLeadingIcon(this, KestrelIcons.Brand.UPLOAD_EXPORT, "#070C13", 16, 7)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) }
             setOnClickListener {
                 val out = KestrelSuiteModules.exportFullBackupToFile(this@MainActivity, File(getSavedDownloadDir()))
@@ -10737,7 +10795,7 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#E01634"))
-            background = roundedRect("#221714", dp(14), "#40E01634")
+            background = roundedRect("#0F1827", dp(14), "#40E01634")
             setLeadingIcon(this, KestrelIcons.Brand.DOWNLOAD_IMPORT, "#E01634", 16, 7)
             layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
             setOnClickListener {

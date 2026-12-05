@@ -1,14 +1,13 @@
 <resources>
-    <!-- Kestrel 2.0 "Crimson Atelier" — obsidian ground, scarlet accent,
-         champagne gold for hairlines and emphasis. Matches app.css. -->
+    <!-- Raven Edition: crimson, midnight navy and titanium. -->
     <style name="Theme.Kestrel" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">#FF2E4C</item>
         <item name="colorPrimaryVariant">#C1122F</item>
         <item name="colorOnPrimary">#FFF4F2</item>
-        <item name="colorSecondary">#E9C46A</item>
-        <item name="android:statusBarColor">#070506</item>
-        <item name="android:navigationBarColor">#070506</item>
-        <item name="android:windowBackground">#070506</item>
+        <item name="colorSecondary">#B9C8D9</item>
+        <item name="android:statusBarColor">#050A14</item>
+        <item name="android:navigationBarColor">#050A14</item>
+        <item name="android:windowBackground">#050A14</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
     </style>

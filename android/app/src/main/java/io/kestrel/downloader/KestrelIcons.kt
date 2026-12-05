@@ -36,26 +36,25 @@ import androidx.core.graphics.PathParser
  */
 object KestrelIcons {
 
-    // Luxury Obsidian + Champagne Gold + Emerald-Cyan Palette
-    // Kestrel 2.0 "Crimson Atelier" — obsidian, scarlet, champagne gold.
-    // Canonical values; the web UI's app.css uses the same tokens.
-    const val BG_DEEP = "#070506"        // obsidian ground
-    const val BG_SURFACE = "#0C0909"     // sidebar / sheet
-    const val BG_CARD_TOP = "#1A1413"    // card top of the gradient
-    const val BG_CARD_BOT = "#110D0E"    // card bottom
-    const val BG_ELEVATED = "#1E1715"    // raised chips, inputs
-    const val GOLD_PRIMARY = "#E9C46A"   // champagne gold — hairlines, values
-    const val GOLD_BRIGHT = "#F6E7C1"    // champagne highlight, emphasis text
-    const val GOLD_DEEP = "#C9A227"      // gold in shadows / gradients
+    // Raven Edition: crimson accents, midnight-navy surfaces, titanium text.
+    // GOLD_* names are retained for compatibility with existing UI call sites.
+    const val BG_DEEP = "#050A14"        // obsidian ground
+    const val BG_SURFACE = "#081222"     // sidebar / sheet
+    const val BG_CARD_TOP = "#15243B"    // card top of the gradient
+    const val BG_CARD_BOT = "#0B1628"    // card bottom
+    const val BG_ELEVATED = "#1A2A42"    // raised chips, inputs
+    const val GOLD_PRIMARY = "#B9C8D9"   // champagne gold — hairlines, values
+    const val GOLD_BRIGHT = "#F0F4FA"    // champagne highlight, emphasis text
+    const val GOLD_DEEP = "#8196B1"      // gold in shadows / gradients
     // Named for the old palette, kept so every call site still compiles.
     // Both now hold scarlet: the accent and the pressed/gradient end.
     const val CYAN_ACCENT = "#FF2E4C"    // primary accent (was teal)
     const val EMERALD_OK = "#C1122F"     // deep crimson, pressed / gradient end
     const val CRIMSON_DEEP = "#7C0A1E"   // shadow end of the CTA gradient
-    const val TEXT_PRIMARY = "#F7F1E8"   // warm parchment (never pure white)
-    const val TEXT_MUTED = "#C3B5A8"     // secondary
-    const val TEXT_DIM = "#8A7A6E"       // meta / labels
-    const val STROKE_GOLD = "#29E9C46A"  // 16% gold hairline
+    const val TEXT_PRIMARY = "#F2F5FA"   // warm parchment (never pure white)
+    const val TEXT_MUTED = "#B0BED0"     // secondary
+    const val TEXT_DIM = "#8699AE"       // meta / labels
+    const val STROKE_GOLD = "#408EA8C7"  // 16% gold hairline
     const val STROKE_SUBTLE = "#1AFFFFFF"
     val calligraphicSerifBoldItalic: Typeface by lazy {
         Typeface.create("serif", Typeface.BOLD_ITALIC)
@@ -102,7 +101,7 @@ object KestrelIcons {
     }
 
     enum class Brand {
-        YOUTUBE, GITHUB, GOOGLE, INSTAGRAM, TIKTOK, X_TWITTER, FACEBOOK,
+        YOUTUBE, GITHUB, GOOGLE, GOOGLE_DRIVE, INSTAGRAM, THREADS, TIKTOK, X_TWITTER, FACEBOOK,
         REDDIT, DUCKDUCKGO, BRAVE, BING, ARCHIVE, VIMEO, SOUNDCLOUD,
         TORRENT_MAGNET, KESTREL_HOME, HOME, BOOKMARK, HISTORY, ACCOUNT_SHIELD,
         DOWNLOAD, FOLDER, STUDIO_TOOLS, PC_LAN, SETTINGS, ABOUT_INFO,
@@ -143,7 +142,8 @@ object KestrelIcons {
         }
 
         if (withBadgeBg) {
-            val bgColors = brandBgColors(brand)
+            val bgColors = if (BrandLogoPaths.get(brand) != null || brand == Brand.GOOGLE)
+                "#101B2D" to "#08111F" else brandBgColors(brand)
             paint.shader = LinearGradient(
                 0f, 0f, f, f,
                 Color.parseColor(bgColors.first),
@@ -166,7 +166,7 @@ object KestrelIcons {
             c.scale(scale, scale)
         }
 
-        drawVector24(c, brand, tintHex, withBadgeBg)
+        drawVector24(c, brand, if (brand == Brand.GOOGLE) null else tintHex, withBadgeBg)
         c.restore()
 
         return BitmapDrawable(context.resources, bmp)
@@ -223,8 +223,27 @@ object KestrelIcons {
     }
 
     private fun drawVector24(c: Canvas, brand: Brand, tintHex: String?, onBadge: Boolean) {
+        // Recognisable third-party silhouettes always keep their own colours,
+        // even when an app-UI caller requests a house-colour tint.
+        BrandLogoPaths.get(brand)?.let { logo ->
+            if (brand == Brand.YOUTUBE) drawPathData(c, "M9,7L17,12L9,17z", "#FFFFFF")
+            if (brand == Brand.INSTAGRAM) {
+                val path = PathParser.createPathFromPathData(logo.path)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(2f, 22f, 22f, 2f, intArrayOf(
+                        Color.parseColor("#FCAF45"), Color.parseColor("#E1306C"), Color.parseColor("#833AB4")
+                    ), null, Shader.TileMode.CLAMP)
+                }
+                c.drawPath(path, paint)
+            } else {
+                drawPathData(c, logo.path, logo.color)
+            }
+            return
+        }
         val fg = tintHex ?: if (onBadge) "#FFFFFF" else GOLD_PRIMARY
         when (brand) {
+            // These are rendered by BrandLogoPaths above.
+            Brand.GOOGLE_DRIVE, Brand.THREADS -> Unit
             Brand.YOUTUBE -> {
                 val bgCol = if (onBadge) "#FFFFFF" else (tintHex ?: "#FF2E3B")
                 val triCol = if (onBadge) "#D90A1C" else "#FFFFFF"
@@ -251,8 +270,8 @@ object KestrelIcons {
                         tintHex
                     )
                 } else {
-                    drawPathData(c, "M21.8,11.2H12v3.1h5.58c-0.26,1.45-1.08,2.65-2.32,3.48l3.65,2.82C21.05,18.62,22.2,15.58,22.2,12C22.2,11.65,22.05,11.4,21.8,11.2z", "#E3B853")
-                    drawPathData(c, "M12,22.2c2.95,0,5.44-0.98,7.26-2.65l-3.65-2.82c-0.98,0.66-2.24,1.06-3.61,1.06c-2.83,0-5.22-1.91-6.08-4.48H2.18v2.88C3.98,19.76,7.7,22.2,12,22.2z", "#A88534")
+                    drawPathData(c, "M21.8,11.2H12v3.1h5.58c-0.26,1.45-1.08,2.65-2.32,3.48l3.65,2.82C21.05,18.62,22.2,15.58,22.2,12C22.2,11.65,22.05,11.4,21.8,11.2z", "#4285F4")
+                    drawPathData(c, "M12,22.2c2.95,0,5.44-0.98,7.26-2.65l-3.65-2.82c-0.98,0.66-2.24,1.06-3.61,1.06c-2.83,0-5.22-1.91-6.08-4.48H2.18v2.88C3.98,19.76,7.7,22.2,12,22.2z", "#34A853")
                     drawPathData(c, "M5.92,13.31C5.7,12.65,5.57,11.94,5.57,11.2s0.13-1.45,0.35-2.11V6.21H2.18C1.43,7.7,1,9.4,1,11.2s0.43,3.5,1.18,4.99L5.92,13.31z", "#FBBC05")
                     drawPathData(c, "M12,4.58c1.61,0,3.05,0.55,4.19,1.64l3.14-3.14C17.44,1.29,14.95,0.2,12,0.2C7.7,0.2,3.98,2.64,2.18,6.21l3.74,2.88C6.78,6.52,9.17,4.58,12,4.58z", "#EA4335")
                 }
@@ -465,7 +484,8 @@ object KestrelIcons {
         return when {
             k.contains("youtube") || k.contains("youtu.be") -> Brand.YOUTUBE
             k.contains("github") -> Brand.GITHUB
-            k.contains("instagram") || k.contains("threads") -> Brand.INSTAGRAM
+            k.contains("threads") -> Brand.THREADS
+            k.contains("instagram") -> Brand.INSTAGRAM
             k.contains("tiktok") -> Brand.TIKTOK
             k.contains("x.com") || k.contains("twitter") || k == "x" -> Brand.X_TWITTER
             k.contains("facebook") || k.contains("fb.") -> Brand.FACEBOOK
@@ -477,7 +497,8 @@ object KestrelIcons {
             k.contains("soundcloud") -> Brand.SOUNDCLOUD
             k.contains("archive.org") -> Brand.ARCHIVE
             k.contains("torrent") || k.contains("magnet") -> Brand.TORRENT_MAGNET
-            k.contains("google") || k.contains("drive") -> Brand.GOOGLE
+            k.contains("drive.google") || k == "drive" -> Brand.GOOGLE_DRIVE
+            k.contains("google") -> Brand.GOOGLE
             else -> Brand.MIRROR_GLOBE
         }
     }
@@ -545,7 +566,7 @@ object KestrelIcons {
             Brand.MIRROR_GLOBE -> "#BB253B"
             else -> null
         }
-        drawVector24(c, brand, effectiveTint, false)
+        drawVector24(c, brand, if (brand == Brand.GOOGLE) null else effectiveTint, false)
         c.restore()
         val bos = java.io.ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.PNG, 100, bos)

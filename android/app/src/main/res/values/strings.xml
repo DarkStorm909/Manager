@@ -1,3 +1,4 @@
 <resources>
-    <string name="app_name">Kestrel</string>
+    <string name="app_name">Kestrel Raven Edition</string>
+    <string name="app_edition">Raven Edition</string>
 </resources>
