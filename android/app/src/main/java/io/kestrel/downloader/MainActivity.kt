@@ -1366,9 +1366,9 @@ class MainActivity : AppCompatActivity() {
 
         // Quality Grid (Best, 8K, 4K, 2K, 1080p, 720p, 480p, 360p)
         qualitySection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        qualitySection.addView(fieldLabel("Video Quality · estimated full-length size"))
+        qualitySection.addView(fieldLabel("Video Quality · fetched source sizes"))
         qualitySection.addView(TextView(this).apply {
-            text = "Estimates depend on available formats; trimming, codecs and conversion can change the final size."
+            text = "Source sizes are fetched per format; ~ means estimated. A range means formats differ; + ? means some sizes are unknown. Trim, conversion and merging change the final size."
             textSize = 11f
             setTextColor(Color.parseColor(KestrelIcons.TEXT_MUTED))
             setPadding(0, 0, 0, dp(8))
@@ -1405,11 +1405,17 @@ class MainActivity : AppCompatActivity() {
         }
         refreshQualityDetails = {
             val heights = if (isVideoOnly) probedInfoRef?.videoOnlyHeights.orEmpty() else probedInfoRef?.availableVideoHeights.orEmpty()
-            val sizes = if (isVideoOnly) probedInfoRef?.videoOnlyBytesMap.orEmpty() else probedQualityBytes
+            val ranges = if (isVideoOnly) probedInfoRef?.videoOnlySourceRanges.orEmpty() else probedInfoRef?.qualitySourceRanges.orEmpty()
             qualityOptions.forEach { (code, label) ->
-                val size = sizes[code] ?: 0L
+                val range = ranges[code]
                 val detail = when {
-                    size > 0 -> "~${StandaloneEngine.formatBytes(size)}"
+                    range != null -> {
+                        val prefix = if (range.approximate) "~" else ""
+                        val first = StandaloneEngine.formatBytes(range.min)
+                        val last = StandaloneEngine.formatBytes(range.max)
+                        val span = if (range.min == range.max) first else "$first–$last"
+                        "$prefix$span${if (range.incomplete) " + ?" else ""}"
+                    }
                     probedInfoRef == null && !probeFinished -> "Checking…"
                     code != "best" && heights.isNotEmpty() && code.toIntOrNull() !in heights -> "Not found"
                     else -> "Size unknown"
@@ -1453,6 +1459,22 @@ class MainActivity : AppCompatActivity() {
         trimBox.addView(trimStartInput, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
         trimBox.addView(trimEndInput, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
 
+        val trimPreviewBtn = createChoiceChip("Preview selected trim (available streams)", KestrelIcons.Brand.PLAY_RESUME) {
+            val startText = trimStartInput.text.toString().trim()
+            val endText = trimEndInput.text.toString().trim()
+            val start = if (startText.isEmpty()) 0.0 else VideoQuality.trimSeconds(startText)
+            val end = VideoQuality.trimSeconds(endText)
+            val info = probedInfoRef
+            when {
+                start == null || end == null || end <= start || end > Int.MAX_VALUE / 1000.0 ->
+                    Toast.makeText(this, "Enter a valid start and end time for the preview.", Toast.LENGTH_LONG).show()
+                VpnProxyManager.resolveConfiguredProxyUrl(this).isNotBlank() || getSavedProxyUrl().isNotBlank() ->
+                    Toast.makeText(this, "Trim preview cannot use the configured proxy. No preview connection was made.", Toast.LENGTH_LONG).show()
+                info?.previewUrl.isNullOrBlank() ->
+                    Toast.makeText(this, "Trim preview unavailable: no compatible public video+audio stream was found.", Toast.LENGTH_LONG).show()
+                else -> showTrimPreview(info!!.previewUrl!!, info.previewHeaders, start, end)
+            }
+        }.apply { visibility = View.GONE }
         lateinit var trimToggleChip: TextView
         lateinit var subsToggleChip: TextView
         lateinit var sbToggleChip: TextView
@@ -1460,6 +1482,7 @@ class MainActivity : AppCompatActivity() {
             trimExpanded = !trimExpanded
             styleChoiceChip(trimToggleChip, trimExpanded)
             trimBox.visibility = if (trimExpanded) View.VISIBLE else View.GONE
+            trimPreviewBtn.visibility = if (trimExpanded) View.VISIBLE else View.GONE
         }
         subsToggleChip = createChoiceChip("Subtitles") {
             embedSubs = !embedSubs
@@ -1477,6 +1500,7 @@ class MainActivity : AppCompatActivity() {
         extraRow.addView(sbToggleChip, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1.15f))
         mediaOptionsContainer.addView(extraRow)
         mediaOptionsContainer.addView(trimBox)
+        mediaOptionsContainer.addView(trimPreviewBtn, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
         // Expandable Pro Media Options Panel (Codec, Container, Audio Format, Playlist Range, Chapters, Live-from-Start)
         val proMediaPanel = LinearLayout(this).apply {
@@ -1965,6 +1989,52 @@ class MainActivity : AppCompatActivity() {
         }
 
         sheet.show()
+    }
+
+    /** Preview a progressive stream only; this is not the chosen output format. */
+    private fun showTrimPreview(url: String, headers: Map<String, String>, startSec: Double, endSec: Double) {
+        val video = android.widget.VideoView(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(12))
+            addView(TextView(this@MainActivity).apply {
+                text = "Preview stream may differ from the download quality. Streaming uses data."
+                setPadding(0, 0, 0, dp(8))
+            })
+            addView(video, LinearLayout.LayoutParams(MATCH_PARENT, dp(220)))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("Trim preview")
+            .setView(container).setNegativeButton("Close", null).create()
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val endMs = (endSec * 1000).toInt()
+        val startMs = (startSec * 1000).toInt()
+        val monitor = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                if (video.isPlaying && video.currentPosition >= endMs) {
+                    dialog.dismiss()
+                } else {
+                    handler.postDelayed(this, 200)
+                }
+            }
+        }
+        video.setOnPreparedListener {
+            video.seekTo(startMs)
+            video.start()
+            handler.post(monitor)
+        }
+        video.setOnErrorListener { _, _, _ ->
+            Toast.makeText(this, "Preview could not play this stream. Try opening the source in your browser.", Toast.LENGTH_LONG).show()
+            dialog.dismiss()
+            true
+        }
+        video.setOnCompletionListener { dialog.dismiss() }
+        dialog.setOnDismissListener {
+            handler.removeCallbacks(monitor)
+            video.stopPlayback()
+        }
+        dialog.show()
+        video.setVideoURI(Uri.parse(url), headers)
     }
 
     /**

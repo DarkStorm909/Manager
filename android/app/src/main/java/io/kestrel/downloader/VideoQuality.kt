@@ -1,5 +1,8 @@
 package io.kestrel.downloader
 
+data class SourceSize(val bytes: Long, val approximate: Boolean)
+data class SourceSizeRange(val min: Long, val max: Long, val incomplete: Boolean, val approximate: Boolean)
+
 /** Quality is a requested video height, not a claim about a finished file. */
 object VideoQuality {
     fun requestedHeight(quality: String): Int? = quality.toIntOrNull()?.takeIf { it in 1..16384 }
@@ -21,6 +24,16 @@ object VideoQuality {
         if (nums.any { !it.isFinite() } || (nums.size > 1 && nums.last() >= 60) ||
             (nums.size == 3 && nums[1] >= 60)) return null
         return nums.fold(0.0) { acc, n -> acc * 60 + n }
+    }
+
+    /** Range of the source sizes reported by the extractor, not final output sizes. */
+    fun sourceSizeRange(sizes: List<SourceSize?>): SourceSizeRange? {
+        val known = sizes.filterNotNull().filter { it.bytes > 0 }
+        if (known.isEmpty()) return null
+        return SourceSizeRange(
+            known.minOf { it.bytes }, known.maxOf { it.bytes },
+            known.size != sizes.size, known.any { it.approximate }
+        )
     }
 
     /** Null means no trustworthy video height was reported for this format. */

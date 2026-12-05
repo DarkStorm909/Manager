@@ -38,6 +38,19 @@ class VideoQualityTest {
         assertNull(VideoQuality.trimSeconds("-1"))
     }
 
+    @Test fun fetchedSourceSizesShowRangeAndUnknowns() {
+        val range = VideoQuality.sourceSizeRange(listOf(SourceSize(100, false), SourceSize(250, true), null))!!
+        assertEquals(100L, range.min)
+        assertEquals(250L, range.max)
+        assertTrue(range.approximate)
+        assertTrue(range.incomplete)
+        assertNull(VideoQuality.sourceSizeRange(listOf(null)))
+        val exact = VideoQuality.sourceSizeRange(listOf(SourceSize(42, false)))!!
+        assertEquals(42L, exact.min)
+        assertFalse(exact.approximate)
+        assertFalse(exact.incomplete)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun invalidQualityDoesNotFallBackSilently() {
         VideoQuality.formatSelector("invalid")

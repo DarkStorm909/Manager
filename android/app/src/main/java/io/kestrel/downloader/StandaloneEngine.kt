@@ -60,6 +60,10 @@ data class ProbeResult(
     val thumbnailUrl: String? = null,
     val qualityBytesMap: Map<String, Long> = emptyMap(),
     val videoOnlyBytesMap: Map<String, Long> = emptyMap(),
+    val qualitySourceRanges: Map<String, SourceSizeRange> = emptyMap(),
+    val videoOnlySourceRanges: Map<String, SourceSizeRange> = emptyMap(),
+    val previewUrl: String? = null,
+    val previewHeaders: Map<String, String> = emptyMap(),
     val videoOnlyHeights: List<Int> = emptyList(),
     val availableVideoHeights: List<Int> = emptyList(),
     val audioBytes: Long = 0L,
@@ -1159,6 +1163,46 @@ object StandaloneEngine {
                         videoOnlyMap[height.toString()]?.let { videoOnlyMap["best"] = it }
                     }
 
+                    fun sourceSize(f: com.yausername.youtubedl_android.mapper.VideoFormat): SourceSize? = when {
+                        f.fileSize > 0 -> SourceSize(f.fileSize, false)
+                        f.fileSizeApproximate > 0 -> SourceSize(f.fileSizeApproximate, true)
+                        else -> null
+                    }
+                    val audioFormats = fmts.filter { it.vcodec == "none" && it.acodec != null && it.acodec != "none" }
+                    fun sourceRanges(videos: List<com.yausername.youtubedl_android.mapper.VideoFormat>, videoOnly: Boolean): Map<String, SourceSizeRange> {
+                        val ranges = mutableMapOf<String, SourceSizeRange>()
+                        for (height in videos.map { it.height }.filter { it > 0 }.distinct()) {
+                            val sizes = mutableListOf<SourceSize?>()
+                            videos.filter { it.height == height }.forEach { video ->
+                                val v = sourceSize(video)
+                                if (videoOnly || (video.acodec != null && video.acodec != "none")) {
+                                    sizes.add(v)
+                                } else if (audioFormats.isEmpty()) {
+                                    sizes.add(null)
+                                } else {
+                                    audioFormats.forEach { audio ->
+                                        val a = sourceSize(audio)
+                                        sizes.add(if (v != null && a != null && v.bytes <= Long.MAX_VALUE - a.bytes)
+                                            SourceSize(v.bytes + a.bytes, v.approximate || a.approximate) else null)
+                                    }
+                                }
+                            }
+                            VideoQuality.sourceSizeRange(sizes)?.let { ranges[height.toString()] = it }
+                        }
+                        videos.map { it.height }.filter { it > 0 }.maxOrNull()?.let { height ->
+                            ranges[height.toString()]?.let { ranges["best"] = it }
+                        }
+                        return ranges
+                    }
+                    val videoFormats = fmts.filter { it.vcodec != null && it.vcodec != "none" && it.height > 0 }
+                    // Only use a progressive audio+video MP4 with no sensitive headers for preview.
+                    // Adaptive streams and authenticated formats are not safe to guess at here.
+                    val preview = fmts.filter { f ->
+                        f.vcodec != null && f.vcodec != "none" && f.acodec != null && f.acodec != "none" &&
+                            f.ext.equals("mp4", true) && f.manifestUrl.isNullOrBlank() &&
+                            (f.url?.startsWith("https://", true) == true || f.url?.startsWith("http://", true) == true) &&
+                            f.httpHeaders.orEmpty().keys.none { it.equals("cookie", true) || it.equals("authorization", true) }
+                    }.minByOrNull { if (it.height > 0) it.height else Int.MAX_VALUE }
                     val bytes = when {
                         bestCombined > 0L -> bestCombined
                         info.fileSize > 0 -> info.fileSize
@@ -1177,6 +1221,10 @@ object StandaloneEngine {
                         thumbnailUrl = info.thumbnail?.takeIf { it.startsWith("http") },
                         qualityBytesMap = qMap,
                         videoOnlyBytesMap = videoOnlyMap,
+                        qualitySourceRanges = sourceRanges(videoFormats, false),
+                        videoOnlySourceRanges = sourceRanges(videoOnlyFormats, true),
+                        previewUrl = preview?.url,
+                        previewHeaders = preview?.httpHeaders.orEmpty().filterKeys { it.equals("user-agent", true) || it.equals("referer", true) },
                         videoOnlyHeights = videoOnlyHeights,
                         availableVideoHeights = heights,
                         audioBytes = bestAudioBytes,
