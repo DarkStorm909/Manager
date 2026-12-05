@@ -242,6 +242,8 @@ object KestrelIcons {
         }
         val fg = tintHex ?: if (onBadge) "#FFFFFF" else GOLD_PRIMARY
         when (brand) {
+            // These are rendered by BrandLogoPaths above.
+            Brand.GOOGLE_DRIVE, Brand.THREADS -> Unit
             Brand.YOUTUBE -> {
                 val bgCol = if (onBadge) "#FFFFFF" else (tintHex ?: "#FF2E3B")
                 val triCol = if (onBadge) "#D90A1C" else "#FFFFFF"
