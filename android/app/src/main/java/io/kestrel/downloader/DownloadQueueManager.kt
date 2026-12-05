@@ -3,6 +3,7 @@ package io.kestrel.downloader
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +35,7 @@ object DownloadQueueManager {
 
     val tasks = CopyOnWriteArrayList<DownloadTask>()
     private val runningWorkerIds = Collections.synchronizedSet(mutableSetOf<String>())
+    private val pendingPauses = Collections.synchronizedSet(mutableSetOf<String>())
     private val uiListeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
 
     @Volatile private var lastNotifMs: Long = 0L
@@ -267,9 +269,12 @@ object DownloadQueueManager {
         task.speedText = ""
         task.etaSeconds = -1L
         task.statusLine = "Paused - Tap Resume to continue"
+        // Set the stop flag before scheduling process termination to avoid worker races.
+        pendingPauses.add(task.id)
+        StandaloneEngine.signalPause(task.id)
         notifyUi(force = true)
         bgScope.launch {
-            StandaloneEngine.pauseDownload(task.id)
+            try { StandaloneEngine.pauseDownload(task.id) } finally { pendingPauses.remove(task.id) }
             persistTasks(appCtx)
             syncForegroundNotification(appCtx)
             pumpQueue(appCtx)
@@ -279,6 +284,11 @@ object DownloadQueueManager {
     fun resumeTask(context: Context, task: DownloadTask) {
         val appCtx = context.applicationContext
         if (task.state !in setOf(DownloadState.PAUSED, DownloadState.ERROR)) return
+        if (isWorkerRunning(task.id) || pendingPauses.contains(task.id)) {
+            task.statusLine = "Still pausing; try Resume again in a moment"
+            notifyUi(force = true)
+            return
+        }
         task.errorMessage = null
         task.state = DownloadState.QUEUED
         task.statusLine = if (task.downloadedBytes > 0L) {
@@ -324,11 +334,14 @@ object DownloadQueueManager {
             t.etaSeconds = -1L
             t.statusLine = "Paused - Tap Resume to continue"
             pausedIds.add(t.id)
+            pendingPauses.add(t.id)
+            StandaloneEngine.signalPause(t.id)
         }
         notifyUi(force = true)
         bgScope.launch {
-            pausedIds.forEach { id -> StandaloneEngine.pauseDownload(id) }
-            StandaloneEngine.pauseAllActive()
+            pausedIds.forEach { id ->
+                try { StandaloneEngine.pauseDownload(id) } finally { pendingPauses.remove(id) }
+            }
             persistTasks(appCtx)
             syncForegroundNotification(appCtx)
         }
@@ -336,7 +349,7 @@ object DownloadQueueManager {
 
     fun resumeAll(context: Context) {
         val appCtx = context.applicationContext
-        tasks.filter { it.state == DownloadState.PAUSED }.forEach { t ->
+        tasks.filter { it.state == DownloadState.PAUSED && !isWorkerRunning(it.id) && !pendingPauses.contains(it.id) }.forEach { t ->
             t.errorMessage = null
             t.state = DownloadState.QUEUED
             t.statusLine = if (t.downloadedBytes > 0L) {
@@ -479,6 +492,17 @@ object DownloadQueueManager {
                         isError = true
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A worker exception must not escape the background scope and terminate the app.
+                // In particular, stopping a native process can close its output stream mid-read.
+                if (task.state != DownloadState.PAUSED && task.state != DownloadState.CANCELED) {
+                    task.state = DownloadState.ERROR
+                    task.errorMessage = "Download stopped unexpectedly. Try again."
+                    task.statusLine = "Failed"
+                }
+                android.util.Log.e("KestrelQueue", "Download worker stopped: ${e.javaClass.simpleName}")
             } finally {
                 runningWorkerIds.remove(task.id)
                 persistTasks(appCtx)

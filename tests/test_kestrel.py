@@ -1208,3 +1208,17 @@ def test_android_raven_palette_and_third_party_logo_assets():
     for name in ("YOUTUBE", "GITHUB", "INSTAGRAM", "TIKTOK", "X_TWITTER", "FACEBOOK", "REDDIT", "DUCKDUCKGO", "BRAVE", "BING"):
         assert f"KestrelIcons.Brand.{name}" in brand_paths
     assert '"#4285F4"' in text and '"#34A853"' in text
+
+
+def test_android_torrent_selection_and_pause_safeguards():
+    root = Path(__file__).resolve().parents[1] / "android/app/src/main/java/io/kestrel/downloader"
+    activity = (root / "MainActivity.kt").read_text()
+    engine = (root / "StandaloneEngine.kt").read_text()
+    queue = (root / "DownloadQueueManager.kt").read_text()
+    assert "showTorrentFilePickerDialog(entries, selectedTorrentIndicesSpec)" in activity
+    assert "Magnets download all files" in activity
+    assert 'cmd.add("--select-file=$selFiles")' in engine
+    assert 'put("selectTorrentFileIndices", t.selectTorrentFileIndices ?: "")' in queue
+    assert "catch (e: java.io.IOException)" in engine
+    assert "StandaloneEngine.signalPause(task.id)" in queue
+    assert "catch (e: Exception)" in queue

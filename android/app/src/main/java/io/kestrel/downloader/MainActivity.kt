@@ -1749,8 +1749,17 @@ class MainActivity : AppCompatActivity() {
         root.addView(netAdvBox)
 
         // Selective Torrent File-Tree Picker (for .torrent files & remote .torrent URLs)
+        if (detectedKind == TaskKind.TORRENT && localTorrentPath.isNullOrBlank() &&
+            StandaloneEngine.normalizeMagnetOrUrl(rawUrl).startsWith("magnet:?", true)) {
+            root.addView(TextView(this).apply {
+                text = "Magnet file lists require peer metadata. To choose files before downloading, open a .torrent file instead. Magnets download all files."
+                textSize = 12f
+                setTextColor(Color.parseColor("#AAB8C9"))
+                setPadding(0, 0, 0, dp(10))
+            })
+        }
         var selectedTorrentIndicesSpec: String? = null
-        if (detectedKind == TaskKind.TORRENT && (!localTorrentPath.isNullOrBlank() || rawUrl.endsWith(".torrent", true))) {
+        if (detectedKind == TaskKind.TORRENT && (!localTorrentPath.isNullOrBlank() || !StandaloneEngine.normalizeMagnetOrUrl(rawUrl).startsWith("magnet:?", true))) {
             val torrentPickerBtn = createChoiceChip(
                 "Inspect & Select Specific Files Inside Torrent",
                 KestrelIcons.Brand.TORRENT_MAGNET
@@ -1760,9 +1769,9 @@ class MainActivity : AppCompatActivity() {
                 uiScope.launch {
                     val entries = StandaloneEngine.listTorrentFiles(this@MainActivity, localTorrentPath, rawUrl)
                     if (entries.isEmpty()) {
-                        Toast.makeText(this@MainActivity, "No multi-file index table found (all files will download)", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, "Could not read torrent files. Check the link or connection; your selection was not changed.", Toast.LENGTH_SHORT).show()
                     } else {
-                        showTorrentFilePickerDialog(entries) { spec ->
+                        showTorrentFilePickerDialog(entries, selectedTorrentIndicesSpec) { spec ->
                             selectedTorrentIndicesSpec = spec
                             torrentPickerBtn.text = if (spec.isNullOrBlank()) {
                                 "All ${entries.size} Torrent Files Selected"
@@ -9747,6 +9756,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showTorrentFilePickerDialog(
         entries: List<StandaloneEngine.TorrentEntryItem>,
+        initialSelection: String?,
         onChosen: (String?) -> Unit
     ) {
         val sheet = BottomSheetDialog(this)
@@ -9759,7 +9769,12 @@ class MainActivity : AppCompatActivity() {
             KestrelIcons.applyCalligraphicHeading(this, 18f, KestrelIcons.GOLD_BRIGHT)
             setLeadingIcon(this, KestrelIcons.Brand.TORRENT_MAGNET, KestrelIcons.GOLD_BRIGHT, 18, 7)
         })
-        val selectedSet = entries.map { it.index }.toMutableSet()
+        val selectedSet = if (initialSelection.isNullOrBlank()) {
+            entries.map { it.index }.toMutableSet()
+        } else {
+            val previous = initialSelection.split(",").mapNotNull { it.toIntOrNull() }.toSet()
+            entries.map { it.index }.filter { it in previous }.toMutableSet()
+        }
         val listCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(6), dp(20), dp(18))
@@ -9791,6 +9806,12 @@ class MainActivity : AppCompatActivity() {
             syncChecks()
         })
         stickyHeader.addView(quickRow)
+        stickyHeader.addView(TextView(this).apply {
+            text = "Unselected files are skipped, not deleted. Shared pieces may require some extra data."
+            textSize = 11f
+            setTextColor(Color.parseColor("#AAB8C9"))
+            setPadding(0, dp(6), 0, 0)
+        })
 
         entries.forEach { item ->
             val card = LinearLayout(this).apply {

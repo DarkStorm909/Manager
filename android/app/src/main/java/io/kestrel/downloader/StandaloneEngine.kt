@@ -1337,6 +1337,8 @@ object StandaloneEngine {
         activePauseFlags[task.id] = pauseFlag
 
         try {
+            // The user may pause between the queue starting a worker and flag registration.
+            if (task.state == DownloadState.PAUSED || task.state == DownloadState.CANCELED) return@withContext
             val rawBaseDir = File(task.downloadDir.ifBlank { defaultDownloadDir })
             val targetDir = resolveCategorySubfolder(context, rawBaseDir, task)
             if (!targetDir.exists()) targetDir.mkdirs()
@@ -1347,6 +1349,8 @@ object StandaloneEngine {
                 onUpdate(task)
                 return@withContext
             }
+
+            if (pauseFlag.get() || cancelFlag.get() || task.state == DownloadState.PAUSED || task.state == DownloadState.CANCELED) return@withContext
 
             // Ensure live Availability & Resume Support badges are populated even for Quick-Added tasks!
             if (task.availability == AvailabilityStatus.CHECKING || task.resumeCapability == ResumeCapability.CHECKING) {
@@ -1810,12 +1814,15 @@ object StandaloneEngine {
             this["TMPDIR"] = appCtx.cacheDir.absolutePath
         }
 
+        if (pauseFlag.get() || cancelFlag.get()) return true
         val proc = try {
             pb.start()
         } catch (_: Throwable) {
             return false
         }
         activeNativeProcs[task.id] = proc
+        // A pause can arrive while ProcessBuilder.start() is in progress.
+        if (pauseFlag.get() || cancelFlag.get()) runCatching { proc.destroy() }
 
         // Parse aria2c live summary lines: [#abc 12MiB/45MiB(26%) CN:8 SD:4 DL:5.2MiB ETA:6s]
         val sizePairRe = Regex("""([\d.]+[KMGT]?i?B)/([\d.]+[KMGT]?i?B)\s*\((\d+(?:\.\d+)?)%\)""")
@@ -1831,6 +1838,7 @@ object StandaloneEngine {
 
         // Read char-by-char splitting on BOTH '\r' and '\n' so aria2c carriage-return progress
         // updates fire immediately instead of blocking until a newline!
+        try {
         InputStreamReader(proc.inputStream).use { reader ->
             val sb = StringBuilder(256)
             fun processAriaLine(rawLine: String) {
@@ -1914,6 +1922,11 @@ object StandaloneEngine {
                     }
                 }
             }
+        }
+
+        } catch (e: java.io.IOException) {
+            // destroy() during pause/cancel may close aria2's output pipe while read() is blocked.
+            if (!pauseFlag.get() && !cancelFlag.get()) throw e
         }
 
         val exitCode = runCatching { proc.waitFor() }.getOrDefault(-1)
@@ -2508,8 +2521,12 @@ object StandaloneEngine {
         }
     }
 
-    fun pauseDownload(taskId: String) {
+    fun signalPause(taskId: String) {
         activePauseFlags[taskId]?.set(true)
+    }
+
+    fun pauseDownload(taskId: String) {
+        signalPause(taskId)
         activeNativeProcs.remove(taskId)?.let { proc ->
             runCatching { proc.destroy() }
         }
