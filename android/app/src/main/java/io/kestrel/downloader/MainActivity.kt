@@ -1322,7 +1322,7 @@ class MainActivity : AppCompatActivity() {
             val details = buildList {
                 if (!info.uploader.isNullOrBlank()) add(info.uploader)
                 if (info.maxHeight > 0 && !isAudioOnly) add("Up to ${info.maxHeight}p")
-                if (sz > 0L) add("~${StandaloneEngine.formatBytes(sz)}")
+                if (sz > 0L) add(if (info.kind == TaskKind.MEDIA) "Source estimate ~${StandaloneEngine.formatBytes(sz)}" else "~${StandaloneEngine.formatBytes(sz)}")
                 when (info.kind) {
                     TaskKind.TORRENT -> add("BitTorrent / DHT")
                     TaskKind.DIRECT -> add("Direct File")

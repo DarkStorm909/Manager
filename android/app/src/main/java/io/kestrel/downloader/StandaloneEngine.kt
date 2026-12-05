@@ -1122,8 +1122,8 @@ object StandaloneEngine {
                         .mapNotNull { it.height.takeIf { h -> h > 0 } }.distinct().sortedDescending()
                     val maxH = heights.firstOrNull() ?: info.height
 
-                    // Compute true combined Video + Audio stream sizes for each quality tier so multi-part
-                    // DASH downloads immediately know the full combined total size before Part 1 even starts!
+                    // Rough full-length estimates from extractor metadata. The selected format,
+                    // muxing, conversion and trimming may produce a different final size.
                     val bestAudioBytes = fmts
                         .filter { (it.vcodec == null || it.vcodec == "none") && it.acodec != null && it.acodec != "none" }
                         .maxOfOrNull { f -> if (f.fileSize > 0) f.fileSize else f.fileSizeApproximate }
