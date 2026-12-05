@@ -59,6 +59,13 @@ data class ProbeResult(
     val suggestedExt: String?,
     val thumbnailUrl: String? = null,
     val qualityBytesMap: Map<String, Long> = emptyMap(),
+    val videoOnlyBytesMap: Map<String, Long> = emptyMap(),
+    val qualitySourceRanges: Map<String, SourceSizeRange> = emptyMap(),
+    val videoOnlySourceRanges: Map<String, SourceSizeRange> = emptyMap(),
+    val previewUrl: String? = null,
+    val previewHeaders: Map<String, String> = emptyMap(),
+    val videoOnlyHeights: List<Int> = emptyList(),
+    val availableVideoHeights: List<Int> = emptyList(),
     val audioBytes: Long = 0L,
     val infoHash: String? = null,
     val trackerCount: Int = 0,
@@ -76,6 +83,7 @@ data class DownloadTask(
     val kind: TaskKind = TaskKind.MEDIA,
     val quality: String = "best",       // "best", "4320", "2160", "1440", "1080", "720", "480", "360"
     val audioOnly: Boolean = false,
+    val videoOnly: Boolean = false,
     val audioFormat: String = "mp3",    // "mp3", "m4a", "flac", "opus"
     val playlist: Boolean = false,
     val container: String = "mp4",      // "mp4" or "mkv"
@@ -118,6 +126,8 @@ data class DownloadTask(
     @Volatile var downloadedBytes: Long = 0L,
     @Volatile var totalBytes: Long = 0L,
     @Volatile var streamIndex: Int = 0,
+    // Extractor-reported stream height, not independently verified output resolution.
+    @Volatile var reportedVideoHeight: Int = 0,
     @Volatile var etaSeconds: Long = -1L,
     @Volatile var peersText: String = "",
     @Volatile var statusLine: String = "Starting…",
@@ -1108,10 +1118,12 @@ object StandaloneEngine {
                         ?: info.title?.takeIf { it.isNotBlank() }
                         ?: guessTitleFromUrl(url)
                     val fmts = info.formats.orEmpty()
-                    val maxH = fmts.mapNotNull { it.height.takeIf { h -> h > 0 } }.maxOrNull() ?: info.height
+                    val heights = fmts.filter { it.vcodec != null && it.vcodec != "none" }
+                        .mapNotNull { it.height.takeIf { h -> h > 0 } }.distinct().sortedDescending()
+                    val maxH = heights.firstOrNull() ?: info.height
 
-                    // Compute true combined Video + Audio stream sizes for each quality tier so multi-part
-                    // DASH downloads immediately know the full combined total size before Part 1 even starts!
+                    // Rough full-length estimates from extractor metadata. The selected format,
+                    // muxing, conversion and trimming may produce a different final size.
                     val bestAudioBytes = fmts
                         .filter { (it.vcodec == null || it.vcodec == "none") && it.acodec != null && it.acodec != "none" }
                         .maxOfOrNull { f -> if (f.fileSize > 0) f.fileSize else f.fileSizeApproximate }
@@ -1126,17 +1138,71 @@ object StandaloneEngine {
                         val vSz = if (bestV.fileSize > 0) bestV.fileSize else bestV.fileSizeApproximate
                         if (vSz <= 0L) return 0L
                         val hasAudioIncluded = bestV.acodec != null && bestV.acodec != "none"
-                        return if (hasAudioIncluded) vSz else (vSz + bestAudioBytes)
+                        return if (hasAudioIncluded) vSz else if (bestAudioBytes > 0L) vSz + bestAudioBytes else 0L
                     }
 
                     val qMap = mutableMapOf<String, Long>()
                     val bestCombined = combinedSizeForCap(99999)
                     if (bestCombined > 0L) qMap["best"] = bestCombined
-                    for (q in listOf(4320, 2160, 1440, 1080, 720, 480, 360)) {
-                        val cSz = combinedSizeForCap(q)
-                        if (cSz > 0L) qMap[q.toString()] = cSz
+                    for (q in listOf(8640, 4320, 2160, 1440, 1080, 720, 480, 360)) {
+                        if (q in heights) {
+                            val cSz = combinedSizeForCap(q)
+                            if (cSz > 0L) qMap[q.toString()] = cSz
+                        }
                     }
 
+                    val videoOnlyFormats = fmts.filter { it.vcodec != null && it.vcodec != "none" && it.acodec == "none" && it.height > 0 }
+                    val videoOnlyHeights = videoOnlyFormats.map { it.height }.distinct().sortedDescending()
+                    val videoOnlyMap = mutableMapOf<String, Long>()
+                    for (height in videoOnlyHeights) {
+                        val size = videoOnlyFormats.filter { it.height == height }
+                            .maxOfOrNull { if (it.fileSize > 0) it.fileSize else it.fileSizeApproximate } ?: 0L
+                        if (size > 0) videoOnlyMap[height.toString()] = size
+                    }
+                    videoOnlyHeights.firstOrNull()?.let { height ->
+                        videoOnlyMap[height.toString()]?.let { videoOnlyMap["best"] = it }
+                    }
+
+                    fun sourceSize(f: com.yausername.youtubedl_android.mapper.VideoFormat): SourceSize? = when {
+                        f.fileSize > 0 -> SourceSize(f.fileSize, false)
+                        f.fileSizeApproximate > 0 -> SourceSize(f.fileSizeApproximate, true)
+                        else -> null
+                    }
+                    val audioFormats = fmts.filter { it.vcodec == "none" && it.acodec != null && it.acodec != "none" }
+                    fun sourceRanges(videos: List<com.yausername.youtubedl_android.mapper.VideoFormat>, videoOnly: Boolean): Map<String, SourceSizeRange> {
+                        val ranges = mutableMapOf<String, SourceSizeRange>()
+                        for (height in videos.map { it.height }.filter { it > 0 }.distinct()) {
+                            val sizes = mutableListOf<SourceSize?>()
+                            videos.filter { it.height == height }.forEach { video ->
+                                val v = sourceSize(video)
+                                if (videoOnly || (video.acodec != null && video.acodec != "none")) {
+                                    sizes.add(v)
+                                } else if (audioFormats.isEmpty()) {
+                                    sizes.add(null)
+                                } else {
+                                    audioFormats.forEach { audio ->
+                                        val a = sourceSize(audio)
+                                        sizes.add(if (v != null && a != null && v.bytes <= Long.MAX_VALUE - a.bytes)
+                                            SourceSize(v.bytes + a.bytes, v.approximate || a.approximate) else null)
+                                    }
+                                }
+                            }
+                            VideoQuality.sourceSizeRange(sizes)?.let { ranges[height.toString()] = it }
+                        }
+                        videos.map { it.height }.filter { it > 0 }.maxOrNull()?.let { height ->
+                            ranges[height.toString()]?.let { ranges["best"] = it }
+                        }
+                        return ranges
+                    }
+                    val videoFormats = fmts.filter { it.vcodec != null && it.vcodec != "none" && it.height > 0 }
+                    // Only use a progressive audio+video MP4 with no sensitive headers for preview.
+                    // Adaptive streams and authenticated formats are not safe to guess at here.
+                    val preview = fmts.filter { f ->
+                        f.vcodec != null && f.vcodec != "none" && f.acodec != null && f.acodec != "none" &&
+                            f.ext.equals("mp4", true) && f.manifestUrl.isNullOrBlank() &&
+                            (f.url?.startsWith("https://", true) == true || f.url?.startsWith("http://", true) == true) &&
+                            f.httpHeaders.orEmpty().keys.none { it.equals("cookie", true) || it.equals("authorization", true) }
+                    }.minByOrNull { if (it.height > 0) it.height else Int.MAX_VALUE }
                     val bytes = when {
                         bestCombined > 0L -> bestCombined
                         info.fileSize > 0 -> info.fileSize
@@ -1154,6 +1220,13 @@ object StandaloneEngine {
                         suggestedExt = info.ext,
                         thumbnailUrl = info.thumbnail?.takeIf { it.startsWith("http") },
                         qualityBytesMap = qMap,
+                        videoOnlyBytesMap = videoOnlyMap,
+                        qualitySourceRanges = sourceRanges(videoFormats, false),
+                        videoOnlySourceRanges = sourceRanges(videoOnlyFormats, true),
+                        previewUrl = preview?.url,
+                        previewHeaders = preview?.httpHeaders.orEmpty().filterKeys { it.equals("user-agent", true) || it.equals("referer", true) },
+                        videoOnlyHeights = videoOnlyHeights,
+                        availableVideoHeights = heights,
                         audioBytes = bestAudioBytes,
                         availability = AvailabilityStatus.AVAILABLE,
                         availabilityDetail = if (maxH > 0) "Available · Up to ${maxH}p Online" else "Available · Stream Ready",
@@ -1441,8 +1514,9 @@ object StandaloneEngine {
                 if (pauseFlag.get() || cancelFlag.get()) return@withContext
             }
 
-            if (!ytSuccess && isInstagramUrl(task.url)) {
+            if (!ytSuccess && isInstagramUrl(task.url) && (task.audioOnly || (!task.videoOnly && task.quality == "best"))) {
                 // Automatic Instagram Anonymous GraphQL / Embed fallback when yt-dlp hits login/rate-limit!
+                task.reportedVideoHeight = 0 // The direct resolver does not report stream progress metadata.
                 task.statusLine = "Trying Kestrel Instagram direct resolver…"
                 onUpdate(task)
                 val ig = resolveInstagramAnonymously(task.url)
@@ -1489,6 +1563,15 @@ object StandaloneEngine {
                         "Instagram requires login for this Reel on your IP. Tap 'Connect Instagram' on this card (or in Settings) once — then every Reel downloads effortlessly!"
                     onUpdate(task)
                 }
+            }
+            if (!ytSuccess && !task.audioOnly && VideoQuality.requestedHeight(task.quality) != null &&
+                !pauseFlag.get() && !cancelFlag.get()) {
+                val reason = task.errorMessage.orEmpty()
+                task.errorMessage = "Requested ${task.quality}p could not be downloaded. " +
+                    "No lower quality was downloaded automatically. Try another quality or check sign-in/network. " + reason
+                task.state = DownloadState.ERROR
+                task.statusLine = "Requested quality unavailable or download failed"
+                onUpdate(task)
             }
         } finally {
             activeCancelFlags.remove(task.id)
@@ -1901,6 +1984,7 @@ object StandaloneEngine {
         ytClientProfile: String = "default"
     ): Boolean {
         return try {
+            task.reportedVideoHeight = 0
             task.state = DownloadState.DOWNLOADING
             task.statusLine = if (task.downloadedBytes > 0L) "Resuming media stream…" else "Preparing media streams…"
             onUpdate(task)
@@ -1938,7 +2022,7 @@ object StandaloneEngine {
                 // Include fragment_index / fragment_count so HLS (.m3u8) & DASH chunked streams report exact percentage!
                 addOption(
                     "--progress-template",
-                    "download:__KPROG__|%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.fragment_index)s|%(progress.fragment_count)s"
+                    "download:__KPROG__|%(progress._percent_str)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.fragment_index)s|%(progress.fragment_count)s|%(info.height)s|%(info.vcodec)s|%(info.id)s"
                 )
 
                 when {
@@ -2040,7 +2124,7 @@ object StandaloneEngine {
                     addOption("--audio-format", af)
                     addOption("--audio-quality", "0")
                 } else {
-                    addOption("-f", "bestvideo*+bestaudio/best")
+                    addOption("-f", VideoQuality.formatSelector(task.quality, task.videoOnly))
                     val sortSpec = buildList {
                         if (task.quality != "best") add("res:${task.quality}") else add("res")
                         when (task.preferCodec.lowercase()) {
@@ -2070,7 +2154,7 @@ object StandaloneEngine {
             var currentPartDone = 0L
             var currentPartPct = 0f
             var knownFullTotal = task.totalBytes
-            val expectsDualStream = !task.audioOnly && !task.playlist
+            val expectsDualStream = !task.audioOnly && !task.videoOnly && !task.playlist
             var highWaterProgress = if (task.progress in 0f..99.5f) task.progress else 0f
             var lastSpeedSampleMs = System.currentTimeMillis()
             var lastSpeedSampleBytes = 0L
@@ -2100,6 +2184,7 @@ object StandaloneEngine {
                 return highWaterProgress
             }
 
+            var currentVideoId: String? = null
             activeYtDlpIds.add(task.id)
             val response = try {
                 YoutubeDL.getInstance().execute(
@@ -2130,6 +2215,15 @@ object StandaloneEngine {
                         val etaS = parts.getOrNull(5)?.toDoubleOrNull()?.toLong() ?: -1L
                         val fragIdx = parts.getOrNull(6)?.toDoubleOrNull()?.toLong() ?: -1L
                         val fragCnt = parts.getOrNull(7)?.toDoubleOrNull()?.toLong() ?: -1L
+                        val itemId = parts.getOrNull(10)?.trim()?.takeIf { it.isNotEmpty() && it != "NA" }
+                        if (itemId != null && currentVideoId != itemId) {
+                            currentVideoId = itemId
+                            task.reportedVideoHeight = 0
+                        }
+                        val codec = parts.getOrNull(9)?.trim()
+                        if (!task.audioOnly && !codec.equals("none", ignoreCase = true)) {
+                            task.reportedVideoHeight = VideoQuality.reportedVideoHeight(parts.getOrNull(8), codec) ?: 0
+                        }
 
                         // Detect rollover to next stream part (e.g. Video finished -> Audio starts at small dlB)
                         if (dlB >= 0L && currentPartDone > 1_048_576L && dlB < currentPartDone / 4) {
