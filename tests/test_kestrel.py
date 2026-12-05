@@ -1184,3 +1184,21 @@ def test_frame_ancestors_accepts_a_configured_preview_origin(client, monkeypatch
     ancestors = csp.split("frame-ancestors", 1)[1]
     assert "https://*.e2b.app" in ancestors
     assert "'self'" in ancestors, "adding an origin must not drop the defaults"
+
+
+def test_android_primary_ui_uses_crimson_with_readable_text():
+    activity = (ANDROID_SRC / "java/io/kestrel/downloader/MainActivity.kt").read_text()
+    primary = activity.split('val actionBtn = Button(this).apply {', 1)[1].split('val batchBtn', 1)[0]
+    assert '"#A80F2B", "#780B20"' in primary
+    assert 'setTextColor(Color.parseColor("#FFFFFF"))' in primary
+    nav = activity.split('private fun styleNavTab', 1)[1].split('// ===', 1)[0]
+    assert '"#A80F2B", "#780B20"' in nav
+    assert 'val fg = "#FFFFFF"' in nav
+
+
+def test_android_in_app_logo_is_updated():
+    import hashlib
+
+    logo = ANDROID_SRC / 'res/drawable-xxhdpi/kestrel_logo.png'
+    # Check that the old teal logo does not accidentally return.
+    assert hashlib.sha256(logo.read_bytes()).hexdigest() != '7aebe9fe683879d18f3d6076c67d9b7ffcbc05664d6f0630f16f246c3029c81a'
