@@ -1433,6 +1433,12 @@ class MainActivity : AppCompatActivity() {
         refreshQualityDetails()
         refreshQualitySelection()
         mediaOptionsContainer.addView(qualitySection)
+        mediaOptionsContainer.addView(TextView(this).apply {
+            text = "Requested quality is tried first. If unavailable, a lower or best available stream may be downloaded (best can be higher); check the reported resolution."
+            textSize = 11f
+            setTextColor(Color.parseColor("#AAB8C9"))
+            setPadding(0, 0, 0, dp(8))
+        })
 
         // Clip Trimmer, Subtitles, SponsorBlock, Chapters, Thumbnail & Pro Stream Options!
         var embedSubs = getAutoEmbedSubs()
@@ -1984,11 +1990,10 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     val lower = VideoQuality.lowerHeight(requested, heights)
                     val message = if (heights.isEmpty()) {
-                        "Available resolutions could not be verified. Try the requested ${requested}p without fallback, " +
-                            "or explicitly choose the best available quality (which may be lower)."
+                        "Available resolutions could not be verified. Kestrel tries ${requested}p first, then a lower quality or best available (which can be higher) if the requested format is unavailable."
                     } else {
                         "The probe did not find ${requested}p. It found up to ${heights.maxOrNull()}p " +
-                            "for this extraction profile. Availability may differ when downloading."
+                            "for the best probe profile. If unavailable during download, Kestrel will try lower quality, then best available (which may be higher)."
                     }
                     val dialog = AlertDialog.Builder(this)
                         .setTitle("Requested quality not verified")

@@ -7,11 +7,14 @@ data class SourceSizeRange(val min: Long, val max: Long, val incomplete: Boolean
 object VideoQuality {
     fun requestedHeight(quality: String): Int? = quality.toIntOrNull()?.takeIf { it in 1..16384 }
 
-    /** Exact height only: never silently fall through to a lower resolution. */
-    fun formatSelector(quality: String, videoOnly: Boolean = false): String {
+    /** Prefer exact height; an explicitly enabled retry can use lower or finally best available. */
+    fun formatSelector(quality: String, videoOnly: Boolean = false, allowFallback: Boolean = false): String {
         if (quality == "best") return if (videoOnly) "bestvideo" else "bestvideo*+bestaudio/best"
         val height = requireNotNull(requestedHeight(quality)) { "Invalid requested video quality: $quality" }
-        return if (videoOnly) "bestvideo[height=$height]" else "bestvideo*[height=$height]+bestaudio/best[height=$height]"
+        val exact = if (videoOnly) "bestvideo[height=$height]" else "bestvideo*[height=$height]+bestaudio/best[height=$height]"
+        if (!allowFallback) return exact
+        return if (videoOnly) "$exact/bestvideo[height<$height]/bestvideo"
+        else "$exact/bestvideo*[height<$height]+bestaudio/best[height<$height]/bestvideo*+bestaudio/best"
     }
 
     /** Accept seconds, MM:SS or HH:MM:SS, including a fractional seconds component. */

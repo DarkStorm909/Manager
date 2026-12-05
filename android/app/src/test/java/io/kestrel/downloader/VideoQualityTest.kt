@@ -10,6 +10,11 @@ class VideoQualityTest {
         assertEquals("bestvideo*+bestaudio/best", VideoQuality.formatSelector("best"))
     }
 
+    @Test fun fallbackChainPrefersExactThenLowerThenBest() {
+        assertEquals("bestvideo*[height=4320]+bestaudio/best[height=4320]/bestvideo*[height<4320]+bestaudio/best[height<4320]/bestvideo*+bestaudio/best", VideoQuality.formatSelector("4320", allowFallback = true))
+        assertEquals("bestvideo[height=8640]/bestvideo[height<8640]/bestvideo", VideoQuality.formatSelector("8640", videoOnly = true, allowFallback = true))
+    }
+
     @Test fun findsOnlyTheClosestKnownLowerHeight() {
         assertEquals(2160, VideoQuality.lowerHeight(4320, listOf(360, 2160, 1080, 8640)))
         assertNull(VideoQuality.lowerHeight(4320, listOf(8640, 4320)))
